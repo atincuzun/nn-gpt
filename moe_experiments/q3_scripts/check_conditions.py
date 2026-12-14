@@ -29,7 +29,7 @@ from moe_cycle.phase_b import llm_version  # noqa: E402
 from moe_experiments.dispatch import experiment_env  # noqa: E402
 from moe_experiments.gatex import plan  # noqa: E402
 
-arm = next(a for a in plan() if a.stage == "q3" and a.name in ("bank", "bank_a"))
+arm = next(a for a in plan() if a.stage == "q3" and a.name in ("bank", "bank_a", "bank_g01"))
 env = {**experiment_env(), "NNGPT_SEED_FILE": str(arm.seed_file), **arm.extra_env}
 os.environ.update({k: v for k, v in env.items() if k.startswith(("NNGPT_",))})
 command = arm.command()

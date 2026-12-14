@@ -26,10 +26,25 @@ export GATEX_MERGED_MODEL="${GATEX_MERGED_MODEL:?set GATEX_MERGED_MODEL to the L
 export GATEX_SKIP_GPU_WAIT=1          # the allocation reserves the GPUs
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
 export PYTHONPATH="$MOEX_OVERLAY:$PWD"
-STAGE="${STAGE:-q3}"
+STAGE="${STAGE:-q3,q3l}"
 python moe_experiments/q3_scripts/check_conditions.py || { echo "conditions differ from the stored bank: stop"; exit 2; }
 NGPU=$(echo "${CUDA_VISIBLE_DEVICES:-0}" | tr ',' '\n' | grep -c .)
-GPUS=$(seq -s, 0 $((NGPU - 1)))
+# Health check: a GPU with e.g. an uncorrectable ECC error fails every arm while
+# loading the LLM, so only GPUs that run a 1 GB fill-and-sum become slots.
+HEALTHY=()
+for i in $(seq 0 $((NGPU - 1))); do
+  if python -c "import sys, torch; i = int(sys.argv[1]); torch.cuda.mem_get_info(i); \
+x = torch.ones(1 << 28, device=f'cuda:{i}'); torch.cuda.synchronize(i); \
+assert int(x.sum().item()) == 1 << 28" "$i" >/dev/null 2>&1; then
+    HEALTHY+=("$i")
+  else
+    echo "[SLURM] GPU slot $i failed the CUDA health check: not used"
+  fi
+done
+[ ${#HEALTHY[@]} -gt 0 ] || { echo "[SLURM] no healthy GPU in this job"; exit 3; }
+GPUS=$(IFS=,; echo "${HEALTHY[*]}")
 echo "[SLURM] $(date '+%F %T') job ${SLURM_JOB_ID:-?} on $(hostname), GPU slots $GPUS: ${ARMS:-all pending arms of $STAGE}"
-python -u moe_experiments/gatex.py --stages "$STAGE" ${ARMS:+--only $ARMS} --retries 1 --gpus "$GPUS"
+# --claim: every job takes arms from one shared, dependency-aware queue (see gatex.run)
+python -u moe_experiments/gatex.py --stages "$STAGE" ${ARMS:+--only $ARMS} --claim --retries 0 \
+    --gpus "$GPUS" ${GATEX_FIRST:+--first $GATEX_FIRST}
 echo "[SLURM] $(date '+%F %T') done"

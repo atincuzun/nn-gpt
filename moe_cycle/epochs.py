@@ -257,6 +257,12 @@ def _train_gates_epoch(ctx: RunContext, epoch: int, training_prefixes) -> dict:
 
     args = ctx.args
     session = ctx.session
+    if int(getattr(args, "gate_train_steps", 0) or 0) <= 0:
+        # 0 steps: the gate is measured exactly as installed (a native-copy gate is
+        # then the original LLM), the reference point for the training-steps check.
+        print(f"[epoch={epoch}] Gate training skipped: --gate-train-steps 0, "
+              "the gate is measured as installed")
+        return {"skipped": True, "skip_reason": "gate_train_steps=0"}
     train_prompt_path = conf_train_dir / args.train_prompt_config
     try:
         train_loader, val_loader, train_dataset = build_nngenprompt_dataloaders(
