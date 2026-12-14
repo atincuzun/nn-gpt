@@ -143,7 +143,9 @@ def _eval_env(args: Any) -> dict[str, str]:
         env["NNGPT_FIXED_EVAL_TRANSFORM"] = transform
     eval_cuda = os.environ.get("NNGPT_MOE_EVAL_CUDA", "").strip()
     if eval_cuda:
-        env["CUDA_VISIBLE_DEVICES"] = "" if eval_cuda.lower() == "cpu" else eval_cuda
+        from .eval_safety import eval_visible_devices
+
+        env["CUDA_VISIBLE_DEVICES"] = eval_visible_devices(eval_cuda)
     env["NNGPT_SUPPRESS_EPOCH_REPORT"] = "1"
     return env
 

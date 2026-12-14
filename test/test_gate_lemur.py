@@ -72,6 +72,7 @@ def test_frozen_mode_scorer_follows_the_proposer(tmp_path):
 
 def _record(**score):
     base = {"accuracy": 0.30, "mean_of_epoch_yields": 0.30, "mean_of_epoch_means": 0.6,
+            "mean_of_epoch_bests": 0.65,
             "n_measured": 15, "n_attempted": 30, "eligible": True, "objective": "mean_of_epoch_yields_v1"}
     base.update(score)
     return {"gate_id": 3, "gate_code": GATE_A, "score": base, "seeded": True, "seed_name": "01-additive-mlp-gelu",
@@ -86,8 +87,9 @@ def test_save_rule_mirrors_nn_dataset(tmp_path, monkeypatch):
     monkeypatch.setattr(write, "save_nn", lambda code, task, dataset, metric, epoch, prm, force_name=None:
                         calls.append((code, task, dataset, metric, epoch, prm, force_name)) or force_name)
     ctx = _ctx(tmp_path)
-    # cifar-10 floor: 1.2 x 0.1 = 0.12
-    assert gl.save_scored_gate(ctx, _record(accuracy=0.11))["status"] == "not_saved_below_floor"
+    # cifar-10 floor: 1.2 x 0.1 = 0.12, applied to the gate's CV models (nn-dataset's rule)
+    assert (gl.save_scored_gate(ctx, _record(mean_of_epoch_bests=0.11))["status"]
+            == "not_saved_no_cv_model_above_floor")
     assert gl.save_scored_gate(ctx, {**_record(), "failure": "boom"})["status"] == "not_saved_failed"
     assert gl.save_scored_gate(ctx, _record(n_measured=0))["status"] == "not_saved_unmeasured"
     assert not calls
@@ -102,6 +104,9 @@ def test_save_rule_mirrors_nn_dataset(tmp_path, monkeypatch):
     assert (prm["gate_seed"], prm["gate_eval_seed"]) == (42, 5234)
     for field in gl.PAIRING_FIELDS.values():
         assert prm[field]
+    # a low gate score is kept when one of its CV models passes the floor
+    low = {**_record(accuracy=0.05, mean_of_epoch_yields=0.05, mean_of_epoch_bests=0.5), "created_at": "t2"}
+    assert gl.save_scored_gate(ctx, low)["status"] == "saved"
     # disabled flag: nothing written
     assert gl.save_scored_gate(_ctx(tmp_path, gate_lemur_save=False), _record())["status"] == "disabled"
 

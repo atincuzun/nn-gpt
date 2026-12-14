@@ -421,8 +421,10 @@ def save_scored_gate(ctx, record: dict) -> dict:
     """Store one scored gate in LEMUR, following nn-dataset's save rule.
 
     Returns a small status dict that is kept in the gate record. Gates that
-    failed, produced no measured CV model, or score at or below nn-dataset's
-    floor are not saved, the way nn-dataset discards a CV model below it.
+    failed, produced no measured CV model, or have no CV model above nn-dataset's
+    floor (accuracy > 1.2 x chance) are not saved. The floor is nn-dataset's rule for
+    single CV models, so it is applied to the gate's CV models; a kept gate is stored
+    with its full score, in which failed CV models count 0.
     """
     from .lemur_pairs import passes_floor
 
@@ -436,8 +438,10 @@ def save_scored_gate(ctx, record: dict) -> dict:
     if not isinstance(accuracy, float) or not score.get("n_measured"):
         return {"status": "not_saved_unmeasured"}
     dataset = getattr(ctx.args, "dataset", "cifar-10")
-    if not passes_floor(accuracy, "img-classification", dataset):
-        return {"status": "not_saved_below_floor", "accuracy": accuracy}
+    best_cv = score.get("mean_of_epoch_bests")
+    if not isinstance(best_cv, (int, float)) or not passes_floor(float(best_cv), "img-classification", dataset):
+        return {"status": "not_saved_no_cv_model_above_floor", "accuracy": accuracy,
+                "best_cv_accuracy": best_cv}
 
     conditions = measurement_conditions(ctx)
     fp = conditions_fingerprint(conditions)

@@ -109,6 +109,26 @@ def _wrap_evaluate_epoch(original: Callable[..., Any]) -> Callable[..., Any]:
     return guarded_evaluate_epoch
 
 
+def eval_visible_devices(eval_cuda: str) -> str:
+    """CUDA_VISIBLE_DEVICES for the CV-model evaluator from ``NNGPT_MOE_EVAL_CUDA``.
+
+    The value indexes this process's own GPUs (its CUDA_VISIBLE_DEVICES), so "0" is
+    the GPU this measurement runs on. Used literally, "0" sent the CV training of a
+    measurement on a job's second GPU to the job's first GPU, where it collided with
+    the other measurement's LLM (CUDA out-of-memory, counted as broken CV models).
+    On a single-GPU machine nothing changes. "cpu" keeps the evaluator off the GPU.
+    """
+    if eval_cuda.lower() == "cpu":
+        return ""
+    own = [d.strip() for d in os.environ.get("CUDA_VISIBLE_DEVICES", "").split(",") if d.strip()]
+    if not own:
+        return eval_cuda
+    picked = []
+    for token in (t.strip() for t in eval_cuda.split(",") if t.strip()):
+        picked.append(own[int(token)] if token.isdigit() and int(token) < len(own) else token)
+    return ",".join(picked)
+
+
 @contextmanager
 def _moe_cv_eval_environment(fixed_transform: str | None = None):
     """Retain the fork's parameter precedence and scoring in MoE.
@@ -131,9 +151,7 @@ def _moe_cv_eval_environment(fixed_transform: str | None = None):
         overrides["NNGPT_FIXED_EVAL_TRANSFORM"] = fixed_transform
     eval_cuda = os.environ.get("NNGPT_MOE_EVAL_CUDA", "").strip()
     if eval_cuda:
-        overrides["CUDA_VISIBLE_DEVICES"] = (
-            "" if eval_cuda.lower() == "cpu" else eval_cuda
-        )
+        overrides["CUDA_VISIBLE_DEVICES"] = eval_visible_devices(eval_cuda)
     previous = {name: os.environ.get(name) for name in overrides}
     os.environ.update(overrides)
     try:
