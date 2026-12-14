@@ -369,19 +369,20 @@ def run(arms: list[Arm], retries: int, gpus: list[str] | None = None, *,
     def deps_failed(arm: Arm) -> bool:
         return any(d in by_label and _arm_failed(by_label[d]) for d in arm.after)
 
-    def next_arm(slot: str) -> Arm | None:
+    def next_arm(slot: str, skip: frozenset = frozenset()) -> Arm | None:
         if not claim:
             try:
                 return work.get_nowait()
             except queue.Empty:
                 return None
         while True:
-            arm = _claim_next(pending, deps_done, slot)
+            arm = _claim_next(pending, deps_done, slot, skip)
             if arm is not None:
                 return arm
             remaining = [a for a in pending if not a.complete() and not _arm_failed(a)]
             waiting = [a for a in remaining if not deps_done(a) and not deps_failed(a)]
-            takeable = [a for a in remaining if deps_done(a) and _claim_state(a) != "held"]
+            takeable = [a for a in remaining if deps_done(a) and _claim_state(a) != "held"
+                        and f"{a.stage}/{a.name}" not in skip]
             if not waiting and not takeable:
                 return None  # everything left is complete, failed or running elsewhere
             time.sleep(120)
@@ -389,8 +390,9 @@ def run(arms: list[Arm], retries: int, gpus: list[str] | None = None, *,
     def worker(slot: str) -> None:
         slot_env = {"CUDA_VISIBLE_DEVICES": select_gpu(inherited, slot)} if slot != "" else {}
         quick_failures = 0
+        quick_failed: set[str] = set()  # arms that failed within minutes on this GPU
         while True:
-            arm = next_arm(slot)
+            arm = next_arm(slot, frozenset(quick_failed))
             if arm is None:
                 return
             env = {**base_env, **slot_env, "NNGPT_SEED_FILE": str(arm.seed_file), **arm.extra_env}
@@ -401,12 +403,19 @@ def run(arms: list[Arm], retries: int, gpus: list[str] | None = None, *,
                 threading.Thread(target=_claim_heartbeat, args=(arm, stop), daemon=True).start()
             try:
                 ok = _run_arm(arm, env, retries, slot)
+            except Exception as exc:  # a launch error fails this arm, not the GPU worker
+                print(f"[GATEX] {arm.stage}/{arm.name} could not run on slot {slot}: "
+                      f"{type(exc).__name__}: {exc}", flush=True)
             finally:
                 stop.set()
                 quick = not ok and (time.monotonic() - started) < 360 * (retries + 1)
                 if claim:
                     _claim_release(arm, ok, quick)
-            quick_failures = quick_failures + 1 if quick else 0
+            label = f"{arm.stage}/{arm.name}"
+            # count quick failures of DIFFERENT arms: one broken arm must not retire a GPU
+            quick_failures = quick_failures + (label not in quick_failed) if quick else 0
+            if quick:
+                quick_failed.add(label)
             if quick_failures >= 2 and len(slots) > 1:
                 # e.g. an uncorrectable ECC error: every arm on this GPU dies while
                 # loading. Stop feeding it and leave the arm to the healthy GPUs.
@@ -468,10 +477,12 @@ def _arm_failed(arm: Arm) -> bool:
     return (arm.output / ".failed").is_file()
 
 
-def _claim_next(pending: list[Arm], deps_done, slot: str) -> Arm | None:
+def _claim_next(pending: list[Arm], deps_done, slot: str, skip: frozenset = frozenset()) -> Arm | None:
     """Claim the first arm (plan order) that is not complete, not failed, not held and ready."""
     with _claims_locked():
         for arm in pending:
+            if f"{arm.stage}/{arm.name}" in skip:
+                continue
             if arm.complete() or _arm_failed(arm) or not deps_done(arm):
                 continue
             state = _claim_state(arm)

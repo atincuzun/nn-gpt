@@ -23,6 +23,7 @@ mkdir -p logs/gatex
 source .venv/bin/activate
 export MOEX_OVERLAY="${MOEX_OVERLAY:-$PWD/../overlays/transformers-5.17}"
 export GATEX_MERGED_MODEL="${GATEX_MERGED_MODEL:?set GATEX_MERGED_MODEL to the LLM directory}"
+export GATEX_SMOKE_ROOT="${GATEX_SMOKE_ROOT:-$(cd .. && pwd)/gsmoke}"  # smoke database copy (q3l)
 export GATEX_SKIP_GPU_WAIT=1          # the allocation reserves the GPUs
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
 export PYTHONPATH="$MOEX_OVERLAY:$PWD"
