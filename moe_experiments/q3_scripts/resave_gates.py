@@ -3,11 +3,12 @@
     cd nn-gpt && python moe_experiments/q3_scripts/resave_gates.py [--dry-run]
 
 The earlier rule applied nn-dataset's floor (accuracy > 1.2 x chance) to the gate's score;
-it now applies to the gate's CV models (gate_lemur.save_scored_gate). Gate records hold
-everything a save needs, so this rebuilds each run's context from its command.json and
-environment and saves the gates whose record says "not_saved_below_floor". The record's
-LEMUR status is updated, so running it again never saves a gate twice. Before saving, the
-rebuilt context must reproduce the conditions fingerprint of a gate saved during the runs.
+it now applies to the gate's CV models (gate_lemur.save_scored_gate). A gate record plus the
+gate.py beside it hold everything a save needs, so this rebuilds each run's context from its
+command.json and environment and saves every gate that was measured, did not fail and is not
+saved yet. A record is updated only when its gate is saved, so running this again never saves
+a gate twice. Before saving, the rebuilt context must reproduce the conditions fingerprint of
+a gate saved during the runs.
 """
 
 import json
@@ -27,7 +28,6 @@ from moe_cycle.phase_b import llm_version  # noqa: E402
 from moe_experiments.dispatch import experiment_env  # noqa: E402
 from moe_experiments.gatex import plan  # noqa: E402
 
-OLD_STATUS = "not_saved_below_floor"
 dry = "--dry-run" in sys.argv
 base_env = experiment_env()
 
@@ -56,6 +56,13 @@ def records(arm):
     return out
 
 
+def candidate(record) -> bool:
+    """Measured, not failed, not saved yet (whatever an earlier rule wrote as status)."""
+    score = record.get("score") or {}
+    return ((record.get("lemur") or {}).get("status") != "saved" and not record.get("failure")
+            and isinstance(score.get("accuracy"), float) and bool(score.get("n_measured")))
+
+
 arms = [a for a in plan() if a.stage == "q3" and (a.output / "command.json").is_file()]
 checked = False
 for arm in arms:  # the rebuilt context must reproduce a fingerprint stored during the runs
@@ -71,20 +78,26 @@ for arm in arms:  # the rebuilt context must reproduce a fingerprint stored duri
 if not checked:
     sys.exit("no saved gate to check the rebuilt conditions against: nothing saved")
 
-total = 0
+saved_now = considered = 0
 for arm in arms:
-    todo = [(p, r) for p, r in records(arm) if (r.get("lemur") or {}).get("status") == OLD_STATUS]
+    todo = [(p, r) for p, r in records(arm) if candidate(r)]
     if not todo:
         continue
     ctx = context(arm)
     for path, record in todo:
-        total += 1
-        if dry:
-            print(f"would save {arm.name} gate {record.get('gate_id')} ({record.get('seed_name')}, "
-                  f"score {(record.get('score') or {}).get('accuracy'):.3f})")
+        considered += 1
+        gate_py = path.parent / "gate.py"
+        if not gate_py.is_file():
+            print(f"{arm.name} gate {record.get('gate_id')}: no gate.py, skipped")
             continue
-        result = save_scored_gate(ctx, record)
-        record["lemur"] = result
-        path.write_text(json.dumps(record, indent=2, default=str), encoding="utf-8")
+        if dry:
+            print(f"candidate {arm.name} gate {record.get('gate_id')} ({record.get('seed_name')}, "
+                  f"score {record['score']['accuracy']:.3f})")
+            continue
+        result = save_scored_gate(ctx, {**record, "gate_code": gate_py.read_text(encoding="utf-8").rstrip("\n")})
         print(f"{arm.name} gate {record.get('gate_id')} ({record.get('seed_name')}): {result.get('status')}")
-print(f"{'would save' if dry else 'processed'} {total} gate(s)")
+        if result.get("status") == "saved":
+            saved_now += 1
+            record["lemur"] = result
+            path.write_text(json.dumps(record, indent=2, default=str), encoding="utf-8")
+print(f"candidates {considered}, saved {saved_now}{' (dry run)' if dry else ''}")
