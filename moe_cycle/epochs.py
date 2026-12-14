@@ -183,6 +183,18 @@ def _measure_cv_epoch(ctx: RunContext, epoch: int, epoch_path: Path) -> dict:
     )
     _normalize_escaped_generated_code(epoch_path)
     _repair_candidate_classifier_widths(epoch_path, args.fixed_eval_hyperparameters)
+    # Generation leaves its KV cache in the PyTorch allocator cache of this GPU, but the
+    # CV models are trained by a separate process on the same GPU. Without handing that
+    # memory back, CV training fails with CUDA out-of-memory and the gate is scored as
+    # if its CV models were broken.
+    import gc
+
+    import torch
+
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+    _log_cuda_memory(f"epoch={epoch} after CV generation, cache released for CV training")
     if getattr(args, "gate_eval_seed", None) is not None:
         # The evaluation forks a worker that inherits this process's RNG
         # state, so seeding here makes the CV training reproducible and
