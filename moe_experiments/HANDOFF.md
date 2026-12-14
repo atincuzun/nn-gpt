@@ -384,3 +384,43 @@ with the bank's shows whether julia2 measures the same:
 3. Fill in the SLURM template (§9.5); smoke on julia2 (§9.7).
 4. Run E1 → E2–E4 loops → E5 exam. Report each in plain language, with paired stats from the report.
 5. Keep `GATE_LOOP_DESIGN.md` and this file current.
+
+---
+
+## 12. Update 2026-12-14 evening: moved to julia2, inner loop on LEMUR draws, parallel arms
+
+Decided with the user in the julia2 session (supersedes the matching parts above):
+
+- **Start over on julia2**: workstation data is not copied. Repo at `/home/s497179/dev_nngpt/nn-gpt`
+  (venv `.venv`, exact workstation pins; overlay `../overlays/transformers-5.17`), fresh LEMUR DB
+  (nn-dataset initializes it), CIFAR-10 in `nn-gpt/data` (gitignored; the smoke root links to it).
+- **LLM = plain base** `LiquidAI/LFM2.5-8B-A1B` (snapshot b01e354, HF cache), **no NN-generation adapter**
+  (the user's choice). Pass its directory as `GATEX_MERGED_MODEL`. The plain base writes CV code that
+  misses nn-dataset's contract at first (smoke: 0/8 valid with 6 gate-training steps); whether inner-loop
+  gate training fixes that is experiment `router_s{0,150,600}`.
+- **Inner loop mirrors nn-gpt (no fixed prompts, no pre-saved files)**:
+  - gate-training data = NNGenPrompt corpus from LEMUR (`--train-prompt-config NN_gen.json`, the default);
+    the `--lemur-pairs` snapshot is removed from `_q3_scoring`;
+  - CV-model prompts = nn-gpt's own `Seed.pin_generation_seeds`: one random LEMUR draw per run (per arm,
+    `NNGPT_SEED_SHUFFLE` derived from the arm name), kept within the run and on resume, written to
+    `out/gatex/<stage>/<arm>/generation_seeds.json`; `NNGPT_SEED_FILE_EXTERNAL=0` for q3 arms;
+  - conditions: `cv_assessment.prompt_set` = `{"selection": "lemur-random-per-run"}` for such draws (a
+    sample, like seeds), so gates of different runs still pair. Old fingerprints no longer match.
+- **Score stays yield** (failed CV models count 0); mean-of-valid is stored beside it. The report's noise
+  section prints a "separation" ratio for both, to decide empirically. The outer-loop prompt now says
+  "mean CV accuracy (failed CV models counted as 0)".
+- **Parallel arms**: `gatex --gpus 0,1` (or `GATEX_GPUS`) runs one arm per GPU at a time from a queue; each
+  arm is a full inner loop on one GPU, identical to a single-GPU run. DDP/FSDP were not used: the 4-bit LLM
+  fits one L40S (~5 GB allocated), gate measurements are independent, and splitting one measurement would
+  change the numerics and need a rank-aware outer loop. Throughput check: stage `q3b`
+  (bench_1gpu vs bench_a + bench_b).
+- **q3 plan now**: `router_s{0,150,600}_r{0,1,2}` (original router, gate-training steps), the bank in two
+  shards `bank_a`/`bank_b` (readers treat "bank" as both), noise `noise_r0..r4` (5 repeats, picks from the
+  bank), **40 CV models per gate** (generation batch 20), loops
+  `loop_{nosft,off,frozen,persist,stack,full}_s{1,2}` (L5 `loop_full` = frozen adapter + stack; every loop
+  twice, seeds 42/5234 and 5042/10234). A loop's own LEMUR source is matched as `q3/<run>|`, so `_s1`
+  never matches `_s12`.
+- **SLURM**: `moe_experiments/q3_scripts/slurm_step.sbatch` is filled in for julia2 (gpu_computervision,
+  `--gres=gpu:2`; use gpu_computervision_long for the loops) and runs `gatex --gpus` over the job's GPUs.
+- **Pending for the exam (x3)**: exclude every prompt the q3 runs drew; add the "LLM + standard nn-gpt
+  LoRA" contender; 2x2 attribution {original router, best self-designed gate} x {designer LoRA off, on}.

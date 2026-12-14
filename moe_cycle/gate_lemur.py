@@ -244,7 +244,13 @@ def measurement_conditions(ctx) -> dict:
         },
         "cv_assessment": {
             "attempts": getattr(args, "test_nn", None),
-            "prompt_set": _file_identity(env.get("NNGPT_SEED_FILE")),
+            # A fixed external prompt list is a condition; nn-gpt's per-run random
+            # draw from LEMUR is a random sample (like seeds), so only the
+            # procedure is recorded and gates from different runs still pair.
+            "prompt_set": (_file_identity(env.get("NNGPT_SEED_FILE"))
+                           if env.get("NNGPT_SEED_FILE_EXTERNAL", "").strip().lower()
+                           not in ("", "0", "false", "no", "off", "none")
+                           else {"selection": "lemur-random-per-run"}),
             "pinned_seed_prompts": bool(getattr(args, "pinned_seed_prompts", False)),
             "test_prompt_config": getattr(args, "test_prompt_config", None),
             "sampling": {

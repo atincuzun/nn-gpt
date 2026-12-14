@@ -29,7 +29,7 @@ from moe_cycle.phase_b import llm_version  # noqa: E402
 from moe_experiments.dispatch import experiment_env  # noqa: E402
 from moe_experiments.gatex import plan  # noqa: E402
 
-arm = next(a for a in plan() if a.stage == "q3" and a.name == "bank")
+arm = next(a for a in plan() if a.stage == "q3" and a.name in ("bank", "bank_a"))
 env = {**experiment_env(), "NNGPT_SEED_FILE": str(arm.seed_file), **arm.extra_env}
 os.environ.update({k: v for k, v in env.items() if k.startswith(("NNGPT_",))})
 command = arm.command()
@@ -49,6 +49,9 @@ for (uid,) in db.execute("select prm from stat where task = 'moe-gate'"):
     if row.get("gate_conditions_fingerprint"):
         stored[row["gate_conditions_fingerprint"]] = json.loads(row.get("gate_conditions", "{}"))
 print("stored bank fingerprints:", {k[:12]: None for k in stored})
+if not stored:
+    print("no moe-gate rows in LEMUR yet: nothing to match, new conditions start here")
+    sys.exit(0)
 if mine in stored:
     print("MATCH: new measurements here pair with the stored bank")
     sys.exit(0)

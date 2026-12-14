@@ -38,9 +38,12 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import queue
 import subprocess
 import sys
+import threading
 import time
+import zlib
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -48,7 +51,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from moe_experiments.dispatch import MODEL, PYTHON, experiment_env  # noqa: E402
+from moe_experiments.dispatch import MODEL, PYTHON, experiment_env, select_gpu  # noqa: E402
 
 OUT = ROOT / "out" / "gatex"
 LOGS = ROOT / "logs" / "gatex"
@@ -275,44 +278,98 @@ def _wait_for_gpu(min_free: int = 15000) -> None:
         time.sleep(60)
 
 
-def run(arms: list[Arm], retries: int) -> None:
+_REPORT_LOCK = threading.Lock()
+
+
+def _run_arm(arm: Arm, env: dict, retries: int, slot: str = "") -> bool:
+    """Run one arm (with retries) in its own process; True when it completed."""
+    label = f"{arm.stage}/{arm.name}"
+    where = (f" on GPU slot {slot} (CUDA_VISIBLE_DEVICES={env.get('CUDA_VISIBLE_DEVICES')})"
+             if slot != "" else "")
+    for attempt in range(retries + 1):
+        if slot == "":
+            _wait_for_gpu()
+        arm.output.mkdir(parents=True, exist_ok=True)
+        arm.log.parent.mkdir(parents=True, exist_ok=True)
+        command = arm.command()
+        (arm.output / "command.json").write_text(json.dumps(
+            {"command": command, "seed_file": str(arm.seed_file),
+             "cuda_visible_devices": env.get("CUDA_VISIBLE_DEVICES")}, indent=1), encoding="utf-8")
+        started = time.monotonic()
+        print(f"[GATEX] {datetime.now():%Y-%m-%d %H:%M:%S} start {label} (attempt {attempt + 1}){where} "
+              f"-> {arm.log}", flush=True)
+        with open(arm.log, "a", encoding="utf-8") as log:
+            log.write(f"\n##### {datetime.now():%Y-%m-%d %H:%M:%S} attempt {attempt + 1}{where}\n")
+            log.flush()
+            code = subprocess.run(command, cwd=arm.cwd or ROOT, env=env, stdout=log,
+                                  stderr=subprocess.STDOUT).returncode
+        hours = (time.monotonic() - started) / 3600
+        if code == 0 and arm.complete():
+            print(f"[GATEX] done {label} in {hours:.2f} h{where}", flush=True)
+            return True
+        print(f"[GATEX] {label} exited {code} after {hours:.2f} h{where}", flush=True)
+        time.sleep(60)
+    return False
+
+
+def _update_report() -> None:
+    with _REPORT_LOCK:
+        try:
+            write_report()
+        except Exception as exc:  # a report problem must never stop the queue
+            print(f"[GATEX] report not updated ({type(exc).__name__}: {exc})", flush=True)
+
+
+def run(arms: list[Arm], retries: int, gpus: list[str] | None = None) -> None:
+    """Run the arms one after another, or with ``gpus`` one arm per GPU at a time.
+
+    Gate measurements are independent, so a job with two GPUs scores two arms at
+    once: each arm process runs its whole inner loop (gate training, CV-model
+    generation, CV training) on one GPU of the job, exactly as on a single GPU,
+    so the scores do not depend on how many GPUs the job had. ``gpus`` index the
+    job's GPUs (the inherited CUDA_VISIBLE_DEVICES), like GATEX_GPU.
+    """
     base_env = experiment_env()
-    done, failed = [], []
+    inherited = os.environ.get("CUDA_VISIBLE_DEVICES")
+    done, failed, pending = [], [], []
     for arm in arms:
         label = f"{arm.stage}/{arm.name}"
         if arm.complete():
             print(f"[GATEX] skip {label} (complete)", flush=True)
             done.append(label)
-            continue
-        env = {**base_env, "NNGPT_SEED_FILE": str(arm.seed_file), **arm.extra_env}
-        for attempt in range(retries + 1):
-            _wait_for_gpu()
-            arm.output.mkdir(parents=True, exist_ok=True)
-            arm.log.parent.mkdir(parents=True, exist_ok=True)
-            command = arm.command()
-            (arm.output / "command.json").write_text(json.dumps(
-                {"command": command, "seed_file": str(arm.seed_file)}, indent=1), encoding="utf-8")
-            started = time.monotonic()
-            print(f"[GATEX] {datetime.now():%Y-%m-%d %H:%M:%S} start {label} (attempt {attempt + 1}) "
-                  f"-> {arm.log}", flush=True)
-            with open(arm.log, "a", encoding="utf-8") as log:
-                log.write(f"\n##### {datetime.now():%Y-%m-%d %H:%M:%S} attempt {attempt + 1}\n")
-                log.flush()
-                code = subprocess.run(command, cwd=arm.cwd or ROOT, env=env, stdout=log,
-                                      stderr=subprocess.STDOUT).returncode
-            hours = (time.monotonic() - started) / 3600
-            if code == 0 and arm.complete():
-                print(f"[GATEX] done {label} in {hours:.2f} h", flush=True)
-                done.append(label)
-                break
-            print(f"[GATEX] {label} exited {code} after {hours:.2f} h", flush=True)
-            time.sleep(60)
         else:
-            failed.append(label)
-        try:
-            write_report()
-        except Exception as exc:  # a report problem must never stop the queue
-            print(f"[GATEX] report not updated ({type(exc).__name__}: {exc})", flush=True)
+            pending.append(arm)
+    slots = list(gpus or [""])
+    work: queue.Queue = queue.Queue()
+    for arm in pending:
+        work.put(arm)
+    lock = threading.Lock()
+
+    def worker(slot: str) -> None:
+        slot_env = {"CUDA_VISIBLE_DEVICES": select_gpu(inherited, slot)} if slot != "" else {}
+        while True:
+            try:
+                arm = work.get_nowait()
+            except queue.Empty:
+                return
+            env = {**base_env, **slot_env, "NNGPT_SEED_FILE": str(arm.seed_file), **arm.extra_env}
+            ok = _run_arm(arm, env, retries, slot)
+            with lock:
+                (done if ok else failed).append(f"{arm.stage}/{arm.name}")
+            _update_report()
+
+    if len(slots) == 1:
+        worker(slots[0])
+    else:
+        print(f"[GATEX] {len(pending)} arm(s) over GPU slots {slots} (one arm per GPU at a time)", flush=True)
+        threads = []
+        for slot in slots:
+            thread = threading.Thread(target=worker, args=(slot,), name=f"gpu-slot-{slot}")
+            thread.start()
+            threads.append(thread)
+            time.sleep(20)  # stagger the LLM loads
+        for thread in threads:
+            thread.join()
     print(f"[GATEX] queue finished: {len(done)} done, {len(failed)} failed {failed}", flush=True)
 
 
@@ -330,12 +387,13 @@ SMOKE_ROOT = Path(os.environ.get("GATEX_SMOKE_ROOT", "/tmp/claude-1002/s/1786150
 
 def _q3_scoring(L: list[str], mode: str, *, smoke: bool = False) -> list[str]:
     size = (["--test-nn", "8", "--generation-batch", "8", "--gate-train-steps", "6"] if smoke else
-            ["--test-nn", "30", "--generation-batch", "15", "--gate-train-steps", "150"])
+            ["--test-nn", "40", "--generation-batch", "20", "--gate-train-steps", "150"])
     return ["--seed", "42", "--gate-eval-seed", "5234", *L, *size,
             "--gate-outer-search", "--measure-after-training", "--epochs", "1",
             "--gate-reuse-policy", "evaluate", "--gate-learning-rate", "1e-4",
-            "--lemur-pairs", str(PAIRS_SNAPSHOT), "--experience-mix", "1.0",
-            "--experience-max-passes", "4",
+            # Gate training data: nn-gpt's NNGenPrompt corpus from LEMUR
+            # (--train-prompt-config, default NN_gen.json), as Tune builds it;
+            # no pre-saved pair file.
             "--gate-score-objective", "yield", "--gate-lemur-save",
             "--gate-scoring-adapters", mode]
 
@@ -357,7 +415,9 @@ def _q3_loop(stage: str, name: str, *, smoke: bool = False, sft: bool = True,
         cycle += ["--gate-catalog-candidates", "2", "--gate-seed-list", "5", "9"]
     else:
         cycle += ["--gate-catalog-candidates", "0"]
-    sources = [f"{stage}/bank", f"{stage}/noise_r", f"{stage}/{name}"]
+    # gate_measurement is "<run dir>|<gate id>|<time>": the trailing "|" keeps one
+    # run from also matching another whose name it prefixes (loop_off_s1 vs _s12)
+    sources = [f"{stage}/bank", f"{stage}/noise_r", f"{stage}/{name}|"]
     return [*cycle, *(["--gate-outer-sft", "--gate-sft-at-start"] if sft else []),
             "--gate-pairs-source", "lemur", "--gate-lemur-sources", *sources,
             "--gate-author", "native", "--gate-prompt-key", "reference_best",
@@ -365,13 +425,36 @@ def _q3_loop(stage: str, name: str, *, smoke: bool = False, sft: bool = True,
             "--gate-store", str(OUT / stage / name / "gate_store")]
 
 
-NOISE_SEEDS = (("noise_r0", 42, 5234), ("noise_r1", 1042, 6234), ("noise_r2", 2042, 7234))
+NOISE_SEEDS = (("noise_r0", 42, 5234), ("noise_r1", 1042, 6234), ("noise_r2", 2042, 7234),
+               ("noise_r3", 3042, 8234), ("noise_r4", 4042, 9234))
+#: (seed, gate-eval seed) of the repeats of the original-router step check
+ROUTER_SEEDS = ((42, 5234), (1042, 6234), (2042, 7234))
+#: (seed, gate-eval seed) of the two runs of every outer-loop arm
+LOOP_SEEDS = ((42, 5234), (5042, 10234))
+#: the bank is scored in two shards so a two-GPU job scores both halves at once
+BANK_SHARDS = ("bank_a", "bank_b")
+
+
+def _arm_dirs(stage: str, arm: str) -> list[Path]:
+    """Output directories holding an arm's gates; 'bank' covers its shards."""
+    names = ("bank", *BANK_SHARDS) if arm == "bank" else (arm,)
+    return [OUT / stage / name for name in names]
+
+
+def _loop_runs(stage: str, bases: tuple[str, ...]) -> list[str]:
+    """Run names of outer-loop arms: replicates <base>_s1, <base>_s2 (older single runs: <base>)."""
+    root = OUT / stage
+    runs = []
+    for base in bases:
+        runs += [base] if (root / base).is_dir() else []
+        runs += sorted(d.name for d in root.glob(f"{base}_s*") if d.is_dir())
+    return runs
 
 
 def noise_gate_names(stage: str, count: int) -> list[str]:
     """Bank gates spread over the score range (lowest .. highest) for re-measuring."""
     scored = []
-    for path in (OUT / stage / "bank" / "gate_store").glob("*/record.json"):
+    for path in (p for d in _arm_dirs(stage, "bank") for p in (d / "gate_store").glob("*/record.json")):
         try:
             record = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -389,20 +472,45 @@ def noise_gate_names(stage: str, count: int) -> list[str]:
 
 
 def q3_plan(L: list[str]) -> list[Arm]:
+    from moe_cycle.gate_catalog import GATE_CATALOG
+
     def arm(stage, name, args, notes, smoke):
         if smoke:  # keep smoke gates out of the real gate archive
             args = [*args, "--gate-archive-dir", str(SMOKE_ROOT / "gate_archive")]
+        # CV-model prompts: nn-gpt's own seed draw (Seed.pin_generation_seeds):
+        # a random draw from LEMUR when the arm starts, kept for the rest of that
+        # run (also on resume), recorded in the arm's directory. Each arm draws
+        # with its own shuffle seed, so different runs get different prompts.
         return Arm(stage, name, args, kind="cycle", common=COMMON_Q, notes=notes,
+                   seed_file=OUT / stage / name / "generation_seeds.json",
+                   extra_env={"NNGPT_SEED_FILE_EXTERNAL": "0",
+                              "NNGPT_SEED_SHUFFLE": str(zlib.crc32(f"{stage}/{name}".encode()) % 100000)},
                    cwd=SMOKE_ROOT if smoke else None)
 
     arms = []
     for stage, smoke in (("q3s", True), ("q3", False)):
-        bank_size = "2" if smoke else "50"
         store = lambda name: ["--gate-store", str(OUT / stage / name / "gate_store")]  # noqa: E731
-        arms.append(arm(stage, "bank", [*_q3_scoring(L, "off", smoke=smoke),
-                                        "--gate-candidates", bank_size, "--gate-catalog-candidates", bank_size,
-                                        *store("bank")],
-                        f"gate bank: the {bank_size} catalog gates scored once and saved to LEMUR", smoke))
+        # Inner-loop check: the original router trained 0 / 150 / 600 steps (smoke 0 / 6),
+        # 3 repeats each: does training any gate help, apart from the gate's design?
+        for steps in (("0", "6") if smoke else ("0", "150", "600")):
+            for rep, (seed, eval_seed) in enumerate(ROUTER_SEEDS[:1 if smoke else 3]):
+                run_name = f"router_s{steps}_r{rep}"
+                arms.append(arm(stage, run_name, [*_q3_scoring(L, "off", smoke=smoke),
+                                                  "--gate-train-steps", steps, "--seed", str(seed),
+                                                  "--gate-eval-seed", str(eval_seed),
+                                                  "--gate-candidates", "1", "--gate-catalog-candidates", "1",
+                                                  "--gate-seed-list", "baseline", *store(run_name)],
+                                f"original router, {steps} gate-training steps, repeat {rep}", smoke))
+        # The bank in two shards, so a two-GPU job scores both halves at once.
+        bank_names = [entry[0] for entry in GATE_CATALOG][:2 if smoke else 50]
+        half = len(bank_names) // 2
+        for shard, part in zip(BANK_SHARDS, (bank_names[:half], bank_names[half:])):
+            arms.append(arm(stage, shard, [*_q3_scoring(L, "off", smoke=smoke),
+                                           "--gate-candidates", str(len(part)),
+                                           "--gate-catalog-candidates", str(len(part)),
+                                           "--gate-seed-list", *part, *store(shard)],
+                            f"gate bank ({shard}): {len(part)} catalog gates scored once and saved to LEMUR",
+                            smoke))
         noise = ["baseline", *noise_gate_names(stage, 2 if smoke else 5)]
         for name, seed, eval_seed in NOISE_SEEDS:
             arms.append(arm(stage, name, [*_q3_scoring(L, "off", smoke=smoke),
@@ -417,10 +525,26 @@ def q3_plan(L: list[str]) -> list[Arm]:
             ("loop_frozen", "frozen", True, "none", "L2: as L1 but the designer adapter stays on (frozen) while scoring"),
             ("loop_persist", "off", True, "design", "L3: as L1 + promotion with confirmation; designs under the persisted gate"),
             ("loop_stack", "off", True, "stack", "L4: as L3 + new gates inherit the persisted gate (stacking)"),
+            ("loop_full", "frozen", True, "stack", "L5: everything kept: as L4 + designer adapter on (frozen) while scoring"),
         ):
-            arms.append(arm(stage, name, [*_q3_scoring(L, mode, smoke=smoke),
-                                          *_q3_loop(stage, name, smoke=smoke, sft=sft, persist=persist)],
-                            note, smoke))
+            for rep, (seed, eval_seed) in enumerate(LOOP_SEEDS[:1 if smoke else 2]):
+                run_name = f"{name}_s{rep + 1}"
+                arms.append(arm(stage, run_name, [*_q3_scoring(L, mode, smoke=smoke),
+                                                  "--seed", str(seed), "--gate-eval-seed", str(eval_seed),
+                                                  *_q3_loop(stage, run_name, smoke=smoke, sft=sft,
+                                                            persist=persist)],
+                                f"{note} (run {rep + 1})", smoke))
+    # Throughput check of the GPU-slot scheduler (smoke database): the same 4 catalog
+    # gates scored on one GPU (bench_1gpu) and split over two GPUs at once (bench_a + bench_b).
+    bench_names = [entry[0] for entry in GATE_CATALOG][:4]
+    bench_size = ["--test-nn", "8", "--generation-batch", "8", "--gate-train-steps", "30"]
+    for bench, part in (("bench_1gpu", bench_names), ("bench_a", bench_names[:2]), ("bench_b", bench_names[2:])):
+        arms.append(arm("q3b", bench, [*_q3_scoring(L, "off", smoke=True), *bench_size,
+                                       "--gate-candidates", str(len(part)),
+                                       "--gate-catalog-candidates", str(len(part)),
+                                       "--gate-seed-list", *part,
+                                       "--gate-store", str(OUT / "q3b" / bench / "gate_store")],
+                        f"throughput check: {len(part)} gates", True))
     return arms
 
 
@@ -439,19 +563,20 @@ def exam_contenders(stage: str) -> list[tuple[str, list[str], str]]:
 
     def best_in(arm: str, kinds: tuple[str, ...], name: str | None = None):
         best = None
-        for path in (root / arm / "gate_store").glob("*/record.json"):
-            try:
-                record = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                continue
-            score = (record.get("score") or {}).get("accuracy")
-            if record.get("failure") or record.get("kind") not in kinds or not isinstance(score, float):
-                continue
-            if name is not None and record.get("seed_name") != name:
-                continue
-            files = _gate_dir_with_weights(root / arm / "gate_store", path)
-            if files and (best is None or score > best[0]):
-                best = (score, files, record.get("gate_id"))
+        for arm_dir in _arm_dirs(stage, arm):
+            for path in (arm_dir / "gate_store").glob("*/record.json"):
+                try:
+                    record = json.loads(path.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    continue
+                score = (record.get("score") or {}).get("accuracy")
+                if record.get("failure") or record.get("kind") not in kinds or not isinstance(score, float):
+                    continue
+                if name is not None and record.get("seed_name") != name:
+                    continue
+                files = _gate_dir_with_weights(arm_dir / "gate_store", path)
+                if files and (best is None or score > best[0]):
+                    best = (score, files, record.get("gate_id"))
         return best
 
     def gate_arm(label, found, note):
@@ -464,9 +589,9 @@ def exam_contenders(stage: str) -> list[tuple[str, list[str], str]]:
     gate_arm("baseline_retrained", best_in("noise_r0", ("seed",), name="00-baseline-native"),
              "original router architecture, retrained like every gate")
     gate_arm("bank_best", best_in("bank", ("seed",)), "best hand-designed gate of the bank")
-    for arm in ("loop_nosft", "loop_off", "loop_frozen"):
+    for arm in _loop_runs(stage, ("loop_nosft", "loop_off", "loop_frozen")):
         gate_arm(f"{arm}_best", best_in(arm, ("llm", "pool")), f"best gate designed in {arm}")
-    for arm in ("loop_persist", "loop_stack"):
+    for arm in _loop_runs(stage, ("loop_persist", "loop_stack", "loop_full")):
         export = root / arm / "persisted_gate"
         if (export / "gate.py").is_file() and (export / "weights" / "gate_weights.pt").is_file():
             contenders.append((f"{arm}_persisted", ["--gate-spec", f"file:{export / 'gate.py'}",
@@ -735,7 +860,7 @@ def write_report() -> Path:
 
 def _gate_records(stage: str, arm: str) -> list[dict]:
     out = []
-    for path in (OUT / stage / arm / "gate_store").glob("*/record.json"):
+    for path in (p for d in _arm_dirs(stage, arm) for p in (d / "gate_store").glob("*/record.json")):
         try:
             out.append(json.loads(path.read_text(encoding="utf-8")))
         except (OSError, ValueError):
@@ -768,21 +893,50 @@ def _gate_section(stage: str) -> list[str]:
                      if scored else "none scored")]
         top = sorted([b for b in bank if b[1] is not None], key=lambda b: -b[1])[:5]
         lines.append("top: " + ", ".join(f"{n} {v:.4f}" for n, v in top))
-    repeats: dict[str, list[float]] = {}
-    bank_scores = dict(bank)
-    for arm in ("noise_r0", "noise_r1", "noise_r2"):
+    router: dict[int, list[dict]] = {}
+    for arm_dir in sorted(root.glob("router_s*_r*")):
+        router.setdefault(int(arm_dir.name.split("_")[1][1:]), []).extend(_gate_records(stage, arm_dir.name))
+    if router:
+        lines += ["", "**original router, gate-training steps** (inner-loop score per repeat; valid CV models):", "",
+                  "| steps | scores | valid CV models | mean | sd |", "|---|---|---|---|---|"]
+        for steps, recs in sorted(router.items()):
+            values = [_score(r) or 0.0 for r in recs]
+            valid = [f"{(r.get('score') or {}).get('n_measured')}/{(r.get('score') or {}).get('n_attempted')}"
+                     for r in recs]
+            lines.append(f"| {steps} | {', '.join(f'{v:.3f}' for v in values)} | {', '.join(valid)} | "
+                         f"{st.mean(values):.4f} | {st.pstdev(values):.4f} |")
+    yields: dict[str, list[float]] = {}
+    means: dict[str, list[float]] = {}
+    for arm in [entry[0] for entry in NOISE_SEEDS]:
         for r in _gate_records(stage, arm):
             if r.get("kind") == "seed":
-                repeats.setdefault(r.get("seed_name"), []).append(_score(r) or 0.0)
-    if repeats:
-        lines += ["", "**noise** (same gate, new seeds; bank score first where it exists):", "",
-                  "| gate | scores | mean | sd |", "|---|---|---|---|"]
-        for name, values in sorted(repeats.items()):
-            all_values = ([bank_scores[name]] if bank_scores.get(name) is not None else []) + values
-            lines.append(f"| {name} | {', '.join(f'{v:.3f}' for v in all_values)} | "
-                         f"{st.mean(all_values):.4f} | {st.pstdev(all_values):.4f} |")
-    loops = [a for a in ("loop_nosft", "loop_off", "loop_frozen", "loop_persist", "loop_stack")
-             if (root / a / "gate_store").is_dir()]
+                yields.setdefault(r.get("seed_name"), []).append(_score(r) or 0.0)
+                mean_valid = (r.get("score") or {}).get("mean_of_epoch_means")
+                if isinstance(mean_valid, float):
+                    means.setdefault(r.get("seed_name"), []).append(mean_valid)
+    if yields:
+        lines += ["", "**noise** (the same gate measured again with new seeds and new LEMUR prompts):", "",
+                  "| gate | yield per repeat | yield mean | yield sd | mean-of-valid mean | mean-of-valid sd |",
+                  "|---|---|---|---|---|---|"]
+        for name, values in sorted(yields.items()):
+            valid_means = means.get(name) or []
+            lines.append(f"| {name} | {', '.join(f'{v:.3f}' for v in values)} | {st.mean(values):.4f} | "
+                         f"{st.pstdev(values):.4f} | "
+                         + (f"{st.mean(valid_means):.4f} | {st.pstdev(valid_means):.4f} |" if valid_means else "— | — |"))
+
+        def separation(groups: dict[str, list[float]]) -> str:
+            groups = {k: v for k, v in groups.items() if len(v) >= 2}
+            if len(groups) < 2:
+                return "n/a"
+            between = st.pstdev([st.mean(v) for v in groups.values()])
+            within = st.mean([st.pstdev(v) for v in groups.values()])
+            return f"{between / within:.2f}" if within > 0 else "inf"
+
+        lines += ["", "separation of gates (sd of the gate means / mean sd of repeats of one gate; "
+                  f"higher = the score tells gates apart better): yield {separation(yields)}, "
+                  f"mean-of-valid {separation(means)}"]
+    loops = sorted(d.name for d in root.iterdir()
+                   if d.name.startswith("loop_") and (d / "gate_store").is_dir())
     if loops:
         lines += ["", "**outer loops** — per cycle: gate designs attempted / valid (scored) / saved; "
                   "score mean and best of the valid designs; bank median for reference "
@@ -798,7 +952,7 @@ def _gate_section(stage: str) -> list[str]:
                 lines.append(f"| {arm} | {cycle} | {len(group)} | {len(values)} | {saved} | "
                              f"{st.mean(values):.4f} | {max(values):.4f} | {above} |" if values else
                              f"| {arm} | {cycle} | {len(group)} | 0 | 0 | — | — | 0 |")
-        for arm in ("loop_persist", "loop_stack"):
+        for arm in [a for a in loops if a.startswith(("loop_persist", "loop_stack", "loop_full"))]:
             state_path = root / arm / "gate_store" / "persisted_gate.json"
             if state_path.is_file():
                 state = json.loads(state_path.read_text(encoding="utf-8"))
@@ -857,6 +1011,8 @@ def main() -> None:
     parser.add_argument("--stages", default="p1")
     parser.add_argument("--only", nargs="*")
     parser.add_argument("--retries", type=int, default=1)
+    parser.add_argument("--gpus", default=os.environ.get("GATEX_GPUS"),
+                        help="GPU slots of the job (e.g. 0,1): run one arm per GPU at a time")
     args = parser.parse_args()
     arms = [arm for arm in plan() if arm.stage in set(args.stages.split(","))]
     if args.only:
@@ -877,7 +1033,8 @@ def main() -> None:
         if count == 0:
             print("[GATEX] no confirmed pairs from q1; q2 not started", flush=True)
             arms = [arm for arm in arms if arm.stage != "q2"]
-    run(arms, args.retries)
+    run(arms, args.retries,
+        [g.strip() for g in args.gpus.split(",") if g.strip()] if args.gpus else None)
 
 
 if __name__ == "__main__":
