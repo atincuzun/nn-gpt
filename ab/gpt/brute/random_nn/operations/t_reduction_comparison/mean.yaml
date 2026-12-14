@@ -1,0 +1,134 @@
+operation: mean
+namespace: torch
+group: Reduction Ops
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.mean.html
+status: forward_operation
+forms:
+- id: torch.mean/global
+  description: Returns the arithmetic mean of all elements.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: floating point or complex
+    rank: '>= 0'
+    shape: '[*]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: same as input
+    rank: '0'
+    shape: '[]'
+  settings:
+    dtype:
+      type: torch.dtype or null
+      default: null
+    out:
+      type: tensor or tuple of tensors or null
+      default: null
+  shape_rules:
+  - All elements are reduced to a 0-D tensor
+  - Empty input returns NaN
+  dtype_rules:
+  - Input must be floating point or complex; bool and integer inputs require an explicit dtype cast
+  - float16, bfloat16, float32, float64 and complex are supported
+  layout_rules:
+  - any strided layout accepted
+  effects:
+    alias: fresh
+    mutation: out= destination (optional)
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: false
+    token_mixing: sequence-wide
+  needs:
+    producers:
+    - input must be floating point or complex, or dtype must be supplied
+    consumers:
+    - scalar mean; non-finite on empty input
+  representation:
+    rule_ids:
+    - reduction_mean_global
+    notes: Record the floating/complex-only rule and the NaN result for empty input.
+  witness:
+    inputs:
+    - 'input: float32[2,3] = [[1,2,3],[4,5,6]]'
+    checks:
+    - mean() returns 0-D 3.5
+    - integer input raises without dtype
+    - integer input with dtype=float32 returns 3.5
+- id: torch.mean/dim
+  description: Returns the mean along the selected dimension or dimensions.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: floating point or complex
+    rank: '>= 0'
+    shape: '[*]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: same as input
+    rank: same as input with reduced dims removed or size 1
+    shape: '[*]'
+  settings:
+    dim:
+      type: int or tuple of ints
+      default: null
+    keepdim:
+      type: bool
+      default: false
+    dtype:
+      type: torch.dtype or null
+      default: null
+    out:
+      type: tensor or tuple of tensors or null
+      default: null
+  shape_rules:
+  - dim=None reduces all dimensions to 0-D
+  - keepdim=True keeps each reduced dim with size 1
+  - keepdim is rejected if dim is omitted
+  dtype_rules:
+  - Same dtype rules as the global form
+  - Empty reduced slices return NaN
+  layout_rules:
+  - any strided layout accepted
+  effects:
+    alias: fresh
+    mutation: out= destination (optional)
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: false
+    token_mixing: sequence-wide
+  needs:
+    producers:
+    - input must be floating point or complex, or dtype must be supplied
+    consumers:
+    - keepdim output broadcasts against the input
+  representation:
+    rule_ids:
+    - reduction_mean_dim
+    notes: Encode dim and keepdim; the global overload is a separate registry entry because it rejects keepdim.
+  witness:
+    inputs:
+    - 'input: float32[2,3] = [[1,2,3],[4,5,6]]'
+    checks:
+    - dim=1 returns [2, 5]
+    - dim=1, keepdim=True returns [[2], [5]]
+    - dim=(0,1) returns 3.5
+combination_notes:
+- keepdim requires dim; the global overload rejects keepdim
+- Integer and bool inputs must be cast with dtype
+- Empty reductions return NaN rather than an identity
+- Mean is differentiable and its backward is not sparse
+open_questions:
+- Global mean docs omit out but 2.12 CPU accepts it
+- NaN propagation for non-empty inputs follows ordinary arithmetic
+- Empty-slice behavior for dim forms was not separately verified

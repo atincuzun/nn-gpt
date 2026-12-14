@@ -1,0 +1,95 @@
+operation: rrelu_
+namespace: torch.nn.functional
+group: Non-linear activation functions
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.functional.rrelu_.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.functional.rrelu_/eval
+    description: "In-place randomized leaky ReLU in evaluation mode: negative values use the fixed mean slope (lower+upper)/2."
+    inputs:
+      - {name: input, kind: tensor, dtype: "float16, bfloat16, float32, float64", rank: ">= 0", shape: "[...]", required: true}
+    outputs:
+      - {name: output, kind: tensor, dtype: "same as input", rank: "same as input", shape: "[...]"}
+    settings:
+      lower: {type: float, default: 0.125}
+      upper: {type: float, default: 0.3333333333333333, domain: ">= lower"}
+      training: {type: bool, required: true, domain: "false for this form"}
+    shape_rules:
+      - "no shape constraint; any rank, including 0-dim"
+      - "output shape equals input shape"
+    dtype_rules:
+      - "CPU 2.12.0 supports float16, bfloat16, float32, float64 in eval mode"
+      - "integer, bool, and complex inputs are rejected"
+    layout_rules:
+      - "input storage must be writable; overlapping views are unsafe"
+    effects:
+      alias: alias of an input
+      mutation: "in-place on owned storage"
+      state: none
+      randomness: none
+      mode: eval-only
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids: [f_activations_norm.rrelu.inplace_alias, f_activations_norm.rrelu.mean_slope_eval]
+      notes: "Dedicated underscore name; same behavior as torch.nn.functional.rrelu(input, lower, upper, training=False, inplace=True)."
+    witness:
+      inputs: ["input: float32[3] = [-2.0, 0.0, 2.0]"]
+      checks:
+        - "output.data_ptr() equals input.data_ptr()"
+        - "negative output equals -2*(lower+upper)/2"
+        - "repeated calls are deterministic"
+
+  - id: torch.nn.functional.rrelu_/train
+    description: "In-place randomized leaky ReLU in training mode: each negative element uses its own random uniform slope."
+    inputs:
+      - {name: input, kind: tensor, dtype: "bfloat16, float32, float64", rank: ">= 0", shape: "[...]", required: true}
+    outputs:
+      - {name: output, kind: tensor, dtype: "same as input", rank: "same as input", shape: "[...]"}
+    settings:
+      lower: {type: float, default: 0.125}
+      upper: {type: float, default: 0.3333333333333333, domain: ">= lower"}
+      training: {type: bool, required: true, domain: "true for this form"}
+    shape_rules:
+      - "no shape constraint; any rank, including 0-dim"
+      - "output shape equals input shape"
+    dtype_rules:
+      - "CPU 2.12.0 training mode supports bfloat16, float32, float64; float16 raises a not-implemented error"
+      - "integer, bool, and complex inputs are rejected"
+    layout_rules:
+      - "input storage must be writable; overlapping views are unsafe"
+    effects:
+      alias: alias of an input
+      mutation: "in-place on owned storage"
+      state: none
+      randomness: unseeded random
+      mode: train-only
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids: [f_activations_norm.rrelu.inplace_alias, f_activations_norm.rrelu.random_slope_train]
+      notes: "Dedicated underscore name; same behavior as torch.nn.functional.rrelu(input, lower, upper, training=True, inplace=True)."
+    witness:
+      inputs: ["input: float32[4] = [-1.0, -1.0, -1.0, -1.0]"]
+      checks:
+        - "output.data_ptr() equals input.data_ptr()"
+        - "each output lies in [-upper, -lower]"
+        - "two calls generally differ"
+
+combination_notes:
+  - "Must be ordered after every consumer of the original input."
+  - "training is an explicit flag independent of module mode."
+open_questions:
+  - "The exact RNG draw order is not documented and may change across releases."
+  - "Device support beyond CPU was not verified."

@@ -1,0 +1,143 @@
+operation: torch.linalg.slogdet
+namespace: torch.linalg
+group: BLAS and LAPACK Operations
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.linalg.slogdet.html
+status: forward_operation
+
+forms:
+  - id: torch.linalg.slogdet/default
+    description: "Sign and log absolute determinant of a square matrix or batch of square matrices."
+    inputs:
+      - name: A
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "[..., n, n]"
+        required: true
+    outputs:
+      - name: sign
+        kind: tensor
+        dtype: "same as A"
+        rank: "rank(A) - 2"
+        shape: "[...]"
+      - name: logabsdet
+        kind: tensor
+        dtype: "real dtype corresponding to A"
+        rank: "rank(A) - 2"
+        shape: "[...]"
+    settings: {}
+    shape_rules:
+      - "the last two axes must be square and equal, n x n"
+      - "all leading axes are batch axes and are preserved"
+      - "both outputs have the batch shape [...]"
+      - "non-square input raises a square-matrix error (verified)"
+    dtype_rules:
+      - "float32, float64, complex64 and complex128 are supported"
+      - "integer, float16 and bfloat16 inputs are rejected on CPU (verified)"
+      - "for complex input, sign is complex with unit modulus and logabsdet is real (verified)"
+    layout_rules:
+      - "matrices occupy the last two axes; any strided layout is accepted"
+      - "both outputs are fresh batch-shaped tensors"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: other
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - slogdet_shape
+        - slogdet_sign
+        - slogdet_singular
+      notes: "Encode as a two-output decomposition-like op: sign is multiplicative phase, logabsdet is real log magnitude."
+    witness:
+      inputs:
+        - "A: float32[4, 3, 3]"
+      checks:
+        - "sign shape [4] and logabsdet shape [4]"
+        - "sign * exp(logabsdet) approximately equals torch.linalg.det(A)"
+        - "gradient reaches A"
+      failure_checks:
+        - "a singular matrix returns sign 0 and logabsdet -Inf without raising (verified)"
+
+  - id: torch.linalg.slogdet/out
+    description: "Same computation with caller-provided output tensors."
+    inputs:
+      - name: A
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "[..., n, n]"
+        required: true
+      - name: out_sign
+        kind: tensor
+        dtype: "same as A"
+        rank: "rank(A) - 2"
+        shape: "[...]"
+        required: true
+      - name: out_logabsdet
+        kind: tensor
+        dtype: "real dtype corresponding to A"
+        rank: "rank(A) - 2"
+        shape: "[...]"
+        required: true
+    outputs:
+      - name: out_sign
+        kind: tensor
+        dtype: "same as A"
+        rank: "rank(A) - 2"
+        shape: "[...]"
+      - name: out_logabsdet
+        kind: tensor
+        dtype: "real dtype corresponding to A"
+        rank: "rank(A) - 2"
+        shape: "[...]"
+    settings: {}
+    shape_rules:
+      - "same as torch.linalg.slogdet/default; both out tensors must match the batch shape"
+    dtype_rules:
+      - "out_sign dtype must equal A's dtype; out_logabsdet must be the corresponding real dtype"
+    layout_rules:
+      - "both outputs may be any strided tensors of the exact batch shape; their storage is written in place"
+    effects:
+      alias: "alias of an input"
+      mutation: "out= destination"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: other
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - slogdet_out
+      notes: "Model both outputs as destination ports; the returned tuple aliases them."
+    witness:
+      inputs:
+        - "A: float64[2, 3, 3]"
+        - "out_sign: float64[2]"
+        - "out_logabsdet: float64[2]"
+      checks:
+        - "returned tensors are the provided out tensors"
+        - "sign * exp(logabsdet) approximately equals the determinants"
+
+combination_notes:
+  - "torch.slogdet is a legacy alias of this operation and accepts out=."
+  - "The sign is not the sign of the matrix; it is the phase factor of the determinant, and it is complex for complex input."
+  - "For singular matrices sign = 0 and logabsdet = -Inf; exponentiating the pair recovers a zero determinant."
+  - "logdet (single complex output) differs from slogdet's real logabsdet for complex input."
+
+open_questions:
+  - "The exact branch convention for the complex sign was not characterized beyond unit modulus and total consistency."
+  - "Behavior for n = 0 empty matrices was not tested."

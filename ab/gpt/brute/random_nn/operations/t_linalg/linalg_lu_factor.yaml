@@ -1,0 +1,152 @@
+operation: torch.linalg.lu_factor
+namespace: torch.linalg
+group: torch.linalg
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.linalg.lu_factor.html
+status: forward_operation
+
+forms:
+  - id: torch.linalg.lu_factor/partial-pivoting
+    description: "Compact LU factorization with partial pivoting: one packed LU matrix and a 1-indexed int32 pivot vector."
+    inputs:
+      - name: A
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "(*, m, n)"
+        required: true
+    outputs:
+      - name: LU
+        kind: tensor
+        dtype: same as A
+        rank: "same as A"
+        shape: "(*, m, n)"
+      - name: pivots
+        kind: tensor
+        dtype: int32
+        rank: "same as A's batch dimensions plus 1"
+        shape: "(*, k) with k = min(m, n)"
+    settings:
+      pivot:
+        type: bool
+        default: true
+        domain: "true in this form; false is not supported on CPU"
+      out:
+        type: "tuple of two tensors or None"
+        default: null
+        domain: "optional destinations for LU and pivots"
+    shape_rules:
+      - "LU has the same shape as A"
+      - "pivots has shape (*, min(m, n))"
+      - "pivots are 1-indexed: pivots[i] == j means row i was permuted with row j-1"
+      - "no documented maximum size; cost is O(m n min(m, n)) per matrix"
+    dtype_rules:
+      - "float32, float64, complex64 and complex128 verified on CPU"
+      - "float16 and bfloat16 rejected on CPU"
+      - "pivots is always int32"
+    layout_rules:
+      - "dense strided input"
+    effects:
+      alias: fresh
+      mutation: "out= destination when out is provided; otherwise none"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: "LU is real or complex following A; pivots is an index"
+      gradient: "differentiable for LU only when A is full rank; gradients may be non-finite for rank-deficient A"
+      data_dependent: "factor values and pivots depend on A; output shapes are static"
+      token_mixing: none
+    needs:
+      producers:
+        - "any matrix of a supported floating or complex dtype"
+      consumers:
+        - "torch.linalg.lu_solve for square LU inputs"
+        - "torch.lu_unpack for expansion to P, L, U"
+    representation:
+      rule_ids:
+        - lu_factor_compact_layout
+        - lu_factor_pivot_vector
+        - lu_factor_full_rank_gradient
+      notes: "This is a compact representation, not the expanded P/L/U form. Pivots are 1-indexed and int32; downstream lu_solve requires exactly that dtype. A singular square matrix raises unless the failed path is handled by lu_factor_ex."
+    witness:
+      inputs:
+        - "A: float32[2, 4, 3]"
+        - "S: float32[2, 2] equal to [[1, 2], [2, 4]]"
+      checks:
+        - "LU shape [2, 4, 3] and pivots shape [2, 3] with int32"
+        - "lu_solve reconstructs the square right-hand side"
+        - "the singular square matrix raises RuntimeError"
+        - "gradient reaches A through LU"
+
+  - id: torch.linalg.lu_factor/no-pivoting
+    description: "LU factorization without pivoting, documented only for CUDA; unavailable in the CPU build."
+    inputs:
+      - name: A
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "(*, m, n)"
+        required: true
+    outputs:
+      - name: LU
+        kind: tensor
+        dtype: same as A
+        rank: "same as A"
+        shape: "(*, m, n)"
+      - name: pivots
+        kind: tensor
+        dtype: int32
+        rank: "unknown"
+        shape: "unknown; the CUDA no-pivot pivots layout was not verified"
+    settings:
+      pivot:
+        type: bool
+        default: true
+        domain: "false in this form; CPU raises RuntimeError"
+      out:
+        type: "tuple of two tensors or None"
+        default: null
+        domain: "optional destinations"
+    shape_rules:
+      - "LU has the same shape as A; the no-pivot pivots contents and shape are not documented and were not tested"
+      - "no documented maximum size; cost is O(m n min(m, n)) per matrix"
+    dtype_rules:
+      - "same dtype set as the pivoted form"
+      - "the CPU build raises RuntimeError: LU without pivoting is not implemented on the CPU"
+    layout_rules:
+      - "CUDA dense strided input is the documented target"
+    effects:
+      alias: fresh
+      mutation: "out= destination when out is provided; otherwise none"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: "real or complex following A"
+      gradient: "not tested; no CPU path"
+      data_dependent: "the decomposition may not exist for singular principal minors"
+      token_mixing: none
+    needs:
+      producers:
+        - "CUDA matrix with nonsingular leading principal minors"
+      consumers:
+        - "lu_solve with a compatible pivots vector"
+    representation:
+      rule_ids:
+        - lu_factor_no_pivot_cuda_only
+      notes: "Mark this form unsupported for the CPU target. The no-pivot pivots layout is undocumented; keep it unknown rather than assuming the pivoted layout."
+    witness:
+      inputs:
+        - "A: float32[3, 3] on CPU"
+      checks:
+        - "the CPU call raises RuntimeError about LU without pivoting"
+
+combination_notes:
+  - "lu_solve requires int32 pivots; any other pivot dtype is rejected."
+  - "The pivots vector is 1-indexed and must come from the same factorization as LU."
+  - "For rectangular A the compact LU can be unpacked with lu_unpack only when the corresponding square-system assumptions hold."
+  - "Do not feed a rank-deficient A through a differentiable branch; LU gradients assume full rank."
+  - "Matrix axes must lie inside one token; a sequence-axis matrix is token mixing."
+
+open_questions:
+  - "The exact info behavior for rectangular and rank-deficient matrices is not exposed by this form; lu_factor_ex covers it."
+  - "CUDA pivot=false behavior and gradients were not tested because only a CPU build was available."
+  - "Only torch 2.12.0+cpu was probed; MPS, float8 and sparse behavior were not tested."

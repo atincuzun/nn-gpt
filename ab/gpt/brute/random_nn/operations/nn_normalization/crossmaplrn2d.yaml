@@ -1,0 +1,89 @@
+operation: torch.nn.CrossMapLRN2d
+namespace: torch.nn
+group: Source-only torch.nn building block
+docs: https://github.com/pytorch/pytorch/blob/v2.12.0/torch/nn/modules/normalization.py
+status: forward_operation
+
+forms:
+  - id: torch.nn.CrossMapLRN2d/default
+    description: "Legacy Caffe-style cross-map local response normalization over the channel axis of a 4D tensor, implemented as a custom autograd Function."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "4"
+        shape: "(N, C, H, W)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "4"
+        shape: "(N, C, H, W)"
+    settings:
+      size:
+        type: int
+        domain: "intended >= 1; not enforced: size=0 raises ZeroDivisionError and negative size runs with undefined semantics"
+      alpha:
+        type: float
+        default: 1.0e-04
+      beta:
+        type: float
+        default: 0.75
+      k:
+        type: int
+        default: 1
+        domain: "accepted as a number despite the int annotation"
+    shape_rules:
+      - "input must be exactly 4D; 2D, 3D and 5D inputs raise ValueError"
+      - "axis 1 is the channel axis and is the only reduced axis"
+      - "output shape equals input shape"
+    dtype_rules:
+      - "float16, bfloat16, float32 and float64 accepted on CPU"
+      - "complex64 input is accepted and produces complex64 output (verified; semantics undocumented)"
+      - "integer input rejected with a cast error"
+    layout_rules:
+      - "dense strided input; axis 1 is channels by position"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: "differentiable; the custom backward exists but fails torch.autograd.gradcheck in 2.12.0+cpu"
+      data_dependent: false
+      token_mixing: "none: only channels at the same spatial position are combined"
+    needs:
+      producers:
+        - "real 4D tensor with a channel axis at position 1"
+      consumers:
+        - "any consumer accepting the same 4D shape and dtype"
+    representation:
+      rule_ids:
+        - cross_map_lrn2d_module
+      notes: "No generated docs page; behavior is defined by the source. The module has no parameters or buffers. The source uses a channel-window recurrence that was verified to retain channel 0 in later windows for size=3, so it is not equivalent to LocalResponseNorm."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 4, 5], requires_grad=true"
+      checks:
+        - "output shape [2, 3, 4, 5]"
+        - "output is finite"
+        - "gradient reaches input and is finite"
+        - "a 3D input raises ValueError"
+        - "output does not match LocalResponseNorm with the same settings"
+
+combination_notes:
+  - "The operation requires a 4D per-token reshape; a 3D token layout must be reshaped before the call."
+  - "Do not substitute LocalResponseNorm: for size=3 the outputs differ (max abs difference about 1.7e-4 on a random 8-channel float64 tensor)."
+  - "Do not substitute this operation for LocalResponseNorm either; the divergence is in this implementation's forward window."
+  - "size=0 raises ZeroDivisionError and size<0 runs; a graph generator must constrain size to the intended positive range even though the module does not."
+  - "The custom backward disagrees with numerical differentiation, so this form is high risk in any graph that trains through it."
+  - "The module is mode invariant and adds no state to a composed graph."
+
+open_questions:
+  - "There is no generated documentation page; the only specification is the source in torch/nn/modules/_functions.py."
+  - "Verified in 2.12.0+cpu: for size=3 the forward window for channels c>=2 includes channel 0 in addition to c-1..c+1. The general window rule for other sizes is not documented and was not fully characterized."
+  - "torch.autograd.gradcheck fails on the custom backward (max absolute Jacobian difference about 6.6e-5 for a float64 [2, 3, 2, 2] input), so gradient fidelity is unverified."
+  - "Even-size windows, negative sizes, and complex64 input have undefined semantics."
+  - "CUDA behavior not tested; only a CPU build was available."

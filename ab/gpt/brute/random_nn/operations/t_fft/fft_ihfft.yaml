@@ -1,0 +1,92 @@
+operation: torch.fft.ihfft
+namespace: torch.fft
+group: torch.fft
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.fft.ihfft.html
+status: forward_operation
+
+forms:
+  - id: torch.fft.ihfft/default
+    description: "Inverse of hfft: transforms a real signal and returns the one-sided complex Hermitian spectrum."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "real: bool, integer, float32, float64"
+        rank: ">= 1"
+        shape: "[..., L, ...]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "complex64 or complex128"
+        rank: "same as input"
+        shape: "[..., N//2 + 1, ...]"
+    settings:
+      n:
+        type: "int?"
+        domain: ">= 1"
+        default: "input.size(dim)"
+      dim:
+        type: int
+        default: -1
+        domain: "[-rank, rank - 1]"
+      norm:
+        type: "str?"
+        domain: "None | backward | forward | ortho"
+        default: backward
+      out:
+        type: "Tensor?"
+        domain: "complex tensor with the expected output dtype"
+    shape_rules:
+      - "transformed axis is dim (default -1)"
+      - "N = n if n is not None else input.size(dim)"
+      - "input is trimmed or zero-padded to N along dim before the transform"
+      - "output shape equals input shape with axis dim replaced by N//2 + 1 = floor(N/2) + 1"
+      - "N >= 1; n=0 or n<0 raises 'Invalid number of data points'"
+    dtype_rules:
+      - "input must be real; complex64 and complex128 are rejected with 'ihfft expects a real input tensor'"
+      - "float32 -> complex64; float64 -> complex128; bool/integer follow the default floating dtype"
+      - "CPU backend rejects float16 and bfloat16"
+    layout_rules:
+      - "dense strided input; non-contiguous input is accepted"
+      - "fresh output unless out= is supplied"
+    effects:
+      alias: fresh
+      mutation: "none; out= destination when out is supplied"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: complex
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: sequence-wide
+    needs:
+      producers:
+        - "real signal producer"
+      consumers:
+        - "hfft with the same n"
+        - "complex spectral-feature consumers"
+    representation:
+      rule_ids:
+        - ihfft_1d_real_to_half
+        - fft_norm_backward
+      notes: "Inverse Hermitian transform over one axis. Shape rules match rfft, but normalization rules are backward-like: norm=None/backward scales by 1/N; norm='forward' applies no scaling; norm='ortho' scales by 1/sqrt(N). Docs call ihfft a backward transform."
+    witness:
+      inputs:
+        - "input: float32[8]"
+      checks:
+        - "ihfft(input) has shape [5] and dtype complex64"
+        - "ihfft(input, n=12) has shape [7]"
+        - "ihfft(input) is close to ifft(input)[:5]"
+        - "hfft(ihfft(input), n=8) is close to input"
+        - "gradient reaches input"
+
+combination_notes:
+  - "ihfft requires real input; use ifft for a complex time-domain signal."
+  - "Pair with hfft using the same n and norm. The defaults differ: ihfft scales by 1/N, hfft does not."
+  - "The output is one-sided and complex; the full spectrum requires ifft."
+  - "If dim is a token axis, the form is sequence-wide."
+
+open_questions:
+  - "CUDA half support is documented for SM53+ with power-of-two lengths; only the CPU build was verified."
+  - "bfloat16 and complex-half behavior on non-CPU backends was not tested."
+  - "Sparse and other non-strided layouts were not tested."

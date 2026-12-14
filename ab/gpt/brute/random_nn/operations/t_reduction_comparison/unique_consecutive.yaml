@@ -1,0 +1,155 @@
+operation: unique_consecutive
+namespace: torch
+group: Reduction Ops
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.unique_consecutive.html
+status: forward_operation
+forms:
+- id: torch.unique_consecutive/flat
+  description: Eliminates all but the first element of each consecutive group of equal values in the flattened input.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: any dtype
+    rank: '>= 0'
+    shape: '[*]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: same as input
+    rank: '1'
+    shape: '[k]'
+  - name: inverse_indices
+    kind: tensor
+    dtype: int64
+    rank: same shape as input
+    shape: '[*] (only when return_inverse=True)'
+  - name: counts
+    kind: tensor
+    dtype: int64
+    rank: '1'
+    shape: '[k] (only when return_counts=True)'
+  settings:
+    return_inverse:
+      type: bool
+      default: false
+    return_counts:
+      type: bool
+      default: false
+  shape_rules:
+  - The output length k equals the number of consecutive groups and is data-dependent
+  - inverse_indices has the same shape as the input
+  - counts has length k
+  dtype_rules:
+  - Input does not need to be sorted; only consecutive duplicates are removed
+  - Complex input is not implemented on CPU 2.12
+  - Bool and integer inputs are accepted
+  - Consecutive NaNs are treated as distinct on CPU 2.12
+  layout_rules:
+  - any strided layout accepted
+  effects:
+    alias: fresh
+    mutation: none
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: other
+    gradient: non-differentiable
+    data_dependent: output length equals the number of consecutive groups
+    token_mixing: sequence-wide
+  needs:
+    producers:
+    - input can have any rank and may be empty
+    consumers:
+    - dynamic leading size; inverse_indices are int64 and non-differentiable
+  representation:
+    rule_ids:
+    - reduction_unique_consecutive_flat
+    notes: Encode optional outputs; unlike unique there is no sorted flag and order follows first occurrence.
+  witness:
+    inputs:
+    - 'input: int64[6] = [1,1,2,3,3,1]'
+    checks:
+    - returns [1, 2, 3, 1]
+    - return_inverse=True returns [0,0,1,2,2,3]
+    - return_counts=True returns [2,1,2,1]
+- id: torch.unique_consecutive/dim
+  description: Eliminates consecutive duplicate sub-tensors along a dimension.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: any dtype
+    rank: '>= 0'
+    shape: '[*]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: same as input
+    rank: same as input with dim replaced by k
+    shape: same as input except dim=k
+  - name: inverse_indices
+    kind: tensor
+    dtype: int64
+    rank: '1'
+    shape: '[input.size(dim)] (only when return_inverse=True)'
+  - name: counts
+    kind: tensor
+    dtype: int64
+    rank: '1'
+    shape: '[k] (only when return_counts=True)'
+  settings:
+    dim:
+      type: int
+      required: true
+    return_inverse:
+      type: bool
+      default: false
+    return_counts:
+      type: bool
+      default: false
+  shape_rules:
+  - Each slice along dim is one element; only consecutive duplicate slices are removed
+  - inverse_indices has length input.size(dim) on 2.12 CPU
+  - counts has length k
+  dtype_rules:
+  - Same dtype restrictions as the flat form
+  - Slices do not need to be globally sorted
+  layout_rules:
+  - any strided layout accepted
+  effects:
+    alias: fresh
+    mutation: none
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: other
+    gradient: non-differentiable
+    data_dependent: k equals the number of consecutive distinct slices
+    token_mixing: sequence-wide
+  needs:
+    producers:
+    - dim must be a valid int
+    consumers:
+    - dynamic size along dim; inverse indices are 1-D and non-differentiable
+  representation:
+    rule_ids:
+    - reduction_unique_consecutive_dim
+    notes: Encode dim and optional outputs; order follows first occurrence, not sorted order.
+  witness:
+    inputs:
+    - 'input: int64[3,2] = [[1,2],[1,2],[3,4]]'
+    checks:
+    - dim=0 returns [[1,2],[3,4]]
+    - return_inverse=True returns [0,0,1]
+    - return_counts=True returns [2,1]
+combination_notes:
+- Output size is data-dependent
+- inverse_indices are int64 and non-differentiable
+- Input order matters; do not reorder before this op
+- Consecutive NaNs are distinct
+- autograd has no derivative for unique_consecutive
+open_questions:
+- The docs say inverse_indices has the same shape as input, but the dim form returns a 1-D tensor of length input.size(dim)
+- NaN behavior is not documented; 2.12 CPU treats consecutive NaNs as distinct
+- Gradient support is absent on CPU; other devices were not verified

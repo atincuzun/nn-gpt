@@ -1,0 +1,68 @@
+operation: ne
+namespace: torch
+group: Comparison Ops
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.ne.html
+status: forward_operation
+forms:
+- id: torch.ne/elementwise
+  description: Elementwise inequality comparison with broadcasting.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: any dtype
+    rank: '>= 0'
+    shape: broadcastable with other
+    required: true
+  - name: other
+    kind: tensor
+    dtype: any dtype
+    rank: '>= 0'
+    shape: broadcastable with input
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: bool
+    rank: broadcast shape
+    shape: '[...]'
+  settings: {}
+  shape_rules:
+  - The output is the broadcast shape of the two inputs
+  dtype_rules:
+  - Integer, bool, float and complex inputs are supported
+  - Type promotion follows binary-op rules
+  layout_rules:
+  - any strided layout accepted
+  effects:
+    alias: fresh
+    mutation: none
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: mask
+    gradient: non-differentiable
+    data_dependent: mask values depend on the input values
+    token_mixing: none
+  needs:
+    producers:
+    - two broadcastable tensors
+    consumers:
+    - bool mask; feed to where/masked_select or logical ops
+  representation:
+    rule_ids:
+    - comparison_ne
+    notes: Elementwise inequality.
+  witness:
+    inputs:
+    - 'input: int64[2] = [1,2]'
+    - 'other: int64[2] = [1,3]'
+    checks:
+    - returns [False, True]
+    - complex inequality is supported
+combination_notes:
+- Bool output is non-differentiable
+- Complex values compare for inequality but not for ordering
+- Broadcasting follows ordinary tensor rules
+open_questions:
+- out= support was not verified
+- NaN inequality is True by definition; exact complex NaN behavior was not exhaustively checked

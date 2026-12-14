@@ -1,0 +1,166 @@
+operation: torch.linalg.lu
+namespace: torch.linalg
+group: torch.linalg
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.linalg.lu.html
+status: forward_operation
+
+forms:
+  - id: torch.linalg.lu/partial-pivoting
+    description: "LU decomposition A = P L U with partial pivoting of a possibly rectangular matrix."
+    inputs:
+      - name: A
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "(*, m, n)"
+        required: true
+    outputs:
+      - name: P
+        kind: tensor
+        dtype: same as A
+        rank: "same as A's batch dimensions plus 2"
+        shape: "(*, m, m); a permutation matrix, not an index vector"
+      - name: L
+        kind: tensor
+        dtype: same as A
+        rank: "same as A's batch dimensions plus 2"
+        shape: "(*, m, k) with k = min(m, n); unit lower trapezoid"
+      - name: U
+        kind: tensor
+        dtype: same as A
+        rank: "same as A's batch dimensions plus 2"
+        shape: "(*, k, n); upper trapezoid"
+    settings:
+      pivot:
+        type: bool
+        default: true
+        domain: "true in this form"
+      out:
+        type: "tuple of three tensors or None"
+        default: null
+        domain: "optional destinations for P, L and U"
+    shape_rules:
+      - "k = min(m, n)"
+      - "P is m x m, L is m x k, U is k x n for every batch item"
+      - "batch dimensions are preserved exactly"
+      - "no documented maximum size; cost is O(m n k) per matrix"
+    dtype_rules:
+      - "float32, float64, complex64 and complex128 verified on CPU"
+      - "float16 and bfloat16 are rejected on CPU"
+      - "integer and bool inputs rejected"
+    layout_rules:
+      - "dense strided input"
+    effects:
+      alias: fresh
+      mutation: "out= destination when out is provided; otherwise none"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: "real for real input, complex for complex input"
+      gradient: "differentiable for L and U only when A is full rank; P is a discrete permutation and is not differentiable"
+      data_dependent: "values and the permutation depend on A; output shapes are static for fixed m and n"
+      token_mixing: none
+    needs:
+      producers:
+        - "any matrix of a supported floating or complex dtype"
+      consumers:
+        - "matrix multiply consumers of P @ L @ U"
+    representation:
+      rule_ids:
+        - lu_rectangular_shapes
+        - lu_permutation_matrix_output
+        - lu_full_rank_gradient
+      notes: "Unlike lu_factor, this form expands the permutation into a dense m x m matrix. k = min(m, n) affects both L and U, so the shape contract depends on both input extents."
+    witness:
+      inputs:
+        - "A: float32[2, 3, 2]"
+        - "R: float32[2, 5, 3]"
+      checks:
+        - "shapes are P [2, 3, 3], L [2, 3, 2], U [2, 2, 2] for A"
+        - "shapes are P [2, 5, 5], L [2, 5, 3], U [2, 3, 3] for R"
+        - "P @ L @ U is close to the input"
+        - "P has one 1 per row and column"
+        - "a singular input still returns a decomposition"
+        - "gradient reaches A through L and U"
+
+  - id: torch.linalg.lu/no-pivoting
+    description: "LU decomposition without pivoting, available only on CUDA in the documented build; P is empty and the decomposition may fail to exist."
+    inputs:
+      - name: A
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "(*, m, n)"
+        required: true
+    outputs:
+      - name: P
+        kind: tensor
+        dtype: same as A
+        rank: "1"
+        shape: "(0,); empty because no permutation is produced"
+      - name: L
+        kind: tensor
+        dtype: same as A
+        rank: "same as A's batch dimensions plus 2"
+        shape: "(*, m, k) with k = min(m, n)"
+      - name: U
+        kind: tensor
+        dtype: same as A
+        rank: "same as A's batch dimensions plus 2"
+        shape: "(*, k, n)"
+    settings:
+      pivot:
+        type: bool
+        default: true
+        domain: "false in this form; unsupported on CPU"
+      out:
+        type: "tuple of three tensors or None"
+        default: null
+        domain: "optional destinations"
+    shape_rules:
+      - "P is an empty 1-D tensor, not an m x m identity"
+      - "L and U follow the same k = min(m, n) rule as the pivoted form"
+      - "no documented maximum size; cost is O(m n k) per matrix"
+    dtype_rules:
+      - "same dtype set as the pivoted form"
+      - "the CPU build raises RuntimeError: LU without pivoting is not implemented on the CPU"
+    layout_rules:
+      - "CUDA dense strided input is the documented target; CPU unavailable"
+    effects:
+      alias: fresh
+      mutation: "out= destination when out is provided; otherwise none"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: "real or complex following A"
+      gradient: "not tested; no CPU path"
+      data_dependent: "the decomposition may not exist when a principal minor is singular; outputs may then contain inf or NaN"
+      token_mixing: none
+    needs:
+      producers:
+        - "CUDA matrix whose leading principal minors are nonsingular"
+      consumers:
+        - "consumers that check for the empty P and do not assume a permutation"
+    representation:
+      rule_ids:
+        - lu_no_pivot_empty_P
+        - lu_no_pivot_cuda_only
+      notes: "Mark this form unsupported on the CPU target. Do not encode it as a pivoted LU with an identity P."
+    witness:
+      inputs:
+        - "A: float32[2, 3, 2] on CPU"
+      checks:
+        - "the CPU call raises RuntimeError about LU without pivoting"
+        - "no CPU gradient path exists"
+
+combination_notes:
+  - "P is a dense permutation matrix; a consumer expecting lu_factor's 1-indexed pivot vector must not be wired to this output."
+  - "L is m x k and U is k x n; for rectangular input the middle dimension is not m."
+  - "Gradients through L and U require full-rank A; a rank-deficient A may produce non-finite gradients without an error."
+  - "The no-pivot form is unavailable on the CPU target and must not be sampled there."
+  - "Matrix axes must lie inside one token; a sequence-axis matrix is token mixing."
+
+open_questions:
+  - "CUDA behavior of pivot=false, including failure cases and gradients, was not tested because only a CPU build was available."
+  - "The exact inf/NaN pattern when a leading principal minor is singular was not characterized."
+  - "Second-order gradients and torch.compile/vmap behavior were not tested."

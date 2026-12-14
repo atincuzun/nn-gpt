@@ -1,0 +1,86 @@
+operation: torch.nn.functional.adaptive_max_pool2d_with_indices
+namespace: torch.nn.functional
+group: Source-only functional forms
+docs: https://github.com/pytorch/pytorch/blob/v2.12.0/torch/nn/functional.py#L1255
+status: forward_operation
+
+forms:
+  - id: torch.nn.functional.adaptive_max_pool2d_with_indices/default
+    description: "Source-only adaptive 2D max pooling that always returns both pooled values and int64 indices."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "3 or 4"
+        shape: "(N, C, H_in, W_in) or unbatched (C, H_in, W_in)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "(N, C, H_out, W_out) or (C, H_out, W_out)"
+      - name: indices
+        kind: tensor
+        dtype: int64
+        rank: "same as output"
+        shape: "same shape as output; values index the flattened H_in*W_in spatial extent"
+    settings:
+      output_size:
+        type: "int or tuple[int, int]"
+        domain: ">= 0; int applies to both spatial axes; may exceed the input extents"
+      return_indices:
+        type: bool
+        default: false
+        domain: "ignored by this function; both values return the (values, indices) tuple (verified)"
+    shape_rules:
+      - "the output spatial extents are exactly output_size; an int applies to both H and W (verified)"
+      - "a tuple output_size must have length 2; length 1 or 3 raises (verified)"
+      - "output_size greater than the input extent duplicates source positions; an empty output is allowed in the 1D case and is expected here by the same rule"
+      - "an unbatched 3D input produces an unbatched 3D output and 3D indices (verified)"
+      - "indices are flattened offsets into H_in*W_in (verified)"
+    dtype_rules:
+      - "floating input only; int64 raised NotImplementedError in the 1D sibling and is expected to fail here"
+      - "float32 verified on CPU; float16 was verified for the 1D sibling but not for 2D"
+      - "indices are always int64"
+    layout_rules:
+      - "strided, non-contiguous and channels-last inputs are accepted (verified)"
+      - "the last two axes are spatial; preceding axes are N and C"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: "index values depend on the input values; output shapes are static given output_size"
+      token_mixing: none
+    needs:
+      producers:
+        - "4D image tensor or 3D unbatched image"
+      consumers:
+        - "index-only branch; max_unpool is not the inverse of adaptive pooling"
+    representation:
+      rule_ids:
+        - adaptive_max_pool_with_indices_2d
+        - adaptive_max_pool_indices_flat
+        - adaptive_max_pool_return_indices_ignored
+      notes: "Indices are flattened over H*W and are not unpool-compatible because there is no fixed pooling geometry."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 8, 8], output_size=4"
+      checks:
+        - "output and indices shapes are both [2, 3, 4, 4]"
+        - "indices are int64 with values in [0, 63]"
+        - "gradient reaches the input values"
+
+combination_notes:
+  - "Adaptive indices are not unpool-compatible; they identify maxima but do not define a fixed kernel geometry."
+  - "A larger output size duplicates positions; downstream consumers must tolerate repeated indices."
+  - "output_size is a static setting; do not derive it from a data-dependent symbol."
+
+open_questions:
+  - "No generated docs page exists; the docs link points to the v2.12.0 source docstring."
+  - "output_size 0 and int64 input behavior in 2D were not directly probed."
+  - "CUDA/MPS behavior and determinism were not tested."

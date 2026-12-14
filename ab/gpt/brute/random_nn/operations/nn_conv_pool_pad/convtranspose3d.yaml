@@ -1,0 +1,172 @@
+operation: torch.nn.ConvTranspose3d
+namespace: torch.nn
+group: Convolution Layers
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.nn.ConvTranspose3d.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.ConvTranspose3d/default
+    description: Transposed 3-D convolution that spreads each input value through a learned kernel, adding an optional bias.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "floating point; complex64 with complex parameters (experimental)"
+        rank: "4 or 5"
+        shape: "(C_in, D_in, H_in, W_in) or (N, C_in, D_in, H_in, W_in)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "(C_out, D_out, H_out, W_out) or (N, C_out, D_out, H_out, W_out)"
+    settings:
+      in_channels:
+        type: int
+        domain: ">= 1; must equal the input channel size"
+      out_channels:
+        type: int
+        domain: ">= 1; must be divisible by groups"
+      kernel_size:
+        type: "int or tuple[int, int, int]"
+        domain: ">= 1"
+      stride:
+        type: "int or tuple[int, int, int]"
+        default: 1
+        domain: ">= 1"
+      padding:
+        type: "int or tuple[int, int, int]"
+        default: 0
+        domain: ">= 0; negative padding is rejected"
+      output_padding:
+        type: "int or tuple[int, int, int]"
+        default: 0
+        domain: ">= 0 and < max(stride, dilation) per spatial dimension"
+      groups:
+        type: int
+        default: 1
+        domain: ">= 1; divides in_channels and out_channels"
+      bias:
+        type: bool
+        default: true
+      dilation:
+        type: "int or tuple[int, int, int]"
+        default: 1
+        domain: ">= 1"
+      padding_mode:
+        type: str
+        default: zeros
+        domain: "zeros only; other modes raise ValueError for ConvTranspose3d in 2.12"
+    shape_rules:
+      - "D_out = (D_in - 1)*stride[0] - 2*padding[0] + dilation[0]*(kernel_size[0]-1) + output_padding[0] + 1; H_out and W_out use indices 1 and 2"
+      - "output_padding only changes the computed output size on one side; it adds no values"
+      - "output_padding must be smaller than max(stride, dilation) per dimension"
+      - "weight shape [in_channels, out_channels//groups, kD, kH, kW]; bias shape [out_channels]"
+      - "unbatched (C_in, D_in, H_in, W_in) input is accepted"
+    dtype_rules:
+      - "input and parameters must have the same dtype"
+      - "float16, bfloat16, float32, float64 verified on CPU; complex64 verified with complex parameters (experimental)"
+      - "integer input is rejected"
+    layout_rules:
+      - "any strided layout accepted; channels_last_3d is accepted"
+    effects:
+      alias: fresh
+      mutation: none
+      state:
+        - weight
+        - bias
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: fixed-window
+    needs:
+      producers:
+        - "view/reshape that maps one token vector to (C_in, D_in, H_in, W_in) inside the same token"
+      consumers:
+        - "operations that accept channel-first 3-D maps; flatten back to one vector per token"
+    representation:
+      rule_ids:
+        - convtranspose3d_shape
+        - convnd_parameters
+        - convtranspose_padding_mode
+      notes: "Catalog tag F: keep all three spatial axes inside one token. Volume growth is cubic, so the generator must check boundedness."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 8, 8, 8]"
+      checks:
+        - "ConvTranspose3d(3, 4, 3, stride=2) -> float32[2, 4, 17, 17, 17]"
+        - "output is finite and gradient reaches weight and bias"
+        - "ConvTranspose3d(3, 4, 3, stride=2, padding=1, output_padding=1, dilation=2) -> [2, 4, 18, 18, 18]"
+
+  - id: torch.nn.ConvTranspose3d/output_size
+    description: Transposed 3-D convolution with all spatial output sizes selected explicitly from the valid ambiguity window.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "floating point; complex64 with complex parameters (experimental)"
+        rank: "4 or 5"
+        shape: "(C_in, D_in, H_in, W_in) or (N, C_in, D_in, H_in, W_in)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "(C_out, D_out, H_out, W_out) or (N, C_out, D_out, H_out, W_out) taken from output_size"
+    settings:
+      output_size:
+        type: "list[int]"
+        default: none
+        domain: "spatial-only list of length 3, or a full-rank list; each spatial value in [base, base + stride - 1]"
+      output_padding:
+        type: "int or tuple[int, int, int]"
+        default: 0
+        domain: "ignored for the output size when output_size is supplied"
+    shape_rules:
+      - "base_D = (D_in - 1)*stride[0] - 2*padding[0] + dilation[0]*(kD - 1) + 1; base_H and base_W use indices 1 and 2"
+      - "each requested spatial size must lie in [base, base + stride - 1] for its dimension"
+      - "extra slices are appended on one side; the shorter result is a prefix of the longer result"
+      - "output_size resolves only stride ambiguity, not dilation ambiguity"
+    dtype_rules:
+      - "same dtype rules as the default form"
+    layout_rules:
+      - "any strided layout accepted; channels_last_3d is accepted"
+    effects:
+      alias: fresh
+      mutation: none
+      state:
+        - weight
+        - bias
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: fixed-window
+    needs:
+      producers:
+        - "view/reshape that maps one token vector to (C_in, D_in, H_in, W_in) inside the same token"
+      consumers:
+        - "downstream ops that need exact spatial sizes, such as a matching Conv3d"
+    representation:
+      rule_ids:
+        - convtranspose3d_output_size
+      notes: "Encode output_size as a forward argument and validate it against the base-to-base+stride-1 window per spatial axis."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 8, 8, 8]"
+      checks:
+        - "ConvTranspose3d(3, 4, 3, stride=2)(input, output_size=[18, 18, 18]) -> [2, 4, 18, 18, 18]"
+        - "output_size=[17, 17, 17] -> [2, 4, 17, 17, 17]"
+        - "output_size=[19, 19, 19] raises ValueError"
+
+combination_notes:
+  - "Only zeros padding_mode is accepted; other modes raise ValueError."
+  - "output_padding and output_size are alternative shape controls; keep exactly one active."
+  - "Paired Conv3d/ConvTranspose3d shape inversion holds only for matched parameters and default shape."
+
+open_questions:
+  - "The signature advertises four padding modes but ConvTranspose3d raises for all but zeros in 2.12."
+  - "Validation of leading batch/channel entries when a full-rank output_size list is passed is not documented."

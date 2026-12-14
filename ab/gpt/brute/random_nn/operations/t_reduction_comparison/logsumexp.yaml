@@ -1,0 +1,76 @@
+operation: logsumexp
+namespace: torch
+group: Reduction Ops
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.logsumexp.html
+status: forward_operation
+forms:
+- id: torch.logsumexp/dim
+  description: Returns log(sum(exp(x))) over the selected dimension or dimensions, computed in a numerically stable way.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: any dtype
+    rank: '>= 0'
+    shape: '[*]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: same dtype for float and complex inputs; default float for integer and bool inputs
+    rank: same as input with reduced dims removed or size 1
+    shape: '[*]'
+  settings:
+    dim:
+      type: int or tuple of ints
+      required: true
+    keepdim:
+      type: bool
+      default: false
+    out:
+      type: tensor or tuple of tensors or null
+      default: null
+  shape_rules:
+  - dim is required; there is no global overload without dim
+  - keepdim=True keeps each reduced dim with size 1
+  - dim=() raises on 2.12 CPU
+  dtype_rules:
+  - float16 and bfloat16 are preserved
+  - Integer and bool inputs are accepted and promoted to the default float dtype
+  - Complex inputs are accepted and produce complex output
+  layout_rules:
+  - any strided layout accepted
+  effects:
+    alias: fresh
+    mutation: out= destination (optional)
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: selected values depend on data; output shape is fixed
+    token_mixing: sequence-wide
+  needs:
+    producers:
+    - reduced slices must be non-empty for a meaningful result
+    consumers:
+    - stable alternative to log(sum(exp(x)))
+  representation:
+    rule_ids:
+    - reduction_logsumexp
+    notes: Encode dim as required. Integer/bool promotion is a runtime fact not stated in the docs.
+  witness:
+    inputs:
+    - 'input: float32[2,2] = [[0,0],[1,1]]'
+    checks:
+    - dim=1 returns [0.6931, 1.6931]
+    - int input returns a float32 result
+    - complex input returns complex64
+combination_notes:
+- dim is required; do not generate a call without an axis
+- Integer and bool inputs are silently promoted to float
+- dim=() raises
+- Complex inputs are supported even though the result is log-sum-exp of complex values
+open_questions:
+- The output dtype for integer and bool inputs is not documented
+- Complex support is not documented
+- Empty-slice behavior was not fully verified

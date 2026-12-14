@@ -1,0 +1,218 @@
+operation: torch.lobpcg
+namespace: torch
+group: BLAS and LAPACK Operations
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.lobpcg.html
+status: forward_operation
+
+forms:
+  - id: torch.lobpcg/with_X
+    description: "LOBPCG eigensolver for a symmetric/Hermitian definite generalized problem, using an explicit initial eigenvector block X."
+    inputs:
+      - name: A
+        kind: tensor
+        dtype: "float32 or float64 for backward; complex64/complex128 forward-only"
+        rank: ">= 2"
+        shape: "[..., m, m] symmetric or Hermitian positive-definite"
+        required: true
+      - name: B
+        kind: "tensor or None"
+        dtype: "same as A"
+        rank: "same as A"
+        shape: "[..., m, m] symmetric or Hermitian positive-definite"
+        required: false
+      - name: X
+        kind: tensor
+        dtype: "same as A"
+        rank: "same as A"
+        shape: "[..., m, n] dense, with k <= n <= m"
+        required: true
+      - name: iK
+        kind: "tensor or None"
+        dtype: "same as A"
+        rank: "same as A"
+        shape: "[..., m, m] preconditioner"
+        required: false
+    outputs:
+      - name: E
+        kind: tensor
+        dtype: "same as A; complex for complex A, with real-valued content"
+        rank: "rank(A) - 1"
+        shape: "[..., k] eigenvalues"
+      - name: X_out
+        kind: tensor
+        dtype: "same as A"
+        rank: "same as A"
+        shape: "[..., m, k] eigenvectors"
+    settings:
+      k:
+        type: "int or None"
+        default: "X.shape[-1] when X is given, otherwise 1"
+      n:
+        type: "int or None"
+        default: "X.shape[-1]"
+      niter:
+        type: "int or None"
+        default: "1000 (verified from 2.12 source; docs do not state a value)"
+      tol:
+        type: "float or None"
+        default: "sqrt(feps); feps is 1.2e-7 for float32 and 2.23e-16 for float64"
+      largest:
+        type: bool
+        default: true
+      method:
+        type: str
+        domain: "\"ortho\" or \"basic\""
+        default: "\"ortho\""
+      tracker:
+        type: "callable or None"
+        default: "None"
+    shape_rules:
+      - "A must have square last two axes m x m"
+      - "the number of rows must satisfy m >= 3 * n, otherwise a ValueError is raised (verified)"
+      - "X must be dense and shaped [..., m, n] with k <= n <= m; n is set from X and any supplied n is ignored"
+      - "B and iK, when provided, must have the same shape as A"
+      - "outputs are E of shape [..., k] and eigenvectors of shape [..., m, k]"
+      - "batch axes are leading axes and are supported for dense A; sparse A is also accepted (verified)"
+    dtype_rules:
+      - "float32 and float64 are supported for forward and backward"
+      - "float16, bfloat16 and integer inputs are rejected (verified)"
+      - "complex64 and complex128 are accepted for forward when X is a matching complex tensor; complex X is required because generated X is real"
+      - "complex forward is numerically fragile: a random complex X over a complex identity matrix raised _LinAlgError in the internal Rayleigh-Ritz Cholesky, while a structured X succeeded (verified)"
+      - "backward does not support complex or sparse inputs and requires B = None (documented)"
+    layout_rules:
+      - "matrices occupy the last two axes; leading axes are batch"
+      - "X must be dense even when A is sparse"
+      - "both outputs are fresh tensors"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - lobpcg_shape
+        - lobpcg_dtype
+        - lobpcg_explicit_X
+      notes: "Encode the m >= 3n constraint, the explicit-X path as deterministic, and the forward-only complex/sparse limits."
+    witness:
+      inputs:
+        - "A: float32[6, 6] = diag(1, 2, 3, 4, 5, 6)"
+        - "X: float32[6, 2] random"
+        - "largest: false"
+      checks:
+        - "E shape [2] and eigenvectors shape [6, 2]"
+        - "E approximates [1, 2]"
+        - "gradient reaches A"
+
+  - id: torch.lobpcg/generated_X
+    description: "LOBPCG with a randomly generated initial eigenvector block when X is omitted."
+    inputs:
+      - name: A
+        kind: tensor
+        dtype: "float32 or float64"
+        rank: ">= 2"
+        shape: "[..., m, m] symmetric or Hermitian positive-definite"
+        required: true
+      - name: B
+        kind: "tensor or None"
+        dtype: "same as A"
+        rank: "same as A"
+        shape: "[..., m, m]"
+        required: false
+      - name: iK
+        kind: "tensor or None"
+        dtype: "same as A"
+        rank: "same as A"
+        shape: "[..., m, m]"
+        required: false
+    outputs:
+      - name: E
+        kind: tensor
+        dtype: "real dtype of A"
+        rank: "rank(A) - 1"
+        shape: "[..., k]"
+      - name: X_out
+        kind: tensor
+        dtype: "same as A"
+        rank: "same as A"
+        shape: "[..., m, k]"
+    settings:
+      k:
+        type: "int or None"
+        default: 1
+      n:
+        type: "int or None"
+        default: "k"
+      niter:
+        type: "int or None"
+        default: "1000 (verified from 2.12 source)"
+      tol:
+        type: "float or None"
+        default: "sqrt(feps)"
+      largest:
+        type: bool
+        default: true
+      method:
+        type: str
+        domain: "\"ortho\" or \"basic\""
+        default: "\"ortho\""
+    shape_rules:
+      - "same matrix constraints as torch.lobpcg/with_X, without an X input"
+      - "n defaults to k and must satisfy m >= 3 * n"
+      - "if X is omitted for complex A, the internally generated real X causes a dtype mismatch (verified)"
+    dtype_rules:
+      - "float32 and float64 are supported"
+      - "half, bfloat16, integer and complex-without-X paths fail (verified)"
+    layout_rules:
+      - "matrices occupy the last two axes; leading axes are batch"
+      - "the generated X lives in the leading batch layout expected by A"
+      - "outputs are fresh tensors"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: "seeded random"
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - lobpcg_generated_X
+        - lobpcg_global_rng
+      notes: "Encode as the stochastic variant: internal initialization consumes the global torch RNG, so the same manual_seed makes it reproducible (verified)."
+    witness:
+      inputs:
+        - "A: float64[6, 6] = diag(1, 2, 3, 4, 5, 6)"
+        - "k: 2"
+        - "manual_seed: 0"
+      checks:
+        - "E shape [2] and eigenvectors shape [6, 2]"
+        - "two runs under the same seed produce identical eigenvalues (verified)"
+        - "changing the seed may change the returned eigenvectors and iteration path"
+
+combination_notes:
+  - "The 2.12 signature is (A, k, B, X, n, iK, ...); the older 2.9 form (A, X, ...) interprets a positional second tensor as k and fails."
+  - "LOBPCG is inapplicable when m < 3n; this is a hard ValueError, not a convergence warning."
+  - "Non-convergence is not an error: niter hard-stops and returns the current approximation (verified with niter=1)."
+  - "Backward requires real dense A, B=None; sparse, complex, and preconditioned cases are forward-only."
+  - "The generated-X path consumes the global RNG, so composing it with other random ops changes reproducibility."
+  - "Complex forward is not robust: the internal Rayleigh-Ritz Cholesky can reject the projected problem even when A is Hermitian positive-definite."
+
+open_questions:
+  - "The exact default niter is read from source (1000) because the 2.12 docs omit a value."
+  - "The convergence tolerance semantics for eigenvalues versus residual norms were not characterized."
+  - "Whether a singular B in the basic method fails silently or raises was not tested."
+  - "The conditions under which complex forward raises _LinAlgError were not reduced to a deterministic criterion."

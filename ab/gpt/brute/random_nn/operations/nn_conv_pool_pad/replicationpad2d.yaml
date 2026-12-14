@@ -1,0 +1,72 @@
+operation: torch.nn.ReplicationPad2d
+namespace: torch.nn
+group: Padding Layers
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.nn.ReplicationPad2d.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.ReplicationPad2d/default
+    description: Pads the last two axes by repeating their edge values.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "floating point, integer, or complex64"
+        rank: "3 or 4"
+        shape: "(C, H_in, W_in) or (N, C, H_in, W_in)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "H_out = H_in + padding[2] + padding[3]; W_out = W_in + padding[0] + padding[1]"
+    settings:
+      padding:
+        type: "int or tuple[int]"
+        domain: "documented form is int or 4-tuple; positive padding has no upper bound; negative padding crops"
+    shape_rules:
+      - "the 4-tuple is (left, right, top, bottom); an int applies to all four sides"
+      - "edges are repeated; interior values are untouched"
+      - "positive padding may exceed the corresponding input size"
+      - "negative padding crops; the net length must stay positive"
+      - "a 2-tuple is rejected for a 4-D input"
+    dtype_rules:
+      - "float16, bfloat16, float32, float64, int32, int64, complex64 verified"
+    layout_rules:
+      - "any strided layout accepted; the result is a fresh dense copy"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "a tensor whose last two axes are the intended spatial axes"
+      consumers:
+        - "conv/pool layers expecting the new spatial sizes"
+    representation:
+      rule_ids:
+        - replicationpad2d_shape
+        - pad_tuple_axis_map
+      notes: "Pads within one token only. No size-dependent upper bound; edge values are repeated independently per axis."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 10, 10]"
+      checks:
+        - "ReplicationPad2d((1, 2, 3, 4)) -> float32[2, 3, 17, 13]"
+        - "border rows and columns repeat the edge values"
+        - "gradient reaches the input with repeated edges accumulating gradient"
+        - "ReplicationPad2d(1) on a 4-D input is accepted"
+
+combination_notes:
+  - "Both spatial axes change; downstream shapes must be recomputed."
+  - "Safe after upstream shrink, unlike reflection and circular padding."
+  - "Repeated edges can bias border statistics in a downstream convolution."
+
+open_questions:
+  - "The exact net-length rule for combined positive and negative padding is not documented."

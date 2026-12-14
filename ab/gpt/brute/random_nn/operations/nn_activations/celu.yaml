@@ -1,0 +1,136 @@
+operation: torch.nn.CELU
+namespace: torch.nn
+group: Non-linear Activations (weighted sum, nonlinearity)
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.CELU.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.CELU/default
+    description: "Element-wise continuously differentiable ELU: max(0, x) + min(0, alpha * (exp(x / alpha) - 1))."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "any, including 0"
+        shape: "[*]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "same as input"
+        shape: "[*]"
+    settings:
+      alpha:
+        type: float
+        default: 1.0
+        domain: "nonzero; alpha=0 raises RuntimeError; negative alpha accepted but undocumented"
+      inplace:
+        type: bool
+        default: false
+    shape_rules:
+      - "output shape equals input shape for every rank, including 0-dim and empty tensors"
+    dtype_rules:
+      - "float16, bfloat16, float32, float64 verified on CPU"
+      - "integer, bool, and complex inputs rejected"
+    layout_rules:
+      - "any strided layout accepted"
+      - "non-contiguous input returns a non-contiguous output with the same strides (verified 2-D transpose)"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "any tensor producer with a supported floating dtype"
+      consumers:
+        - "any consumer accepting the same shape and dtype"
+    representation:
+      rule_ids:
+        - elementwise_scalar_param_same_shape
+        - celu_alpha_negative_branch
+      notes: "Unary elementwise op with scalar alpha stored as a setting, not a port. Only the x<0 branch depends on alpha; the x>=0 branch is identity. Negative alpha is accepted but makes the negative branch more negative, so the documented non-negative range only holds for alpha > 0."
+    witness:
+      inputs:
+        - "input: float32[2, 3] containing negative, zero, and positive values"
+      checks:
+        - "output shape equals input shape"
+        - "output is non-negative for alpha > 0"
+        - "positive entries are unchanged"
+        - "gradient reaches input and is finite at x=0"
+        - "alpha=1 output at x=-1 is approximately -0.6321"
+
+  - id: torch.nn.CELU/inplace
+    description: "Same CELU computation with inplace=True; the caller's input storage is overwritten."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "any, including 0"
+        shape: "[*]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "same as input"
+        shape: "[*]"
+    settings:
+      alpha:
+        type: float
+        default: 1.0
+        domain: "nonzero; alpha=0 raises RuntimeError"
+      inplace:
+        type: bool
+        default: true
+    shape_rules:
+      - "output shape equals input shape"
+    dtype_rules:
+      - "same dtype rules as the default form"
+    layout_rules:
+      - "output aliases the input tensor; strides are unchanged"
+    effects:
+      alias: alias of an input
+      mutation: "in-place on input storage (caller-owned); not an out= destination"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "input must be a non-leaf tensor when it requires grad"
+        - "input must not be reused by another consumer after this call"
+      consumers:
+        - "consumers must treat the returned tensor as owning the mutated storage"
+    representation:
+      rule_ids:
+        - elementwise_scalar_param_same_shape
+        - inplace_mutates_input
+      notes: "Model as a mutating variant. It fails on a leaf tensor that requires grad with RuntimeError. Prefer the default form for graph composition."
+    witness:
+      inputs:
+        - "input: float32[2, 3], requires_grad=false, cloned before the call"
+      checks:
+        - "returned tensor is the same object as input"
+        - "input values equal the CELU result after the call"
+        - "output data_ptr equals input data_ptr"
+
+combination_notes:
+  - "CELU is not shape-changing, so it can sit between any producer and consumer that accept the same shape."
+  - "Inplace CELU breaks residual or multi-branch reuse because it overwrites a tensor another branch may still read."
+  - "Alpha changes only the negative branch; composing after a normalization or linear layer changes the negative-tail scale."
+  - "The exp(x / alpha) term can overflow in low precision for extreme x / alpha ratios; half precision reduces the safe range."
+
+open_questions:
+  - "CUDA, MPS, float8, integer-with-promotion, and quantized behavior not tested; only a CPU build was available."
+  - "Second-order gradients and functorch/vmap/torch.compile behavior not tested."
+  - "The docs do not constrain negative alpha; observed behavior is defined by the formula but is not a documented guarantee."

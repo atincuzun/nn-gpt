@@ -1,0 +1,168 @@
+operation: scatter
+namespace: torch
+group: Indexing, Slicing, Joining, Mutating Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.scatter.html
+status: forward_operation
+verified_against: torch 2.12.0+cpu CPU runtime probe; PyTorch 2.12 docs
+forms:
+- id: torch.scatter/tensor_src
+  description: Out-of-place indexed write of src into a copy of input along dim.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: any dtype
+    rank: any
+    shape: '[...]'
+    required: true
+  - name: index
+    kind: tensor
+    dtype: int64 or int32
+    rank: same as input
+    shape: '[...]'
+    required: true
+  - name: src
+    kind: tensor
+    dtype: same as input
+    rank: same as index
+    shape: '[...]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: same as input
+    rank: same as input
+    shape: same as input
+  settings:
+    dim:
+      type: int
+      domain: '[-rank(input), rank(input)-1]'
+    reduce:
+      type: str|null
+      domain: None | 'add' | 'multiply'
+      default: null
+      notes: deprecated for tensor src
+  shape_rules:
+  - index, src, and input must have the same rank
+  - index.size(d) <= src.size(d) for every d; index.size(d) <= input.size(d) for d != dim
+  - index values in [0, input.size(dim)-1]; negatives rejected
+  - output shape equals input shape; input is not mutated
+  dtype_rules:
+  - input and src must have the same dtype; the scalar form casts the scalar
+  - int32 and int64 indices verified on CPU; bool input verified
+  layout_rules:
+  - any strided layout accepted; fresh output is contiguous unless out= is used
+  effects:
+    alias: fresh
+    mutation: none by default; out= destination when supplied
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: false
+    token_mixing: none
+    role_axis_change: none; dim and axis roles are preserved
+  needs:
+    producers:
+    - index, src, and input ranks must match
+    - index bounds are checked
+    consumers:
+    - consumers get a fresh tensor; duplicate destinations are ambiguous
+  representation:
+    rule_ids:
+    - shape_axis_index
+    - shape_index_provenance
+    - shape_alias_effect
+    notes: 'Registry entry: non-mutating scatter. Duplicate policy=arbitrary-last-writer; reduce is a deprecated compatibility field.'
+  witness:
+    inputs:
+    - 'input: float32[3, 4] zeros'
+    - 'index: int64[1, 4] = [[0,1,2,0]]'
+    - 'src: float32[1, 4] = [[1,2,3,4]]'
+    - dim=0
+    checks:
+    - output shape is [3,4]
+    - the four indexed positions receive source values
+    - input remains zeros
+    - duplicate dim-0 index leaves one arbitrary value
+- id: torch.scatter/scalar_value
+  description: Out-of-place indexed write of one scalar at every position named by index.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: any dtype
+    rank: any
+    shape: '[...]'
+    required: true
+  - name: index
+    kind: tensor
+    dtype: int64 or int32
+    rank: same as input
+    shape: '[...]'
+    required: true
+  - name: value
+    kind: scalar
+    dtype: scalar castable to input dtype
+    rank: '0'
+    shape: ()
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: same as input
+    rank: same as input
+    shape: same as input
+  settings:
+    dim:
+      type: int
+      domain: '[-rank(input), rank(input)-1]'
+  shape_rules:
+  - index rank equals input rank; index.size(d) <= input.size(d) for d != dim
+  - index values in [0, input.size(dim)-1]; negatives rejected
+  - output shape equals input shape; input is unchanged
+  dtype_rules:
+  - the scalar is cast to input dtype
+  layout_rules:
+  - any strided layout accepted; fresh output is contiguous unless out= is used
+  effects:
+    alias: fresh
+    mutation: none by default; out= destination when supplied
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: false
+    token_mixing: none
+    role_axis_change: none; dim and axis roles are preserved
+  needs:
+    producers:
+    - index must be in range
+    consumers:
+    - consumers get a fresh tensor with the scalar written at the indexed positions
+  representation:
+    rule_ids:
+    - shape_axis_index
+    - shape_index_provenance
+    - shape_alias_effect
+    notes: 'Registry entry: scalar-value scatter. Distinguish from tensor-src scatter.'
+  witness:
+    inputs:
+    - 'input: float32[3] zeros'
+    - 'index: int64[2] = [0,2]'
+    - value=5.0
+    - dim=0
+    checks:
+    - output is [5,0,5]
+    - input remains zeros
+    - index out of range raises
+combination_notes:
+- Duplicate indices make the last writer arbitrary; the gradient is incorrect for duplicates (docs warning).
+- The tensor-src reduce argument is deprecated and supports only add/multiply; prefer scatter_add or scatter_reduce.
+- torch.scatter accepts out= in 2.12 even though its docstring omits it (probe).
+- If dim is the token axis, selected token positions are overwritten without arithmetic mixing.
+open_questions:
+- CUDA nondeterminism for duplicate indices was not tested.
+- Sparse, quantized, float8, and compiled behavior were not tested.
+- Higher-order gradients and duplicate-index gradients were not tested.
+- The deprecated reduce path has no stated removal version.

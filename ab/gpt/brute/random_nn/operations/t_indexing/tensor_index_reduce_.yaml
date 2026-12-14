@@ -1,0 +1,104 @@
+operation: Tensor.index_reduce_
+namespace: torch
+group: Indexing, Slicing, Joining, Mutating Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.Tensor.index_reduce_.html
+status: forward_operation
+verified_against: torch 2.12.0+cpu CPU runtime probe; PyTorch 2.12 docs
+forms:
+- id: Tensor.index_reduce_/inplace
+  description: In-place indexed reduction of source into self along dim using prod, mean, amax, or amin.
+  inputs:
+  - name: self
+    kind: tensor
+    dtype: floating point (docs); integer also accepted in 2.12 probe
+    rank: any
+    shape: '[...]'
+    required: true
+  - name: index
+    kind: tensor
+    dtype: int32 or int64
+    rank: 1-D
+    shape: '[N]'
+    required: true
+  - name: source
+    kind: tensor
+    dtype: same as self
+    rank: same as self
+    shape: '[..., N at dim, ...]'
+    required: true
+  outputs:
+  - name: self
+    kind: tensor_alias
+    dtype: same as self
+    rank: same as self
+    shape: '[...]'
+  settings:
+    dim:
+      type: int
+      domain: '[-rank(self), rank(self)-1]'
+    reduce:
+      type: str
+      domain: '''prod'' | ''mean'' | ''amax'' | ''amin'''
+    include_self:
+      type: bool
+      default: true
+  shape_rules:
+  - index is a 1-D vector of length N; values in [0, self.size(dim)-1]; negatives are rejected (probe)
+  - source.size(dim) must equal N; all other source extents must equal self exactly
+  - output shape equals self shape; self is overwritten
+  - duplicate indices are reduced together; include_self=false treats the destination as the reduction identity
+  dtype_rules:
+  - docs say floating point only; 2.12.0+cpu also accepted int64 for mean, prod, and amax (probe)
+  - bool self raises NotImplementedError (probe); float16 and float32 verified
+  - 'index accepts int32 and int64 (docs: either int64 or int32)'
+  - reduce='sum' is rejected; only prod, mean, amax, amin are accepted (probe)
+  layout_rules:
+  - any strided layout accepted; self storage and strides are preserved
+  - source may be non-contiguous
+  effects:
+    alias: alias of an input (returns self)
+    mutation: in-place on self storage; returns self
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: false
+    token_mixing: sequence-wide if dim is a token axis, otherwise none
+    role_axis_change: none; dim and all axis roles are preserved
+  needs:
+    producers:
+    - 'self must be a non-leaf tensor when it requires grad (probe: leaf raises)'
+    - index must be integral, 1-D, and in range
+    - source must match self except on dim
+    consumers:
+    - consumers must read the mutated self; pre-call values and existing views are stale
+    - reduce mode is part of the node descriptor, not a runtime hint
+  representation:
+    rule_ids:
+    - shape_axis_index
+    - shape_index_provenance
+    - shape_alias_effect
+    notes: 'Registry entry: mutating indexed reduction. Carry dim, index port, reduce enum, include_self, and self-alias. Mark beta.'
+  witness:
+    inputs:
+    - 'self: float32[3, 4] ones'
+    - 'index: int64[2] = [0, 0]'
+    - 'source: float32[2, 4] = ones'
+    - dim=0, reduce='mean'
+    checks:
+    - returns self
+    - row 0 is the mean of the two source rows and the original row when include_self=true
+    - include_self=false ignores the original row
+    - reduce='sum' raises
+    - bool self raises
+combination_notes:
+- index_reduce_ is in beta in 2.12; pin the exact supported dtype/reduce matrix before sampling.
+- With duplicate indices the reduction order is unspecified; a downstream value check must not assume a particular association.
+- If dim is the token axis, the reduction aggregates token positions.
+- Combining with index_add_ on the same destination gives add-then-reduce semantics only if the execution order is fixed.
+open_questions:
+- Docs restrict the op to floating point, but int64 worked on CPU in 2.12; treat integer support as undocumented.
+- CUDA nondeterminism and backend differences for prod/mean/amax/amin were not tested.
+- Autograd for duplicate indices and higher-order gradients was not tested.
+- Whether amax/amin accept the aliases max/min was not tested; only the documented spellings were probed.

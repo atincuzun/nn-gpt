@@ -1,0 +1,79 @@
+operation: unbind
+namespace: torch
+group: Indexing, Slicing, Joining, Mutating Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.unbind.html
+status: forward_operation
+verified_against: torch 2.12.0+cpu CPU runtime probe; PyTorch 2.12 docs
+forms:
+- id: torch.unbind/default
+  description: Removes dim and returns a tuple of views, one per index along that dim.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: any dtype
+    rank: any
+    shape: '[...]'
+    required: true
+  outputs:
+  - name: slices
+    kind: tensor_tuple
+    dtype: same as input
+    rank: one less than input
+    shape: '[... without dim]'
+    count: size(dim); zero when size(dim)=0
+  settings:
+    dim:
+      type: int
+      default: 0
+      domain: '[-rank(input), rank(input)-1]'
+  shape_rules:
+  - output count equals size(dim); a zero-size dim returns an empty tuple (probe)
+  - each output removes dim and preserves the other extents
+  - negative dims are normalized (probe)
+  - each output is a view of input
+  dtype_rules:
+  - all outputs have the input dtype
+  layout_rules:
+  - views share input storage; writes alias input
+  effects:
+    alias: view
+    mutation: none
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: false
+    token_mixing: none
+    role_axis_change: the selected axis is deleted from every output; later axes shift down; the output count is the axis extent
+  needs:
+    producers:
+    - dim must be in range
+    - the output count needs a static extent for fixed arity
+    consumers:
+    - consumers get a tuple of views; zero outputs are possible for a zero-size dim
+  representation:
+    rule_ids:
+    - shape_split_partition
+    - shape_multi_output
+    - shape_alias_effect
+    notes: 'Registry entry: unbind. Output count equals size(dim), which can be zero; each output is a view.'
+  witness:
+    inputs:
+    - 'input: float32[3, 4]'
+    - dim=0
+    checks:
+    - three outputs of shape [4]
+    - each shares input storage
+    - dim=1 gives four outputs of shape [3]
+    - a zero-size dim gives zero outputs
+combination_notes:
+- unbind is not a fixed-arity operation under a symbolic dim; the count equals the extent.
+- stack of the outputs can restore input only if order is preserved; storage is fresh.
+- The outputs are views; an in-place consumer mutates input and its siblings.
+- After permute, dim refers to the new axis position.
+open_questions:
+- CUDA and compile behavior were not tested.
+- Sparse and quantized behavior were not tested.
+- The zero-output case is not representable by a fixed multi-output port without a special rule.
+- Higher-order gradients were not tested.

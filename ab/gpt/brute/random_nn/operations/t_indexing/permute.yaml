@@ -1,0 +1,75 @@
+operation: permute
+namespace: torch
+group: Indexing, Slicing, Joining, Mutating Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.permute.html
+status: forward_operation
+verified_against: torch 2.12.0+cpu CPU runtime probe; PyTorch 2.12 docs
+forms:
+- id: torch.permute/default
+  description: Returns a view with dimensions permuted according to dims.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: any dtype
+    rank: any
+    shape: '[...]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor_view
+    dtype: same as input
+    rank: same as input
+    shape: '[... reordered by dims]'
+  settings:
+    dims:
+      type: tuple[int,...]
+      domain: a full permutation of range(rank); negative entries normalized
+  shape_rules:
+  - 'dims must contain every input dimension exactly once (probe: duplicates raise)'
+  - dims length must equal input rank
+  - negative dims are normalized
+  - output extent i equals input extent dims[i]
+  dtype_rules:
+  - output dtype equals input dtype
+  layout_rules:
+  - view with permuted strides; no copy
+  effects:
+    alias: view
+    mutation: none
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: false
+    token_mixing: none
+    role_axis_change: all axis roles are permuted; each output axis inherits the role of its source axis
+  needs:
+    producers:
+    - dims must be a bijection over the rank
+    consumers:
+    - any downstream positional dim must be translated through dims
+  representation:
+    rule_ids:
+    - shape_permutation
+    - shape_axis_roles
+    - shape_alias_effect
+    notes: 'Registry entry: full permutation. Store dims as an axis map; require a bijection check.'
+  witness:
+    inputs:
+    - 'input: float32[2, 3, 5]'
+    - dims=(2, 0, 1)
+    checks:
+    - output shape is [5, 2, 3]
+    - duplicate dims raise
+    - wrong length raises
+combination_notes:
+- permute changes axis positions, not values; a downstream linear/softmax must use the role map, not a hard-coded dim.
+- A permuted tensor is non-contiguous; view may fail and reshape may copy.
+- The output is a view; writes alias input.
+- Batch/sequence/feature roles can be silently swapped if the permutation is not recorded.
+open_questions:
+- CUDA and compile behavior were not tested.
+- Sparse and quantized behavior were not tested.
+- Higher-order gradients were not tested.
+- The exact strides for unusual layouts were not exhaustively checked.

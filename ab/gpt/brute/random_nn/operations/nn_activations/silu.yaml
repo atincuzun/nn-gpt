@@ -1,0 +1,127 @@
+operation: torch.nn.SiLU
+namespace: torch.nn
+group: Non-linear Activations (weighted sum, nonlinearity)
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.SiLU.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.SiLU/default
+    description: "Sigmoid linear unit: x * sigmoid(x)."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float or complex
+        rank: "any, including 0"
+        shape: "[*]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "same as input"
+        shape: "[*]"
+    settings:
+      inplace:
+        type: bool
+        default: false
+    shape_rules:
+      - "output shape equals input shape for every rank, including 0-dim and empty tensors"
+    dtype_rules:
+      - "float16, bfloat16, float32, float64 verified on CPU"
+      - "complex64 verified on CPU"
+      - "integer and bool inputs rejected"
+    layout_rules:
+      - "any strided layout accepted"
+      - "non-contiguous input returns a non-contiguous output with the same strides (verified 2-D transpose)"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: "real, or complex for complex input"
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "any tensor producer with a supported floating or complex dtype"
+      consumers:
+        - "any consumer accepting the same shape and dtype"
+    representation:
+      rule_ids:
+        - elementwise_unary_same_shape
+        - silu_sigmoid_gate
+      notes: "Unary elementwise op. Non-monotonic with a small negative minimum; unlike ReLU it is smooth everywhere. Also known as Swish with beta=1."
+    witness:
+      inputs:
+        - "input: [-1, 0, 1] float32"
+      checks:
+        - "output is approximately [-0.2689, 0, 0.7311]"
+        - "output shape equals input shape"
+        - "output equals x * sigmoid(x)"
+        - "gradient reaches input"
+
+  - id: torch.nn.SiLU/inplace
+    description: "Same SiLU computation with inplace=True; the caller's input storage is overwritten."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float or complex
+        rank: "any, including 0"
+        shape: "[*]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "same as input"
+        shape: "[*]"
+    settings:
+      inplace:
+        type: bool
+        default: true
+    shape_rules:
+      - "output shape equals input shape"
+    dtype_rules:
+      - "same dtype rules as the default form"
+    layout_rules:
+      - "output aliases the input tensor; strides are unchanged"
+    effects:
+      alias: alias of an input
+      mutation: "in-place on input storage (caller-owned); not an out= destination"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: "real, or complex for complex input"
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "input must be a non-leaf tensor when it requires grad"
+        - "input must not be reused by another consumer after this call"
+      consumers:
+        - "consumers must treat the returned tensor as owning the mutated storage"
+    representation:
+      rule_ids:
+        - elementwise_unary_same_shape
+        - inplace_mutates_input
+      notes: "Mutating variant; fails on leaf tensors that require grad."
+    witness:
+      inputs:
+        - "input: float32[2, 3], requires_grad=false"
+      checks:
+        - "returned tensor is the same object as input"
+        - "input values equal the SiLU result after the call"
+
+combination_notes:
+  - "SiLU is shape-preserving and can sit between any compatible producer and consumer."
+  - "It is the smooth relative of Hardswish; substituting one for the other changes numerics and gradients."
+  - "Complex input is supported, unlike most activations in this group, but downstream real-only consumers must handle the complex output."
+  - "Inplace SiLU conflicts with residual and multi-branch reuse."
+
+open_questions:
+  - "CUDA, MPS, float8, integer promotion, and quantized behavior not tested; only a CPU build was available."
+  - "Second-order gradients and functorch/vmap/torch.compile behavior not tested."
+  - "Complex gradient behavior was not tested; only the forward pass was verified for complex64."

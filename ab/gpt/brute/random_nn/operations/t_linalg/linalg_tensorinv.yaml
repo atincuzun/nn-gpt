@@ -1,0 +1,90 @@
+operation: torch.linalg.tensorinv
+namespace: torch.linalg
+group: torch.linalg
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.linalg.tensorinv.html
+status: forward_operation
+
+forms:
+  - id: torch.linalg.tensorinv/default
+    description: "Multiplicative inverse of torch.tensordot at a split point ind: reshapes A to a square matrix and inverts it, then restores the axes in split order."
+    inputs:
+      - name: A
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "with prod(A.shape[:ind]) == prod(A.shape[ind:])"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as A
+        rank: "same as A"
+        shape: "A.shape[ind:] + A.shape[:ind]"
+    settings:
+      ind:
+        type: int
+        default: 2
+        domain: "strictly positive integer"
+      out:
+        type: "tensor or None"
+        default: null
+        domain: "optional destination matching the output shape"
+    shape_rules:
+      - "prod(A.shape[:ind]) must equal prod(A.shape[ind:]); otherwise RuntimeError"
+      - "ind must be strictly positive; ind=0 raises RuntimeError"
+      - "output shape is A.shape[ind:] followed by A.shape[:ind]"
+      - "the whole tensor is one matrix; there are no batch dimensions"
+      - "with 2-D A and ind=1 this equals linalg.inv"
+      - "the reshaped matrix is m x m with m = prod(A.shape[:ind]); cost is O(m^3), which grows as numel^1.5"
+    dtype_rules:
+      - "float32, float64, complex64 and complex128 verified on CPU"
+      - "float16 and bfloat16 are rejected through inv"
+      - "integer and bool inputs rejected"
+    layout_rules:
+      - "dense strided input; the op reshapes internally before inverting"
+    effects:
+      alias: fresh
+      mutation: "out= destination when out is provided; otherwise none"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: "real for real input, complex for complex input"
+      gradient: differentiable
+      data_dependent: "success depends on invertibility of the reshaped matrix; output shapes are static"
+      token_mixing: none
+    needs:
+      producers:
+        - "tensor whose leading and trailing product of extents are equal"
+      consumers:
+        - "torch.tensordot consumers or tensorsolve-style systems"
+    representation:
+      rule_ids:
+        - tensorinv_split_product
+        - tensorinv_output_axis_order
+        - tensorinv_no_batch
+      notes: "This op has no batch semantics; every axis participates in the two products. The output axis order is a rotation, not the input order. Use with extreme care when a token axis is present because the whole tensor is contracted."
+    witness:
+      inputs:
+        - "A: float32[2, 3, 2, 3]"
+        - "M: float32[4, 4] with ind=1"
+        - "S: float32[2, 3, 4] mismatched"
+      checks:
+        - "output shape [2, 3, 2, 3] for A with ind=2"
+        - "tensordot(A, output, ind=2) is close to the identity"
+        - "M with ind=1 equals linalg.inv(M)"
+        - "a mismatched product raises RuntimeError"
+        - "ind=0 raises RuntimeError"
+        - "a singular reshaped matrix raises _LinAlgError"
+        - "gradient reaches A"
+
+combination_notes:
+  - "There is no batch dimension; any logical batch must be folded into the product or handled outside this op."
+  - "The output axis order is rotated, so downstream shape rules must use A.shape[ind:] + A.shape[:ind]."
+  - "The reshape cost can explode because m^2 equals the number of elements."
+  - "Prefer tensorsolve when the goal is solving a system rather than materializing the inverse."
+  - "If any axis is a token axis, the product contracts tokens and the form is ineligible for a per-token gate."
+
+open_questions:
+  - "Behavior for ind >= A.ndim and for zero-size axes was not characterized."
+  - "The internal reshape copy behavior for non-contiguous A was not measured."
+  - "Only torch 2.12.0+cpu was probed; CUDA, MPS, float8 and sparse behavior were not tested."

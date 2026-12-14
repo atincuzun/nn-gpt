@@ -1,0 +1,60 @@
+operation: torch.flipud
+namespace: torch
+group: Other Operations
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.flipud.html
+status: forward_operation
+
+forms:
+  - id: torch.flipud/default
+    description: "Reverses the order of rows (dimension 0)."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "any"
+        rank: ">= 2"
+        shape: "[r, c, ...]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "same as input"
+    settings: {}
+    shape_rules:
+      - "input must have at least 2 dimensions; 1-D input raises RuntimeError"
+      - "dimension 0 is reversed; all other dimensions are unchanged"
+    dtype_rules:
+      - "dtype is preserved; any dtype including complex is supported"
+    layout_rules:
+      - "fresh copy"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: "sequence-wide along dimension 0"
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - flipud_rule
+      notes: "Equivalent to torch.flip(input, [0])."
+    witness:
+      inputs:
+        - "input: int64[2, 3] = [[1, 2, 3], [4, 5, 6]]"
+      checks:
+        - "output shape [2, 3]"
+        - "rows reversed: [[4, 5, 6], [1, 2, 3]]"
+        - "1-D input raises RuntimeError"
+
+combination_notes:
+  - "The behavior is fixed to dimension 0; batched tensors must place rows at that axis."
+  - "No out= overload is exposed."
+
+open_questions: []

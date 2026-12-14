@@ -1,0 +1,91 @@
+operation: torch.linalg.diagonal
+namespace: torch.linalg
+group: torch.linalg
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.linalg.diagonal.html
+status: forward_operation
+
+forms:
+  - id: torch.linalg.diagonal/default
+    description: "Alias for torch.diagonal with dim1=-2 and dim2=-1; extracts a diagonal as a view."
+    inputs:
+      - name: A
+        kind: tensor
+        dtype: "any dense dtype, including integer, bool and complex"
+        rank: ">= 2"
+        shape: "(*, n, m)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as A
+        rank: "same as A"
+        shape: "A.shape without dim1 and dim2, with the diagonal length appended"
+    settings:
+      offset:
+        type: int
+        default: 0
+        domain: "any integer; diagonals outside the matrix produce an empty result"
+      dim1:
+        type: int
+        default: -2
+        domain: "valid axis of A and different from dim2"
+      dim2:
+        type: int
+        default: -1
+        domain: "valid axis of A and different from dim1"
+    shape_rules:
+      - "the extracted length is max(0, min(n1, n2 - offset)) for offset >= 0 and max(0, min(n1 + offset, n2)) for offset < 0"
+      - "the two source axes are removed and the diagonal axis is appended at the end"
+      - "an out-of-range offset returns an empty tensor on the last axis"
+      - "rank 1 input raises IndexError; dim1 == dim2 raises RuntimeError"
+      - "cost is O(diagonal length); the result is a view and is not copied"
+    dtype_rules:
+      - "all dense dtypes accepted, including integer and bool"
+      - "complex values are not conjugated"
+    layout_rules:
+      - "returns a strided view sharing storage with A; the view is generally non-contiguous"
+      - "no out= argument exists"
+    effects:
+      alias: view of input
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: "real, complex, integer, mask, or index depending on the input dtype"
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "any dense tensor with at least two axes"
+      consumers:
+        - "consumers that accept a non-contiguous view with one fewer matrix axis"
+    representation:
+      rule_ids:
+        - diagonal_view_alias
+        - diagonal_offset_shape
+        - diagonal_axis_appended
+      notes: "This is a pure view op. Record the base tensor and the axis map; a downstream write or in-place op can affect the source. dim1 and dim2 are part of the form identity because they select which axes are reduced."
+    witness:
+      inputs:
+        - "A: float32[3, 3]"
+        - "Acomplex: complex64[3, 3]"
+      checks:
+        - "default output is [3] and data_ptr equals A.data_ptr"
+        - "offset=1 returns [2]"
+        - "offset=5 returns an empty [0] tensor without raising"
+        - "dim1=-1 and dim2=-1 raises RuntimeError"
+        - "rank 1 input raises IndexError"
+        - "complex64 diagonal keeps the values unchanged with no conjugation"
+        - "gradient reaches A through the view"
+
+combination_notes:
+  - "Because the output is a view, an in-place consumer mutates the source matrix. Insert an explicit clone when independence is required."
+  - "The diagonal axis is appended, so consumers using dim1/dim2 must remap positions after this op."
+  - "The source matrix axes must lie inside one token; extracting a diagonal across batch and token axes would couple tokens."
+  - "This op is an alias, not a decomposition; do not attach decomposition-specific rules."
+
+open_questions:
+  - "Only torch 2.12.0+cpu was probed; CUDA, MPS and sparse behavior were not tested."
+  - "View lifetimes after later in-place changes to the base tensor were not tested."
+  - "The offset arithmetic for negative offsets was checked only on small square matrices."

@@ -1,0 +1,98 @@
+operation: index_reduce
+namespace: torch
+group: Indexing, Slicing, Joining, Mutating Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.index_reduce.html
+status: forward_operation
+verified_against: torch 2.12.0+cpu CPU runtime probe; PyTorch 2.12 docs
+forms:
+- id: torch.index_reduce/default
+  description: Out-of-place indexed reduction of source into input along dim using prod, mean, amax, or amin.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: floating point (docs); integer also accepted in 2.12 probe
+    rank: any
+    shape: '[...]'
+    required: true
+  - name: index
+    kind: tensor
+    dtype: int32 or int64
+    rank: 1-D
+    shape: '[N]'
+    required: true
+  - name: source
+    kind: tensor
+    dtype: same as input
+    rank: same as input
+    shape: '[..., N at dim, ...]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: same as input
+    rank: same as input
+    shape: '[...]'
+  settings:
+    dim:
+      type: int
+      domain: '[-rank(input), rank(input)-1]'
+    reduce:
+      type: str
+      domain: '''prod'' | ''mean'' | ''amax'' | ''amin'''
+    include_self:
+      type: bool
+      default: true
+  shape_rules:
+  - index is 1-D of length N; values in [0, input.size(dim)-1]; negatives rejected
+  - source.size(dim)=N; all other source extents equal input exactly
+  - output shape equals input shape; duplicate indices reduce together
+  dtype_rules:
+  - docs restrict to floating point; int64 worked on CPU for prod/mean/amax (probe)
+  - index int32 and int64 verified; bool input fails
+  - reduce='sum' is rejected (probe)
+  layout_rules:
+  - any strided layout accepted; fresh output is contiguous unless out= is used
+  effects:
+    alias: fresh
+    mutation: none by default; out= destination when supplied
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: false
+    token_mixing: sequence-wide if dim is a token axis, otherwise none
+    role_axis_change: none; dim and axis roles are preserved
+  needs:
+    producers:
+    - source shape must match input except on dim
+    - index must be 1-D and in range
+    consumers:
+    - consumers receive a fresh tensor; duplicate reduction order is unspecified
+  representation:
+    rule_ids:
+    - shape_axis_index
+    - shape_index_provenance
+    - shape_alias_effect
+    notes: 'Registry entry: non-mutating indexed reduction with a reduce enum and include_self; mark beta.'
+  witness:
+    inputs:
+    - 'input: float32[3, 4] ones'
+    - 'index: int64[2] = [0,0]'
+    - 'source: float32[2, 4] ones'
+    - dim=0, reduce='mean'
+    checks:
+    - output row 0 is the mean including the original row
+    - input remains ones
+    - reduce='sum' raises
+    - bool input raises
+combination_notes:
+- Beta API; pin the supported reduce/dtype matrix before sampling.
+- Duplicate-index reduction order is unspecified; downstream checks must be order-independent.
+- If dim is the token axis, token values are reduced at matching feature positions.
+- The out-of-place form is fresh; do not assume input is mutated.
+open_questions:
+- The docs' floating-only restriction conflicts with the observed int64 behavior.
+- CUDA nondeterminism and backend dtype coverage were not tested.
+- Sparse, quantized, and float8 behavior were not tested.
+- Autograd with duplicate indices was not tested.

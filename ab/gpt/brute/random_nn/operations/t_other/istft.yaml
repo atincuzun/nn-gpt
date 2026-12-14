@@ -1,0 +1,179 @@
+operation: torch.istft
+namespace: torch
+group: Spectral Ops
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.istft.html
+status: forward_operation
+
+forms:
+  - id: torch.istft/onesided_real
+    description: "Least-squares inverse STFT of a onesided complex spectrum, returning a real signal."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "complex64 or complex128"
+        rank: "2 or 3"
+        shape: "[N, T] or [B, N, T]"
+        required: true
+      - name: window
+        kind: tensor
+        dtype: "real, same device as input"
+        rank: "1"
+        shape: "[win_length]"
+        required: false
+    outputs:
+      - name: signal
+        kind: tensor
+        dtype: "float32 for complex64 input, float64 for complex128 input"
+        rank: "1 or 2"
+        shape: "[length] or [B, length]"
+    settings:
+      n_fft:
+        type: int
+        domain: ">= 1"
+      hop_length:
+        type: "int or None"
+        default: "n_fft // 4"
+      win_length:
+        type: "int or None"
+        default: "n_fft"
+        domain: "1 <= win_length <= n_fft"
+      center:
+        type: bool
+        default: true
+      normalized:
+        type: bool
+        default: false
+      onesided:
+        type: "bool or None"
+        default: "true when N = floor(n_fft/2) + 1"
+      length:
+        type: "int or None"
+        default: null
+      return_complex:
+        type: bool
+        default: false
+    shape_rules:
+      - "N must equal floor(n_fft/2) + 1 for onesided input, or n_fft otherwise; any other N raises RuntimeError"
+      - "the input must be complex; the real-view output of stft(return_complex=False) is rejected"
+      - "if length is given, the output length is exactly length"
+      - "if length is None and center=True, output length = (T - 1) * hop_length"
+      - "if length is None and center=False, output length = n_fft + (T - 1) * hop_length"
+      - "a longer length zero-pads the result; a shorter length trims it"
+    dtype_rules:
+      - "complex64 input yields float32 output; complex128 yields float64"
+      - "return_complex=True is incompatible with a onesided spectrum and raises RuntimeError, so this form always produces a real output"
+    layout_rules:
+      - "strided CPU tensors; output is fresh"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: "output length depends on frame count and the length setting; NOLA validity depends on window values"
+      token_mixing: sequence-wide
+    needs:
+      producers:
+        - "torch.stft complex output"
+      consumers:
+        - "time-domain signal consumers"
+    representation:
+      rule_ids:
+        - istft_shape
+        - istft_nola
+      notes: "Overlap-add across all frames; every output sample combines several frames. return_complex=False is the default and requires a onesided spectrum."
+    witness:
+      inputs:
+        - "spectrum: complex64[2, 129, 17], n_fft: 256, hop_length: 64, window: ones(256)"
+      checks:
+        - "output shape [2, 1024]"
+        - "output dtype float32"
+        - "output length 512 when length=512"
+        - "passing the real-view stft output raises RuntimeError"
+
+  - id: torch.istft/full_spectrum_complex
+    description: "Inverse STFT of a full complex spectrum with complex output."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "complex64 or complex128"
+        rank: "2 or 3"
+        shape: "[n_fft, T] or [B, n_fft, T]"
+        required: true
+    outputs:
+      - name: signal
+        kind: tensor
+        dtype: "same complex dtype as input"
+        rank: "1 or 2"
+        shape: "[length] or [B, length]"
+    settings:
+      n_fft:
+        type: int
+        domain: ">= 1"
+      hop_length:
+        type: "int or None"
+        default: "n_fft // 4"
+      win_length:
+        type: "int or None"
+        default: "n_fft"
+      center:
+        type: bool
+        default: true
+      normalized:
+        type: bool
+        default: false
+      onesided:
+        type: bool
+        default: false
+      length:
+        type: "int or None"
+        default: null
+      return_complex:
+        type: bool
+        default: true
+    shape_rules:
+      - "N must equal n_fft for onesided=False"
+      - "return_complex=True is incompatible with onesided=True; that combination raises RuntimeError"
+      - "output length follows the same length/default rules as the onesided form"
+    dtype_rules:
+      - "complex64 or complex128 input and output"
+    layout_rules:
+      - "strided CPU tensors"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: complex
+      gradient: differentiable
+      data_dependent: "output length depends on frame count and settings"
+      token_mixing: sequence-wide
+    needs:
+      producers:
+        - "full-spectrum complex STFT"
+      consumers:
+        - "complex time-domain consumers"
+    representation:
+      rule_ids:
+        - istft_full_spectrum
+      notes: "Only valid when the input has n_fft frequency bins and the window is real; used to invert STFT of a complex signal."
+    witness:
+      inputs:
+        - "spectrum: complex64[2, 256, 17] from stft(center=True, onesided=False), n_fft: 256"
+      checks:
+        - "output shape [2, 1024]"
+        - "output dtype complex64"
+        - "onesided=True with return_complex=True raises RuntimeError"
+
+combination_notes:
+  - "The window used here must be the same window used in the forward stft; the default rectangular window triggers a warning."
+  - "The window/center/hop combination must satisfy the NOLA condition (sum of squared overlapping windows is nonzero everywhere), otherwise reconstruction is invalid."
+  - "return_complex=True cannot be combined with onesided=True."
+  - "n_fft, hop_length, win_length, center, and normalized must match the forward stft settings."
+
+open_questions:
+  - "Behavior for n_fft = 2, where floor(n_fft/2)+1 equals n_fft and the onesided inference is ambiguous, is unverified."
+  - "The exact failure mode when the NOLA condition is violated (error versus a warning and an invalid result) is unverified."

@@ -1,0 +1,62 @@
+operation: torch.resolve_neg
+namespace: torch
+group: Other Operations
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.resolve_neg.html
+status: forward_operation
+
+forms:
+  - id: torch.resolve_neg/default
+    description: "Materializes the negative bit, returning a tensor with no pending negation."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "any"
+        rank: ">= 0"
+        shape: "[...]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "same as input"
+    settings: {}
+    shape_rules:
+      - "output shape always equals input shape"
+    dtype_rules:
+      - "dtype is preserved"
+      - "the output always has is_neg() == False"
+      - "only the negative bit is resolved; a conjugate bit, if present, is preserved"
+    layout_rules:
+      - "returns the input object itself when the negative bit is not set; otherwise returns a fresh materialized tensor"
+    effects:
+      alias: "alias of the input when is_neg is false; fresh copy when is_neg is true"
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: "behavior depends on the negative-bit metadata, not on tensor values"
+      token_mixing: none
+    needs:
+      producers:
+        - "tensor carrying the internal negative bit"
+      consumers: []
+    representation:
+      rule_ids:
+        - resolve_neg_rule
+      notes: "View/metadata op. The negative bit is set by internal views such as the imaginary part of a conjugate view, not by ordinary torch.neg."
+    witness:
+      inputs:
+        - "input: float32[3] created with torch._neg_view, is_neg() == true"
+      checks:
+        - "output shape [3]"
+        - "output.is_neg() is false"
+        - "torch.resolve_neg(plain_tensor) returns the same object"
+        - "a conjugate bit on the input is preserved"
+
+combination_notes:
+  - "Use before operations that do not support negative views; resolve_conj is the separate conjugate equivalent."
+
+open_questions: []

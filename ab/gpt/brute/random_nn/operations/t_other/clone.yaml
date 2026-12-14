@@ -1,0 +1,66 @@
+operation: torch.clone
+namespace: torch
+group: Other Operations
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.clone.html
+status: forward_operation
+
+forms:
+  - id: torch.clone/default
+    description: "Returns a copy of the input with independent storage."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "any"
+        rank: ">= 0"
+        shape: "[...]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "same as input"
+    settings:
+      memory_format:
+        type: "torch.memory_format"
+        default: "torch.preserve_format"
+    shape_rules:
+      - "output shape always equals input shape"
+      - "channels_last is only valid for 4-D tensors; other ranks raise RuntimeError"
+    dtype_rules:
+      - "dtype and device are preserved"
+      - "conjugate and negative bits are materialized in the copy"
+    layout_rules:
+      - "preserve_format keeps dense input strides; contiguous_format returns a contiguous tensor"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - clone_rule
+      notes: "The only operation here whose whole purpose is storage duplication. Gradient flows through the copy; the output is a non-leaf when the input requires grad."
+    witness:
+      inputs:
+        - "input: float32[2, 3], requires_grad: true"
+      checks:
+        - "output shape [2, 3]"
+        - "output data_ptr differs from input data_ptr"
+        - "output.grad_fn is not None"
+        - "cloning a transposed tensor preserves its strides"
+        - "cloning a conjugate view clears is_conj"
+
+combination_notes:
+  - "Use clone to break aliasing before an in-place op; it is not a detach, so autograd still flows."
+  - "channels_last memory format requires rank 4."
+
+open_questions: []

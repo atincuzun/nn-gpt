@@ -1,0 +1,73 @@
+operation: torch.nn.Softsign
+namespace: torch.nn
+group: Non-linear Activations (weighted sum, nonlinearity)
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.Softsign.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.Softsign/default
+    description: "Element-wise soft sign: x / (1 + |x|)."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float, integer, or complex
+        rank: "any, including 0"
+        shape: "[*]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "float32 for integer input; complex for complex input; otherwise same as input"
+        rank: "same as input"
+        shape: "[*]"
+    settings: {}
+    shape_rules:
+      - "output shape equals input shape for every rank, including 0-dim and empty tensors"
+    dtype_rules:
+      - "float16, bfloat16, float32, float64 verified on CPU"
+      - "complex64 verified on CPU"
+      - "integer input is promoted to float32"
+      - "bool input rejected (NotImplementedError in abs)"
+    layout_rules:
+      - "any strided layout accepted"
+      - "non-contiguous input returns a non-contiguous output with the same strides (verified 2-D transpose)"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: "real, or complex for complex input"
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "any tensor producer with a supported real, integer, or complex dtype"
+      consumers:
+        - "any consumer accepting the same shape; integer producers see a promoted dtype"
+    representation:
+      rule_ids:
+        - elementwise_unary_same_shape
+        - softsign_bounded_output
+      notes: "Unary elementwise op with no settings and no inplace form. Real output is in (-1, 1) and the tails decay quadratically rather than exponentially."
+    witness:
+      inputs:
+        - "input: [-2, 0, 2] float32"
+      checks:
+        - "output is approximately [-0.6667, 0, 0.6667]"
+        - "output shape equals input shape"
+        - "for finite input, output is strictly within (-1, 1)"
+        - "integer input returns float32"
+
+combination_notes:
+  - "Softsign is shape-preserving and bounded, so it can precede any consumer that accepts a finite signal in (-1, 1)."
+  - "It is the smooth alternative to Tanh, but its tails are heavier and saturate more slowly."
+  - "Integer input changes the dtype to float32, so downstream consumers must expect that promotion."
+  - "Infinite input produces NaN because the ratio is inf / inf (verified), so producers must not emit infinities."
+  - "No inplace form, so no aliasing conflicts."
+
+open_questions:
+  - "CUDA, MPS, float8, integer dtypes other than int64, and quantized behavior not tested; only a CPU build was available."
+  - "Second-order gradients and functorch/vmap/torch.compile behavior not tested."
+  - "Complex autograd behavior was not tested; only the forward pass was verified for complex64."

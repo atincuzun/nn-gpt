@@ -1,0 +1,162 @@
+operation: torch.nn.GroupNorm
+namespace: torch.nn
+group: Normalization Layers
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.GroupNorm.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.GroupNorm/default
+    description: "Splits channels into groups, then normalizes each sample and group over the group channels and all trailing axes with biased variance."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: ">= 2"
+        shape: "(N, C, *) with C = num_channels"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "same as input"
+        shape: "(N, C, *)"
+    settings:
+      num_groups:
+        type: int
+        domain: ">= 1; must divide num_channels"
+      num_channels:
+        type: int
+        domain: ">= 1"
+      eps:
+        type: float
+        default: 1.0e-05
+      affine:
+        type: bool
+        default: true
+      bias:
+        type: bool
+        default: true
+        domain: "used only when affine is true"
+    shape_rules:
+      - "input rank must be at least 2; a 1D input raises RuntimeError"
+      - "axis 1 must equal num_channels"
+      - "num_channels must be divisible by num_groups; otherwise RuntimeError"
+      - "output shape equals input shape"
+    dtype_rules:
+      - "float16, bfloat16, float32 and float64 accepted on CPU"
+      - "parameters must match the input dtype; with affine=true a float32 module and float64 input raise a mixed-dtype error"
+      - "integer and complex inputs rejected"
+    layout_rules:
+      - "dense strided input; axis 1 is channels by position"
+    effects:
+      alias: fresh
+      mutation: none
+      state:
+        - "weight if affine"
+        - "bias if affine and bias"
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: "none when the trailing axes are inside one token; sequence-wide if any trailing axis is a sequence axis"
+    needs:
+      producers:
+        - "tensor with axis 1 equal to num_channels"
+      consumers:
+        - "any consumer accepting the same shape and dtype"
+    representation:
+      rule_ids:
+        - group_norm_module
+      notes: "Statistics are per sample and per group; affine is per channel (length num_channels), not per group. The reduction covers group channels plus every trailing axis."
+    witness:
+      inputs:
+        - "input: float32[2, 4, 5, 6]"
+        - "num_groups: 2, num_channels: 4"
+      checks:
+        - "output shape [2, 4, 5, 6]"
+        - "each sample-group slice has mean approximately 0 and biased variance approximately 1 before affine"
+        - "gradient reaches input, weight and bias"
+
+  - id: torch.nn.functional.group_norm/default
+    description: "Functional group normalization with the same per-sample, per-group biased statistics and optional per-channel affine tensors."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: ">= 2"
+        shape: "(N, C, *) with C divisible by num_groups"
+        required: true
+      - name: weight
+        kind: "tensor or None"
+        dtype: same as input
+        rank: "1"
+        shape: "(C,)"
+        required: false
+      - name: bias
+        kind: "tensor or None"
+        dtype: same as input
+        rank: "1"
+        shape: "(C,)"
+        required: false
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "same as input"
+        shape: "(N, C, *)"
+    settings:
+      num_groups:
+        type: int
+        domain: ">= 1; must divide the channel count"
+      eps:
+        type: float
+        default: 1.0e-05
+    shape_rules:
+      - "input rank must be at least 2"
+      - "axis 1 size must be divisible by num_groups"
+      - "weight and bias, when given, must have length equal to the channel count"
+    dtype_rules:
+      - "floating point input; weight and bias must share the input dtype"
+    layout_rules:
+      - "dense strided input; axis 1 is channels by position"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: "none when the trailing axes are inside one token; sequence-wide if any trailing axis is a sequence axis"
+    needs:
+      producers:
+        - "tensor with axis 1 divisible by num_groups"
+      consumers:
+        - "any consumer accepting the same shape and dtype"
+    representation:
+      rule_ids:
+        - group_norm_functional
+      notes: "Affine tensors are explicit inputs rather than module state. Omitting both is equivalent to affine=false."
+    witness:
+      inputs:
+        - "input: float32[2, 4, 5, 6]"
+        - "weight: float32[4] ones"
+        - "bias: float32[4] zeros"
+      checks:
+        - "output shape [2, 4, 5, 6]"
+        - "output matches the module with affine=true"
+        - "gradient reaches input, weight and bias"
+
+combination_notes:
+  - "num_channels must match axis 1 and divide evenly by num_groups; changing the channel axis after this op invalidates the setting."
+  - "GroupNorm with num_groups equal to num_channels is equivalent to InstanceNorm over the trailing axes (verified for the 1D layout)."
+  - "GroupNorm with one group gives a LayerNorm-like reduction over (C, *), but its affine transform is per channel rather than per element."
+  - "The reduction never crosses the sample axis, so batching tokens together does not mix them."
+  - "For per-token use, keep the sequence axis outside the trailing dimensions included in the reduction."
+
+open_questions:
+  - "CUDA, fused-kernel selection, float8, and quantized behavior not tested; only a CPU build was available."
+  - "Second-order gradients and functorch/vmap/torch.compile behavior not tested."
+  - "Exact behavior for zero-sized spatial or channel dimensions was not tested."

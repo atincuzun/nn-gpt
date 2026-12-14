@@ -1,0 +1,74 @@
+operation: torch.nn.Hardshrink
+namespace: torch.nn
+group: Non-linear Activations (weighted sum, nonlinearity)
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.Hardshrink.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.Hardshrink/default
+    description: "Hard shrinkage: identity for |x| > lambd, otherwise zero."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "any, including 0"
+        shape: "[*]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "same as input"
+        shape: "[*]"
+    settings:
+      lambd:
+        type: float
+        default: 0.5
+        domain: "any float; negative values are accepted by the kernel even though they are not meaningful"
+    shape_rules:
+      - "output shape equals input shape for every rank, including 0-dim and empty tensors"
+    dtype_rules:
+      - "float16, bfloat16, float32, float64 verified on CPU"
+      - "integer, bool, and complex inputs rejected"
+    layout_rules:
+      - "any strided layout accepted"
+      - "non-contiguous input returns a non-contiguous output with the same strides (verified 2-D transpose)"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "any tensor producer with a supported floating dtype"
+      consumers:
+        - "any consumer accepting the same shape and dtype"
+    representation:
+      rule_ids:
+        - elementwise_scalar_param_same_shape
+        - hardshrink_dead_band
+      notes: "Unary elementwise dead-zone op. Boundary semantics verified at x = +/-lambd: both produce 0 because the conditions are x > lambd and x < -lambd. No inplace form exists."
+    witness:
+      inputs:
+        - "input: [-1.5, -0.75, -0.5, 0.0, 0.5, 0.75, 1.5] float32 with lambd=0.5"
+      checks:
+        - "output is [-1.5, -0.75, 0, 0, 0, 0.75, 1.5]"
+        - "output shape equals input shape"
+        - "gradient is zero at x=0 and one at x=1"
+        - "mishandling of the boundary values is detected"
+
+combination_notes:
+  - "The dead band has zero gradient, so composing after a layer that relies on small gradients can starve that path."
+  - "Hardshrink is shape-preserving and commutes with per-element scaling only in the linear regions."
+  - "Placing it before a linear layer is equivalent to zeroing small activations; sparsity depends on lambd relative to the input scale."
+  - "Unlike Softshrink, Hardshrink does not subtract lambd outside the band."
+
+open_questions:
+  - "CUDA, MPS, float8, and quantized behavior not tested; only a CPU build was available."
+  - "Second-order gradients and functorch/vmap/torch.compile behavior not tested."
+  - "Negative lambd is accepted by the kernel but undocumented; registry policy for rejecting it is undecided."

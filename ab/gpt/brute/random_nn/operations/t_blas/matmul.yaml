@@ -1,0 +1,141 @@
+operation: torch.matmul
+namespace: torch
+group: BLAS and LAPACK Operations
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.matmul.html
+status: forward_operation
+
+forms:
+  - id: torch.matmul/default
+    description: "General matrix product with NumPy-style rank promotion and batch broadcasting."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "float, double, complex, or integer"
+        rank: ">= 1"
+        shape: "any; 1-D is promoted, 2-D is a matrix, higher ranks have [..., n, m]"
+        required: true
+      - name: other
+        kind: tensor
+        dtype: "same as input"
+        rank: ">= 1"
+        shape: "any; compatible last-axis contraction with input"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "depends on ranks"
+        shape: "batch dims are broadcast; 1-D inputs remove the contracted axis"
+    settings: {}
+    shape_rules:
+      - "both arguments must be at least 1-D; 0-D arguments are rejected (verified)"
+      - "1-D input acts as a row vector when multiplied on the left, so [m] @ [m, p] -> [p]"
+      - "1-D other acts as a column vector, so [n, m] @ [m] -> [n], and [n] @ [m] -> scalar"
+      - "for rank >= 2 the last axis of input must equal the second-to-last axis of other"
+      - "all leading batch dimensions broadcast, e.g. [2, 1, 3, 4] @ [5, 4, 6] -> [2, 5, 3, 6] (verified)"
+      - "empty batch dimensions are preserved, e.g. [0, 3, 4] @ [0, 4, 5] -> [0, 3, 5]"
+    dtype_rules:
+      - "both inputs must have the same dtype; no implicit promotion (float32 @ float64 and float16 @ float32 raise)"
+      - "float16, bfloat16, float32, float64, complex64, complex128 and int64 are accepted on CPU (verified)"
+      - "complex inputs use ordinary matrix products without conjugation; use vdot or conj for conjugated contractions"
+    layout_rules:
+      - "the contracted axes are the last axis of input and the second-to-last axis of other"
+      - "matrices occupy the last two axes; all preceding axes are batch axes"
+      - "any strided layout is accepted; output is fresh"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - matmul_shape
+        - matmul_dtype
+        - matmul_broadcast
+      notes: "Encode with a rank-dependent shape rule: promote 1-D operands, broadcast leading batch axes, contract the last axis."
+    witness:
+      inputs:
+        - "input: float32[2, 1, 3, 4]"
+        - "other: float32[5, 4, 6]"
+      checks:
+        - "output shape [2, 5, 3, 6]"
+        - "output equals the einsum contraction over the axis of length 4"
+        - "gradient reaches both inputs"
+
+  - id: torch.matmul/out
+    description: "Same computation with a caller-provided output tensor."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "same as other"
+        rank: ">= 1"
+        shape: "broadcast-compatible matrix expression"
+        required: true
+      - name: other
+        kind: tensor
+        dtype: "same as input"
+        rank: ">= 1"
+        shape: "broadcast-compatible matrix expression"
+        required: true
+      - name: out
+        kind: tensor
+        dtype: "same as input"
+        rank: "computed output rank"
+        shape: "exact broadcasted output shape"
+        required: true
+    outputs:
+      - name: out
+        kind: tensor
+        dtype: "same as input"
+        rank: "computed output rank"
+        shape: "exact broadcasted output shape"
+    settings: {}
+    shape_rules:
+      - "same as torch.matmul/default; out must equal the fully broadcast result shape"
+    dtype_rules:
+      - "out dtype must equal the input dtype"
+    layout_rules:
+      - "out may be any strided tensor with the exact result shape; its storage is written in place"
+    effects:
+      alias: "alias of an input"
+      mutation: "out= destination"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - matmul_out
+      notes: "Model out as a destination port; the returned tensor aliases out."
+    witness:
+      inputs:
+        - "input: float64[2, 3, 4]"
+        - "other: float64[4, 5]"
+        - "out: float64[2, 3, 5]"
+      checks:
+        - "returned tensor is out"
+        - "out storage contains the broadcasted matrix product"
+
+combination_notes:
+  - "matmul broadcasts batch axes, unlike bmm which requires equal batch sizes."
+  - "Rank-1 operands are promoted only by matmul; chaining with mm or bmm requires explicit reshaping."
+  - "No dtype promotion occurs, so matmul cannot directly combine differently typed producers."
+  - "Treating a leading axis as a sequence axis is the caller's choice; matmul itself only broadcasts it as a batch axis."
+
+open_questions:
+  - "Integer accumulation overflow behavior was not characterized."
+  - "Backend-specific accumulation order and its effect on floating-point reproducibility were not measured."

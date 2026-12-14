@@ -1,0 +1,70 @@
+operation: torch.flatten
+namespace: torch
+group: Other Operations
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.flatten.html
+status: forward_operation
+
+forms:
+  - id: torch.flatten/default
+    description: "Coalesces a contiguous range of dimensions into one dimension."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "any"
+        rank: ">= 0"
+        shape: "[...]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "input rank - (end_dim - start_dim)"
+        shape: "dims start_dim..end_dim replaced by their product"
+    settings:
+      start_dim:
+        type: int
+        default: 0
+      end_dim:
+        type: int
+        default: -1
+    shape_rules:
+      - "start_dim and end_dim are normalized against the input rank and must satisfy start_dim <= end_dim"
+      - "output shape is input.shape[:start_dim] + [product(input.shape[start_dim:end_dim+1])] + input.shape[end_dim+1:]"
+      - "a 0-D input becomes shape [1]"
+      - "flattening exactly one dimension leaves the shape unchanged"
+    dtype_rules:
+      - "dtype and device are preserved; any dtype including complex is supported"
+    layout_rules:
+      - "returns the input itself when no dimensions are merged; otherwise a view when the merged dims are viewable and a copy otherwise"
+    effects:
+      alias: "view when possible; the input itself for a single-dimension range; a copy for non-viewable layouts"
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - flatten_shape
+      notes: "Shape-only op. The element order is unchanged; flattening a non-contiguous permutation forces a copy."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 4, 5], start_dim: 0, end_dim: -1"
+      checks:
+        - "output shape [120]"
+        - "output base is the input tensor for a contiguous input"
+        - "flatten(x, 1, 2) gives [2, 12, 5]"
+        - "flatten of a transposed input returns a fresh contiguous tensor"
+        - "start_dim > end_dim raises RuntimeError"
+
+combination_notes:
+  - "Because flatten can be a view, later in-place ops may write into the original tensor through it."
+  - "Flattening token and feature axes together makes the resulting axis sequence-wide; keep such merges explicit."
+
+open_questions: []

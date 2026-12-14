@@ -1,0 +1,52 @@
+operation: gelu
+namespace: torch.nn.functional
+group: Non-linear activation functions
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.functional.gelu.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.functional.gelu/default
+    description: "Element-wise Gaussian error linear unit, either exact (x*Phi(x)) or the tanh approximation."
+    inputs:
+      - {name: input, kind: tensor, dtype: "float16, bfloat16, float32, float64", rank: ">= 0", shape: "[...]", required: true}
+    outputs:
+      - {name: output, kind: tensor, dtype: "same as input", rank: "same as input", shape: "[...]"}
+    settings:
+      approximate: {type: str, default: "none", domain: "none|tanh"}
+    shape_rules:
+      - "no shape constraint; any rank, including 0-dim"
+      - "output shape equals input shape"
+    dtype_rules:
+      - "CPU 2.12.0 supports float16, bfloat16, float32, float64"
+      - "integer, bool, and complex inputs are rejected"
+    layout_rules:
+      - "any strided layout accepted; element-wise output preserves input strides"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids: [f_activations_norm.gelu.pointwise_same_shape]
+      notes: "Encode approximate as a categorical setting; 'none' uses erf, 'tanh' uses the documented tanh approximation. No in-place argument exists in 2.12."
+    witness:
+      inputs: ["input: float32[3] = [-1.0, 0.0, 1.0]"]
+      checks:
+        - "output shape [3] and dtype float32"
+        - "output is finite and gelu(-1) < 0 < gelu(1)"
+        - "approximate='tanh' has the same shape and differs numerically"
+        - "gradient reaches input"
+
+combination_notes:
+  - "No axis requirement; can follow any producer with the same element shape."
+open_questions:
+  - "Device support beyond CPU (CUDA, MPS, etc.) was not verified in this CPU-only build."
+  - "Exact numerical agreement with other PyTorch versions is not guaranteed."

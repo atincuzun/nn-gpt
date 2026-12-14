@@ -1,0 +1,73 @@
+operation: vstack
+namespace: torch
+group: Indexing, Slicing, Joining, Mutating Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.vstack.html
+status: forward_operation
+verified_against: torch 2.12.0+cpu CPU runtime probe; PyTorch 2.12 docs
+forms:
+- id: torch.vstack/default
+  description: Stacks 1-D tensors as rows and rank >= 2 tensors vertically along dim 0.
+  inputs:
+  - name: tensors
+    kind: tensor_sequence
+    dtype: same dtype after promotion
+    rank: same rank
+    shape: '[...]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: promoted dtype of all inputs
+    rank: '>= 2'
+    shape: '[sum rows, cols]'
+  settings: {}
+  shape_rules:
+  - 1-D inputs are promoted to (1,N) and concatenated along dim 0
+  - rank >= 2 inputs are concatenated along dim 0
+  - scalars are promoted to (1,1) and concatenated along dim 0 (probe)
+  - 'mixed 1-D and 2-D inputs are allowed if the promoted widths match (probe: [3] and [2,3] gives [3,3])'
+  - all non-cat extents must match after promotion
+  dtype_rules:
+  - output dtype is the joint promotion of all inputs
+  layout_rules:
+  - fresh contiguous output; out= is supported
+  effects:
+    alias: fresh
+    mutation: none by default; out= destination when supplied
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: false
+    token_mixing: none
+    role_axis_change: promotes 1-D/singletons then joins along dim 0; inserted roles must be tracked
+  needs:
+    producers:
+    - all inputs must agree after atleast_2d promotion
+    consumers:
+    - consumers see a rank >= 2 tensor whose row axis is the sum
+  representation:
+    rule_ids:
+    - shape_axis_roles
+    - shape_alias_effect
+    notes: 'Registry entry: vertical stack. Model as atleast_2d followed by cat(dim=0).'
+  witness:
+    inputs:
+    - 'tensors: two float32[3] tensors'
+    - 'tensors: two float32[2,3] tensors'
+    checks:
+    - 1-D inputs give [2,3]
+    - 2-D inputs give [4,3]
+    - scalars give [2,1]
+    - mixed [3] and [2,3] gives [3,3]
+combination_notes:
+- vstack is not a plain cat for 1-D inputs; the atleast_2d promotion inserts a row axis.
+- The inserted row/singleton roles must be recorded; they must not be silently treated as batch.
+- The output is fresh; inputs are not aliased.
+- row_stack is an alias of vstack in 2.12.
+open_questions:
+- Rank > 2 behavior with unequal leading shapes was not exhaustively tested.
+- Sparse, quantized, and CUDA behavior were not tested.
+- The promotion table was not enumerated.
+- Higher-order gradients were not tested.

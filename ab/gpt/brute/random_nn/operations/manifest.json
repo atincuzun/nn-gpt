@@ -1,0 +1,3182 @@
+{
+  "torch.Tensor.bernoulli_": {
+    "form_count": 1,
+    "source": "plans/operations/t_random_creation/tensor_bernoulli_.yaml",
+    "status": "forward_operation"
+  },
+  "torch.Tensor.cauchy_": {
+    "form_count": 1,
+    "source": "plans/operations/t_random_creation/tensor_cauchy_.yaml",
+    "status": "forward_operation"
+  },
+  "torch.Tensor.exponential_": {
+    "form_count": 1,
+    "source": "plans/operations/t_random_creation/tensor_exponential_.yaml",
+    "status": "forward_operation"
+  },
+  "torch.Tensor.geometric_": {
+    "form_count": 1,
+    "source": "plans/operations/t_random_creation/tensor_geometric_.yaml",
+    "status": "forward_operation"
+  },
+  "torch.Tensor.index_add_": {
+    "form_count": 1,
+    "source": "plans/operations/t_indexing/tensor_index_add_.yaml",
+    "status": "forward_operation"
+  },
+  "torch.Tensor.index_reduce_": {
+    "form_count": 1,
+    "source": "plans/operations/t_indexing/tensor_index_reduce_.yaml",
+    "status": "forward_operation"
+  },
+  "torch.Tensor.log_normal_": {
+    "form_count": 1,
+    "source": "plans/operations/t_random_creation/tensor_log_normal_.yaml",
+    "status": "forward_operation"
+  },
+  "torch.Tensor.narrow": {
+    "form_count": 1,
+    "source": "plans/operations/t_indexing/tensor_narrow.yaml",
+    "status": "forward_operation"
+  },
+  "torch.Tensor.normal_": {
+    "form_count": 1,
+    "source": "plans/operations/t_random_creation/tensor_normal_.yaml",
+    "status": "forward_operation"
+  },
+  "torch.Tensor.random_": {
+    "form_count": 2,
+    "source": "plans/operations/t_random_creation/tensor_random_.yaml",
+    "status": "forward_operation"
+  },
+  "torch.Tensor.scatter_": {
+    "form_count": 2,
+    "source": "plans/operations/t_indexing/tensor_scatter_.yaml",
+    "status": "forward_operation"
+  },
+  "torch.Tensor.scatter_add_": {
+    "form_count": 1,
+    "source": "plans/operations/t_indexing/tensor_scatter_add_.yaml",
+    "status": "forward_operation"
+  },
+  "torch.Tensor.scatter_reduce_": {
+    "form_count": 1,
+    "source": "plans/operations/t_indexing/tensor_scatter_reduce_.yaml",
+    "status": "forward_operation"
+  },
+  "torch.Tensor.uniform_": {
+    "form_count": 1,
+    "source": "plans/operations/t_random_creation/tensor_uniform_.yaml",
+    "status": "forward_operation"
+  },
+  "torch.abs": {
+    "form_count": 2,
+    "source": "plans/operations/t_random_creation/abs.yaml",
+    "status": "forward_operation"
+  },
+  "torch.absolute": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/absolute.yaml",
+    "status": "forward_operation"
+  },
+  "torch.acos": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/acos.yaml",
+    "status": "forward_operation"
+  },
+  "torch.acosh": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/acosh.yaml",
+    "status": "forward_operation"
+  },
+  "torch.add": {
+    "form_count": 5,
+    "source": "plans/operations/t_pointwise/add.yaml",
+    "status": "forward_operation"
+  },
+  "torch.addbmm": {
+    "form_count": 2,
+    "source": "plans/operations/t_blas/addbmm.yaml",
+    "status": "forward_operation"
+  },
+  "torch.addcdiv": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/addcdiv.yaml",
+    "status": "forward_operation"
+  },
+  "torch.addcmul": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/addcmul.yaml",
+    "status": "forward_operation"
+  },
+  "torch.addmm": {
+    "form_count": 2,
+    "source": "plans/operations/t_blas/addmm.yaml",
+    "status": "forward_operation"
+  },
+  "torch.addmv": {
+    "form_count": 2,
+    "source": "plans/operations/t_blas/addmv.yaml",
+    "status": "forward_operation"
+  },
+  "torch.addr": {
+    "form_count": 2,
+    "source": "plans/operations/t_blas/addr.yaml",
+    "status": "forward_operation"
+  },
+  "torch.adjoint": {
+    "form_count": 1,
+    "source": "plans/operations/t_indexing/adjoint.yaml",
+    "status": "forward_operation"
+  },
+  "torch.all": {
+    "form_count": 2,
+    "source": "plans/operations/t_reduction_comparison/all.yaml",
+    "status": "forward_operation"
+  },
+  "torch.allclose": {
+    "form_count": 1,
+    "source": "plans/operations/t_reduction_comparison/allclose.yaml",
+    "status": "forward_operation"
+  },
+  "torch.amax": {
+    "form_count": 1,
+    "source": "plans/operations/t_reduction_comparison/amax.yaml",
+    "status": "forward_operation"
+  },
+  "torch.amin": {
+    "form_count": 1,
+    "source": "plans/operations/t_reduction_comparison/amin.yaml",
+    "status": "forward_operation"
+  },
+  "torch.aminmax": {
+    "form_count": 1,
+    "source": "plans/operations/t_reduction_comparison/aminmax.yaml",
+    "status": "forward_operation"
+  },
+  "torch.angle": {
+    "form_count": 2,
+    "source": "plans/operations/t_random_creation/angle.yaml",
+    "status": "forward_operation"
+  },
+  "torch.any": {
+    "form_count": 2,
+    "source": "plans/operations/t_reduction_comparison/any.yaml",
+    "status": "forward_operation"
+  },
+  "torch.arange": {
+    "form_count": 2,
+    "source": "plans/operations/t_random_creation/arange.yaml",
+    "status": "forward_operation"
+  },
+  "torch.arccos": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/arccos.yaml",
+    "status": "forward_operation"
+  },
+  "torch.arccosh": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/arccosh.yaml",
+    "status": "forward_operation"
+  },
+  "torch.arcsin": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/arcsin.yaml",
+    "status": "forward_operation"
+  },
+  "torch.arcsinh": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/arcsinh.yaml",
+    "status": "forward_operation"
+  },
+  "torch.arctan": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/arctan.yaml",
+    "status": "forward_operation"
+  },
+  "torch.arctan2": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/arctan2.yaml",
+    "status": "forward_operation"
+  },
+  "torch.arctanh": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/arctanh.yaml",
+    "status": "forward_operation"
+  },
+  "torch.argmax": {
+    "form_count": 2,
+    "source": "plans/operations/t_reduction_comparison/argmax.yaml",
+    "status": "forward_operation"
+  },
+  "torch.argmin": {
+    "form_count": 2,
+    "source": "plans/operations/t_reduction_comparison/argmin.yaml",
+    "status": "forward_operation"
+  },
+  "torch.argsort": {
+    "form_count": 1,
+    "source": "plans/operations/t_reduction_comparison/argsort.yaml",
+    "status": "forward_operation"
+  },
+  "torch.argwhere": {
+    "form_count": 1,
+    "source": "plans/operations/t_indexing/argwhere.yaml",
+    "status": "forward_operation"
+  },
+  "torch.as_strided": {
+    "form_count": 1,
+    "source": "plans/operations/t_random_creation/as_strided.yaml",
+    "status": "forward_operation"
+  },
+  "torch.as_tensor": {
+    "form_count": 1,
+    "source": "plans/operations/t_random_creation/as_tensor.yaml",
+    "status": "forward_operation"
+  },
+  "torch.asarray": {
+    "form_count": 1,
+    "source": "plans/operations/t_random_creation/asarray.yaml",
+    "status": "forward_operation"
+  },
+  "torch.asin": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/asin.yaml",
+    "status": "forward_operation"
+  },
+  "torch.asinh": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/asinh.yaml",
+    "status": "forward_operation"
+  },
+  "torch.atan": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/atan.yaml",
+    "status": "forward_operation"
+  },
+  "torch.atan2": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/atan2.yaml",
+    "status": "forward_operation"
+  },
+  "torch.atanh": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/atanh.yaml",
+    "status": "forward_operation"
+  },
+  "torch.atleast_1d": {
+    "form_count": 2,
+    "source": "plans/operations/t_other/atleast_1d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.atleast_2d": {
+    "form_count": 2,
+    "source": "plans/operations/t_other/atleast_2d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.atleast_3d": {
+    "form_count": 2,
+    "source": "plans/operations/t_other/atleast_3d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.baddbmm": {
+    "form_count": 2,
+    "source": "plans/operations/t_blas/baddbmm.yaml",
+    "status": "forward_operation"
+  },
+  "torch.bartlett_window": {
+    "form_count": 1,
+    "source": "plans/operations/t_other/bartlett_window.yaml",
+    "status": "forward_operation"
+  },
+  "torch.bernoulli": {
+    "form_count": 2,
+    "source": "plans/operations/t_random_creation/bernoulli.yaml",
+    "status": "forward_operation"
+  },
+  "torch.bitwise_and": {
+    "form_count": 5,
+    "source": "plans/operations/t_pointwise/bitwise_and.yaml",
+    "status": "forward_operation"
+  },
+  "torch.bitwise_left_shift": {
+    "form_count": 5,
+    "source": "plans/operations/t_pointwise/bitwise_left_shift.yaml",
+    "status": "forward_operation"
+  },
+  "torch.bitwise_not": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/bitwise_not.yaml",
+    "status": "forward_operation"
+  },
+  "torch.bitwise_or": {
+    "form_count": 5,
+    "source": "plans/operations/t_pointwise/bitwise_or.yaml",
+    "status": "forward_operation"
+  },
+  "torch.bitwise_right_shift": {
+    "form_count": 5,
+    "source": "plans/operations/t_pointwise/bitwise_right_shift.yaml",
+    "status": "forward_operation"
+  },
+  "torch.bitwise_xor": {
+    "form_count": 5,
+    "source": "plans/operations/t_pointwise/bitwise_xor.yaml",
+    "status": "forward_operation"
+  },
+  "torch.blackman_window": {
+    "form_count": 1,
+    "source": "plans/operations/t_other/blackman_window.yaml",
+    "status": "forward_operation"
+  },
+  "torch.block_diag": {
+    "form_count": 1,
+    "source": "plans/operations/t_other/block_diag.yaml",
+    "status": "forward_operation"
+  },
+  "torch.bmm": {
+    "form_count": 2,
+    "source": "plans/operations/t_blas/bmm.yaml",
+    "status": "forward_operation"
+  },
+  "torch.broadcast_shapes": {
+    "form_count": 1,
+    "source": "plans/operations/t_other/broadcast_shapes.yaml",
+    "status": "support"
+  },
+  "torch.broadcast_tensors": {
+    "form_count": 1,
+    "source": "plans/operations/t_other/broadcast_tensors.yaml",
+    "status": "forward_operation"
+  },
+  "torch.broadcast_to": {
+    "form_count": 1,
+    "source": "plans/operations/t_other/broadcast_to.yaml",
+    "status": "forward_operation"
+  },
+  "torch.bucketize": {
+    "form_count": 1,
+    "source": "plans/operations/t_other/bucketize.yaml",
+    "status": "forward_operation"
+  },
+  "torch.cartesian_prod": {
+    "form_count": 2,
+    "source": "plans/operations/t_other/cartesian_prod.yaml",
+    "status": "forward_operation"
+  },
+  "torch.cat": {
+    "form_count": 1,
+    "source": "plans/operations/t_indexing/cat.yaml",
+    "status": "forward_operation"
+  },
+  "torch.ceil": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/ceil.yaml",
+    "status": "forward_operation"
+  },
+  "torch.chain_matmul": {
+    "form_count": 2,
+    "source": "plans/operations/t_blas/chain_matmul.yaml",
+    "status": "forward_operation"
+  },
+  "torch.cholesky": {
+    "form_count": 2,
+    "source": "plans/operations/t_blas/cholesky.yaml",
+    "status": "forward_operation"
+  },
+  "torch.cholesky_inverse": {
+    "form_count": 2,
+    "source": "plans/operations/t_blas/cholesky_inverse.yaml",
+    "status": "forward_operation"
+  },
+  "torch.cholesky_solve": {
+    "form_count": 2,
+    "source": "plans/operations/t_blas/cholesky_solve.yaml",
+    "status": "forward_operation"
+  },
+  "torch.chunk": {
+    "form_count": 1,
+    "source": "plans/operations/t_indexing/chunk.yaml",
+    "status": "forward_operation"
+  },
+  "torch.clamp": {
+    "form_count": 4,
+    "source": "plans/operations/t_pointwise/clamp.yaml",
+    "status": "forward_operation"
+  },
+  "torch.clip": {
+    "form_count": 4,
+    "source": "plans/operations/t_pointwise/clip.yaml",
+    "status": "forward_operation"
+  },
+  "torch.clone": {
+    "form_count": 1,
+    "source": "plans/operations/t_other/clone.yaml",
+    "status": "forward_operation"
+  },
+  "torch.column_stack": {
+    "form_count": 1,
+    "source": "plans/operations/t_indexing/column_stack.yaml",
+    "status": "forward_operation"
+  },
+  "torch.combinations": {
+    "form_count": 1,
+    "source": "plans/operations/t_other/combinations.yaml",
+    "status": "forward_operation"
+  },
+  "torch.complex": {
+    "form_count": 2,
+    "source": "plans/operations/t_random_creation/complex.yaml",
+    "status": "forward_operation"
+  },
+  "torch.concat": {
+    "form_count": 1,
+    "source": "plans/operations/t_indexing/concat.yaml",
+    "status": "forward_operation"
+  },
+  "torch.concatenate": {
+    "form_count": 1,
+    "source": "plans/operations/t_indexing/concatenate.yaml",
+    "status": "forward_operation"
+  },
+  "torch.conj": {
+    "form_count": 1,
+    "source": "plans/operations/t_indexing/conj.yaml",
+    "status": "forward_operation"
+  },
+  "torch.conj_physical": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/conj_physical.yaml",
+    "status": "forward_operation"
+  },
+  "torch.copysign": {
+    "form_count": 4,
+    "source": "plans/operations/t_pointwise/copysign.yaml",
+    "status": "forward_operation"
+  },
+  "torch.cos": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/cos.yaml",
+    "status": "forward_operation"
+  },
+  "torch.cosh": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/cosh.yaml",
+    "status": "forward_operation"
+  },
+  "torch.count_nonzero": {
+    "form_count": 2,
+    "source": "plans/operations/t_reduction_comparison/count_nonzero.yaml",
+    "status": "forward_operation"
+  },
+  "torch.cross": {
+    "form_count": 1,
+    "source": "plans/operations/t_other/cross.yaml",
+    "status": "forward_operation"
+  },
+  "torch.cummax": {
+    "form_count": 1,
+    "source": "plans/operations/t_other/cummax.yaml",
+    "status": "forward_operation"
+  },
+  "torch.cummin": {
+    "form_count": 1,
+    "source": "plans/operations/t_other/cummin.yaml",
+    "status": "forward_operation"
+  },
+  "torch.cumprod": {
+    "form_count": 1,
+    "source": "plans/operations/t_other/cumprod.yaml",
+    "status": "forward_operation"
+  },
+  "torch.cumsum": {
+    "form_count": 1,
+    "source": "plans/operations/t_other/cumsum.yaml",
+    "status": "forward_operation"
+  },
+  "torch.cumulative_trapezoid": {
+    "form_count": 1,
+    "source": "plans/operations/t_blas/cumulative_trapezoid.yaml",
+    "status": "forward_operation"
+  },
+  "torch.deg2rad": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/deg2rad.yaml",
+    "status": "forward_operation"
+  },
+  "torch.det": {
+    "form_count": 2,
+    "source": "plans/operations/t_blas/det.yaml",
+    "status": "forward_operation"
+  },
+  "torch.diag": {
+    "form_count": 2,
+    "source": "plans/operations/t_other/diag.yaml",
+    "status": "forward_operation"
+  },
+  "torch.diag_embed": {
+    "form_count": 1,
+    "source": "plans/operations/t_other/diag_embed.yaml",
+    "status": "forward_operation"
+  },
+  "torch.diagflat": {
+    "form_count": 1,
+    "source": "plans/operations/t_other/diagflat.yaml",
+    "status": "forward_operation"
+  },
+  "torch.diagonal": {
+    "form_count": 1,
+    "source": "plans/operations/t_other/diagonal.yaml",
+    "status": "forward_operation"
+  },
+  "torch.diagonal_scatter": {
+    "form_count": 1,
+    "source": "plans/operations/t_indexing/diagonal_scatter.yaml",
+    "status": "forward_operation"
+  },
+  "torch.diff": {
+    "form_count": 1,
+    "source": "plans/operations/t_other/diff.yaml",
+    "status": "forward_operation"
+  },
+  "torch.digamma": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/digamma.yaml",
+    "status": "forward_operation"
+  },
+  "torch.dist": {
+    "form_count": 1,
+    "source": "plans/operations/t_reduction_comparison/dist.yaml",
+    "status": "forward_operation"
+  },
+  "torch.div": {
+    "form_count": 5,
+    "source": "plans/operations/t_pointwise/div.yaml",
+    "status": "forward_operation"
+  },
+  "torch.divide": {
+    "form_count": 5,
+    "source": "plans/operations/t_pointwise/divide.yaml",
+    "status": "forward_operation"
+  },
+  "torch.dot": {
+    "form_count": 2,
+    "source": "plans/operations/t_blas/dot.yaml",
+    "status": "forward_operation"
+  },
+  "torch.dsplit": {
+    "form_count": 1,
+    "source": "plans/operations/t_indexing/dsplit.yaml",
+    "status": "forward_operation"
+  },
+  "torch.dstack": {
+    "form_count": 1,
+    "source": "plans/operations/t_indexing/dstack.yaml",
+    "status": "forward_operation"
+  },
+  "torch.e": {
+    "form_count": 1,
+    "source": "plans/operations/t_pointwise/e.yaml",
+    "status": "non_operation"
+  },
+  "torch.einsum": {
+    "form_count": 1,
+    "source": "plans/operations/t_other/einsum.yaml",
+    "status": "forward_operation"
+  },
+  "torch.eq": {
+    "form_count": 1,
+    "source": "plans/operations/t_reduction_comparison/eq.yaml",
+    "status": "forward_operation"
+  },
+  "torch.equal": {
+    "form_count": 1,
+    "source": "plans/operations/t_reduction_comparison/equal.yaml",
+    "status": "forward_operation"
+  },
+  "torch.erf": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/erf.yaml",
+    "status": "forward_operation"
+  },
+  "torch.erfc": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/erfc.yaml",
+    "status": "forward_operation"
+  },
+  "torch.erfinv": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/erfinv.yaml",
+    "status": "forward_operation"
+  },
+  "torch.exp": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/exp.yaml",
+    "status": "forward_operation"
+  },
+  "torch.exp2": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/exp2.yaml",
+    "status": "forward_operation"
+  },
+  "torch.expm1": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/expm1.yaml",
+    "status": "forward_operation"
+  },
+  "torch.eye": {
+    "form_count": 2,
+    "source": "plans/operations/t_random_creation/eye.yaml",
+    "status": "forward_operation"
+  },
+  "torch.fft.fft": {
+    "form_count": 1,
+    "source": "plans/operations/t_fft/fft_fft.yaml",
+    "status": "forward_operation"
+  },
+  "torch.fft.fft2": {
+    "form_count": 1,
+    "source": "plans/operations/t_fft/fft_fft2.yaml",
+    "status": "forward_operation"
+  },
+  "torch.fft.fftfreq": {
+    "form_count": 1,
+    "source": "plans/operations/t_fft/fft_fftfreq.yaml",
+    "status": "support"
+  },
+  "torch.fft.fftn": {
+    "form_count": 1,
+    "source": "plans/operations/t_fft/fft_fftn.yaml",
+    "status": "forward_operation"
+  },
+  "torch.fft.fftshift": {
+    "form_count": 1,
+    "source": "plans/operations/t_fft/fft_fftshift.yaml",
+    "status": "forward_operation"
+  },
+  "torch.fft.hfft": {
+    "form_count": 1,
+    "source": "plans/operations/t_fft/fft_hfft.yaml",
+    "status": "forward_operation"
+  },
+  "torch.fft.hfft2": {
+    "form_count": 1,
+    "source": "plans/operations/t_fft/fft_hfft2.yaml",
+    "status": "forward_operation"
+  },
+  "torch.fft.hfftn": {
+    "form_count": 1,
+    "source": "plans/operations/t_fft/fft_hfftn.yaml",
+    "status": "forward_operation"
+  },
+  "torch.fft.ifft": {
+    "form_count": 1,
+    "source": "plans/operations/t_fft/fft_ifft.yaml",
+    "status": "forward_operation"
+  },
+  "torch.fft.ifft2": {
+    "form_count": 1,
+    "source": "plans/operations/t_fft/fft_ifft2.yaml",
+    "status": "forward_operation"
+  },
+  "torch.fft.ifftn": {
+    "form_count": 1,
+    "source": "plans/operations/t_fft/fft_ifftn.yaml",
+    "status": "forward_operation"
+  },
+  "torch.fft.ifftshift": {
+    "form_count": 1,
+    "source": "plans/operations/t_fft/fft_ifftshift.yaml",
+    "status": "forward_operation"
+  },
+  "torch.fft.ihfft": {
+    "form_count": 1,
+    "source": "plans/operations/t_fft/fft_ihfft.yaml",
+    "status": "forward_operation"
+  },
+  "torch.fft.ihfft2": {
+    "form_count": 1,
+    "source": "plans/operations/t_fft/fft_ihfft2.yaml",
+    "status": "forward_operation"
+  },
+  "torch.fft.ihfftn": {
+    "form_count": 1,
+    "source": "plans/operations/t_fft/fft_ihfftn.yaml",
+    "status": "forward_operation"
+  },
+  "torch.fft.irfft": {
+    "form_count": 1,
+    "source": "plans/operations/t_fft/fft_irfft.yaml",
+    "status": "forward_operation"
+  },
+  "torch.fft.irfft2": {
+    "form_count": 1,
+    "source": "plans/operations/t_fft/fft_irfft2.yaml",
+    "status": "forward_operation"
+  },
+  "torch.fft.irfftn": {
+    "form_count": 1,
+    "source": "plans/operations/t_fft/fft_irfftn.yaml",
+    "status": "forward_operation"
+  },
+  "torch.fft.rfft": {
+    "form_count": 1,
+    "source": "plans/operations/t_fft/fft_rfft.yaml",
+    "status": "forward_operation"
+  },
+  "torch.fft.rfft2": {
+    "form_count": 1,
+    "source": "plans/operations/t_fft/fft_rfft2.yaml",
+    "status": "forward_operation"
+  },
+  "torch.fft.rfftfreq": {
+    "form_count": 1,
+    "source": "plans/operations/t_fft/fft_rfftfreq.yaml",
+    "status": "support"
+  },
+  "torch.fft.rfftn": {
+    "form_count": 1,
+    "source": "plans/operations/t_fft/fft_rfftn.yaml",
+    "status": "forward_operation"
+  },
+  "torch.fix": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/fix.yaml",
+    "status": "forward_operation"
+  },
+  "torch.flatten": {
+    "form_count": 1,
+    "source": "plans/operations/t_other/flatten.yaml",
+    "status": "forward_operation"
+  },
+  "torch.flip": {
+    "form_count": 1,
+    "source": "plans/operations/t_other/flip.yaml",
+    "status": "forward_operation"
+  },
+  "torch.fliplr": {
+    "form_count": 1,
+    "source": "plans/operations/t_other/fliplr.yaml",
+    "status": "forward_operation"
+  },
+  "torch.flipud": {
+    "form_count": 1,
+    "source": "plans/operations/t_other/flipud.yaml",
+    "status": "forward_operation"
+  },
+  "torch.float_power": {
+    "form_count": 5,
+    "source": "plans/operations/t_pointwise/float_power.yaml",
+    "status": "forward_operation"
+  },
+  "torch.floor": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/floor.yaml",
+    "status": "forward_operation"
+  },
+  "torch.floor_divide": {
+    "form_count": 5,
+    "source": "plans/operations/t_pointwise/floor_divide.yaml",
+    "status": "forward_operation"
+  },
+  "torch.fmax": {
+    "form_count": 1,
+    "source": "plans/operations/t_reduction_comparison/fmax.yaml",
+    "status": "forward_operation"
+  },
+  "torch.fmin": {
+    "form_count": 1,
+    "source": "plans/operations/t_reduction_comparison/fmin.yaml",
+    "status": "forward_operation"
+  },
+  "torch.fmod": {
+    "form_count": 4,
+    "source": "plans/operations/t_pointwise/fmod.yaml",
+    "status": "forward_operation"
+  },
+  "torch.frac": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/frac.yaml",
+    "status": "forward_operation"
+  },
+  "torch.frexp": {
+    "form_count": 2,
+    "source": "plans/operations/t_pointwise/frexp.yaml",
+    "status": "forward_operation"
+  },
+  "torch.full": {
+    "form_count": 2,
+    "source": "plans/operations/t_random_creation/full.yaml",
+    "status": "forward_operation"
+  },
+  "torch.full_like": {
+    "form_count": 1,
+    "source": "plans/operations/t_random_creation/full_like.yaml",
+    "status": "forward_operation"
+  },
+  "torch.gather": {
+    "form_count": 1,
+    "source": "plans/operations/t_indexing/gather.yaml",
+    "status": "forward_operation"
+  },
+  "torch.gcd": {
+    "form_count": 1,
+    "source": "plans/operations/t_other/gcd.yaml",
+    "status": "forward_operation"
+  },
+  "torch.ge": {
+    "form_count": 1,
+    "source": "plans/operations/t_reduction_comparison/ge.yaml",
+    "status": "forward_operation"
+  },
+  "torch.geqrf": {
+    "form_count": 2,
+    "source": "plans/operations/t_blas/geqrf.yaml",
+    "status": "forward_operation"
+  },
+  "torch.ger": {
+    "form_count": 2,
+    "source": "plans/operations/t_blas/ger.yaml",
+    "status": "forward_operation"
+  },
+  "torch.gradient": {
+    "form_count": 1,
+    "source": "plans/operations/t_pointwise/gradient.yaml",
+    "status": "forward_operation"
+  },
+  "torch.greater": {
+    "form_count": 1,
+    "source": "plans/operations/t_reduction_comparison/greater.yaml",
+    "status": "forward_operation"
+  },
+  "torch.greater_equal": {
+    "form_count": 1,
+    "source": "plans/operations/t_reduction_comparison/greater_equal.yaml",
+    "status": "forward_operation"
+  },
+  "torch.gt": {
+    "form_count": 1,
+    "source": "plans/operations/t_reduction_comparison/gt.yaml",
+    "status": "forward_operation"
+  },
+  "torch.hamming_window": {
+    "form_count": 1,
+    "source": "plans/operations/t_other/hamming_window.yaml",
+    "status": "forward_operation"
+  },
+  "torch.hann_window": {
+    "form_count": 1,
+    "source": "plans/operations/t_other/hann_window.yaml",
+    "status": "forward_operation"
+  },
+  "torch.heaviside": {
+    "form_count": 2,
+    "source": "plans/operations/t_random_creation/heaviside.yaml",
+    "status": "forward_operation"
+  },
+  "torch.hsplit": {
+    "form_count": 1,
+    "source": "plans/operations/t_indexing/hsplit.yaml",
+    "status": "forward_operation"
+  },
+  "torch.hstack": {
+    "form_count": 1,
+    "source": "plans/operations/t_indexing/hstack.yaml",
+    "status": "forward_operation"
+  },
+  "torch.hypot": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/hypot.yaml",
+    "status": "forward_operation"
+  },
+  "torch.i0": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/i0.yaml",
+    "status": "forward_operation"
+  },
+  "torch.igamma": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/igamma.yaml",
+    "status": "forward_operation"
+  },
+  "torch.igammac": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/igammac.yaml",
+    "status": "forward_operation"
+  },
+  "torch.imag": {
+    "form_count": 1,
+    "source": "plans/operations/t_random_creation/imag.yaml",
+    "status": "forward_operation"
+  },
+  "torch.index_add": {
+    "form_count": 1,
+    "source": "plans/operations/t_indexing/index_add.yaml",
+    "status": "forward_operation"
+  },
+  "torch.index_copy": {
+    "form_count": 1,
+    "source": "plans/operations/t_indexing/index_copy.yaml",
+    "status": "forward_operation"
+  },
+  "torch.index_reduce": {
+    "form_count": 1,
+    "source": "plans/operations/t_indexing/index_reduce.yaml",
+    "status": "forward_operation"
+  },
+  "torch.index_select": {
+    "form_count": 1,
+    "source": "plans/operations/t_indexing/index_select.yaml",
+    "status": "forward_operation"
+  },
+  "torch.inf": {
+    "form_count": 1,
+    "source": "plans/operations/t_pointwise/inf.yaml",
+    "status": "non_operation"
+  },
+  "torch.inner": {
+    "form_count": 2,
+    "source": "plans/operations/t_blas/inner.yaml",
+    "status": "forward_operation"
+  },
+  "torch.inverse": {
+    "form_count": 2,
+    "source": "plans/operations/t_blas/inverse.yaml",
+    "status": "forward_operation"
+  },
+  "torch.isclose": {
+    "form_count": 1,
+    "source": "plans/operations/t_reduction_comparison/isclose.yaml",
+    "status": "forward_operation"
+  },
+  "torch.isfinite": {
+    "form_count": 1,
+    "source": "plans/operations/t_reduction_comparison/isfinite.yaml",
+    "status": "forward_operation"
+  },
+  "torch.isin": {
+    "form_count": 1,
+    "source": "plans/operations/t_reduction_comparison/isin.yaml",
+    "status": "forward_operation"
+  },
+  "torch.isinf": {
+    "form_count": 1,
+    "source": "plans/operations/t_reduction_comparison/isinf.yaml",
+    "status": "forward_operation"
+  },
+  "torch.isnan": {
+    "form_count": 1,
+    "source": "plans/operations/t_reduction_comparison/isnan.yaml",
+    "status": "forward_operation"
+  },
+  "torch.isneginf": {
+    "form_count": 1,
+    "source": "plans/operations/t_reduction_comparison/isneginf.yaml",
+    "status": "forward_operation"
+  },
+  "torch.isposinf": {
+    "form_count": 1,
+    "source": "plans/operations/t_reduction_comparison/isposinf.yaml",
+    "status": "forward_operation"
+  },
+  "torch.isreal": {
+    "form_count": 1,
+    "source": "plans/operations/t_reduction_comparison/isreal.yaml",
+    "status": "forward_operation"
+  },
+  "torch.istft": {
+    "form_count": 2,
+    "source": "plans/operations/t_other/istft.yaml",
+    "status": "forward_operation"
+  },
+  "torch.kaiser_window": {
+    "form_count": 1,
+    "source": "plans/operations/t_other/kaiser_window.yaml",
+    "status": "forward_operation"
+  },
+  "torch.kron": {
+    "form_count": 1,
+    "source": "plans/operations/t_other/kron.yaml",
+    "status": "forward_operation"
+  },
+  "torch.kthvalue": {
+    "form_count": 1,
+    "source": "plans/operations/t_reduction_comparison/kthvalue.yaml",
+    "status": "forward_operation"
+  },
+  "torch.lcm": {
+    "form_count": 1,
+    "source": "plans/operations/t_other/lcm.yaml",
+    "status": "forward_operation"
+  },
+  "torch.ldexp": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/ldexp.yaml",
+    "status": "forward_operation"
+  },
+  "torch.le": {
+    "form_count": 1,
+    "source": "plans/operations/t_reduction_comparison/le.yaml",
+    "status": "forward_operation"
+  },
+  "torch.lerp": {
+    "form_count": 4,
+    "source": "plans/operations/t_pointwise/lerp.yaml",
+    "status": "forward_operation"
+  },
+  "torch.less": {
+    "form_count": 1,
+    "source": "plans/operations/t_reduction_comparison/less.yaml",
+    "status": "forward_operation"
+  },
+  "torch.less_equal": {
+    "form_count": 1,
+    "source": "plans/operations/t_reduction_comparison/less_equal.yaml",
+    "status": "forward_operation"
+  },
+  "torch.lgamma": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/lgamma.yaml",
+    "status": "forward_operation"
+  },
+  "torch.linalg.cholesky": {
+    "form_count": 1,
+    "source": "plans/operations/t_linalg/linalg_cholesky.yaml",
+    "status": "forward_operation"
+  },
+  "torch.linalg.cholesky_ex": {
+    "form_count": 1,
+    "source": "plans/operations/t_linalg/linalg_cholesky_ex.yaml",
+    "status": "forward_operation"
+  },
+  "torch.linalg.cond": {
+    "form_count": 2,
+    "source": "plans/operations/t_linalg/linalg_cond.yaml",
+    "status": "forward_operation"
+  },
+  "torch.linalg.cross": {
+    "form_count": 1,
+    "source": "plans/operations/t_linalg/linalg_cross.yaml",
+    "status": "forward_operation"
+  },
+  "torch.linalg.det": {
+    "form_count": 1,
+    "source": "plans/operations/t_linalg/linalg_det.yaml",
+    "status": "forward_operation"
+  },
+  "torch.linalg.diagonal": {
+    "form_count": 1,
+    "source": "plans/operations/t_linalg/linalg_diagonal.yaml",
+    "status": "forward_operation"
+  },
+  "torch.linalg.eig": {
+    "form_count": 1,
+    "source": "plans/operations/t_linalg/linalg_eig.yaml",
+    "status": "forward_operation"
+  },
+  "torch.linalg.eigh": {
+    "form_count": 1,
+    "source": "plans/operations/t_linalg/linalg_eigh.yaml",
+    "status": "forward_operation"
+  },
+  "torch.linalg.eigvals": {
+    "form_count": 1,
+    "source": "plans/operations/t_linalg/linalg_eigvals.yaml",
+    "status": "forward_operation"
+  },
+  "torch.linalg.eigvalsh": {
+    "form_count": 1,
+    "source": "plans/operations/t_linalg/linalg_eigvalsh.yaml",
+    "status": "forward_operation"
+  },
+  "torch.linalg.householder_product": {
+    "form_count": 1,
+    "source": "plans/operations/t_linalg/linalg_householder_product.yaml",
+    "status": "forward_operation"
+  },
+  "torch.linalg.inv": {
+    "form_count": 1,
+    "source": "plans/operations/t_linalg/linalg_inv.yaml",
+    "status": "forward_operation"
+  },
+  "torch.linalg.inv_ex": {
+    "form_count": 1,
+    "source": "plans/operations/t_linalg/linalg_inv_ex.yaml",
+    "status": "forward_operation"
+  },
+  "torch.linalg.ldl_factor": {
+    "form_count": 1,
+    "source": "plans/operations/t_linalg/linalg_ldl_factor.yaml",
+    "status": "forward_operation"
+  },
+  "torch.linalg.ldl_factor_ex": {
+    "form_count": 1,
+    "source": "plans/operations/t_linalg/linalg_ldl_factor_ex.yaml",
+    "status": "forward_operation"
+  },
+  "torch.linalg.ldl_solve": {
+    "form_count": 1,
+    "source": "plans/operations/t_linalg/linalg_ldl_solve.yaml",
+    "status": "forward_operation"
+  },
+  "torch.linalg.lstsq": {
+    "form_count": 4,
+    "source": "plans/operations/t_linalg/linalg_lstsq.yaml",
+    "status": "forward_operation"
+  },
+  "torch.linalg.lu": {
+    "form_count": 2,
+    "source": "plans/operations/t_linalg/linalg_lu.yaml",
+    "status": "forward_operation"
+  },
+  "torch.linalg.lu_factor": {
+    "form_count": 2,
+    "source": "plans/operations/t_linalg/linalg_lu_factor.yaml",
+    "status": "forward_operation"
+  },
+  "torch.linalg.lu_factor_ex": {
+    "form_count": 1,
+    "source": "plans/operations/t_linalg/linalg_lu_factor_ex.yaml",
+    "status": "forward_operation"
+  },
+  "torch.linalg.lu_solve": {
+    "form_count": 2,
+    "source": "plans/operations/t_linalg/linalg_lu_solve.yaml",
+    "status": "forward_operation"
+  },
+  "torch.linalg.matmul": {
+    "form_count": 1,
+    "source": "plans/operations/t_linalg/linalg_matmul.yaml",
+    "status": "forward_operation"
+  },
+  "torch.linalg.matrix_exp": {
+    "form_count": 1,
+    "source": "plans/operations/t_linalg/linalg_matrix_exp.yaml",
+    "status": "forward_operation"
+  },
+  "torch.linalg.matrix_norm": {
+    "form_count": 1,
+    "source": "plans/operations/t_linalg/linalg_matrix_norm.yaml",
+    "status": "forward_operation"
+  },
+  "torch.linalg.matrix_power": {
+    "form_count": 1,
+    "source": "plans/operations/t_linalg/linalg_matrix_power.yaml",
+    "status": "forward_operation"
+  },
+  "torch.linalg.matrix_rank": {
+    "form_count": 1,
+    "source": "plans/operations/t_linalg/linalg_matrix_rank.yaml",
+    "status": "forward_operation"
+  },
+  "torch.linalg.multi_dot": {
+    "form_count": 1,
+    "source": "plans/operations/t_linalg/linalg_multi_dot.yaml",
+    "status": "forward_operation"
+  },
+  "torch.linalg.norm": {
+    "form_count": 2,
+    "source": "plans/operations/t_linalg/linalg_norm.yaml",
+    "status": "forward_operation"
+  },
+  "torch.linalg.pinv": {
+    "form_count": 1,
+    "source": "plans/operations/t_linalg/linalg_pinv.yaml",
+    "status": "forward_operation"
+  },
+  "torch.linalg.qr": {
+    "form_count": 3,
+    "source": "plans/operations/t_linalg/linalg_qr.yaml",
+    "status": "forward_operation"
+  },
+  "torch.linalg.slogdet": {
+    "form_count": 1,
+    "source": "plans/operations/t_linalg/linalg_slogdet.yaml",
+    "status": "forward_operation"
+  },
+  "torch.linalg.solve": {
+    "form_count": 2,
+    "source": "plans/operations/t_linalg/linalg_solve.yaml",
+    "status": "forward_operation"
+  },
+  "torch.linalg.solve_ex": {
+    "form_count": 2,
+    "source": "plans/operations/t_linalg/linalg_solve_ex.yaml",
+    "status": "forward_operation"
+  },
+  "torch.linalg.solve_triangular": {
+    "form_count": 2,
+    "source": "plans/operations/t_linalg/linalg_solve_triangular.yaml",
+    "status": "forward_operation"
+  },
+  "torch.linalg.svd": {
+    "form_count": 2,
+    "source": "plans/operations/t_linalg/linalg_svd.yaml",
+    "status": "forward_operation"
+  },
+  "torch.linalg.svdvals": {
+    "form_count": 1,
+    "source": "plans/operations/t_linalg/linalg_svdvals.yaml",
+    "status": "forward_operation"
+  },
+  "torch.linalg.tensorinv": {
+    "form_count": 1,
+    "source": "plans/operations/t_linalg/linalg_tensorinv.yaml",
+    "status": "forward_operation"
+  },
+  "torch.linalg.tensorsolve": {
+    "form_count": 1,
+    "source": "plans/operations/t_linalg/linalg_tensorsolve.yaml",
+    "status": "forward_operation"
+  },
+  "torch.linalg.vander": {
+    "form_count": 1,
+    "source": "plans/operations/t_linalg/linalg_vander.yaml",
+    "status": "forward_operation"
+  },
+  "torch.linalg.vecdot": {
+    "form_count": 1,
+    "source": "plans/operations/t_linalg/linalg_vecdot.yaml",
+    "status": "forward_operation"
+  },
+  "torch.linalg.vector_norm": {
+    "form_count": 1,
+    "source": "plans/operations/t_linalg/linalg_vector_norm.yaml",
+    "status": "forward_operation"
+  },
+  "torch.linspace": {
+    "form_count": 2,
+    "source": "plans/operations/t_random_creation/linspace.yaml",
+    "status": "forward_operation"
+  },
+  "torch.lobpcg": {
+    "form_count": 2,
+    "source": "plans/operations/t_blas/lobpcg.yaml",
+    "status": "forward_operation"
+  },
+  "torch.log": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/log.yaml",
+    "status": "forward_operation"
+  },
+  "torch.log10": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/log10.yaml",
+    "status": "forward_operation"
+  },
+  "torch.log1p": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/log1p.yaml",
+    "status": "forward_operation"
+  },
+  "torch.log2": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/log2.yaml",
+    "status": "forward_operation"
+  },
+  "torch.logaddexp": {
+    "form_count": 2,
+    "source": "plans/operations/t_pointwise/logaddexp.yaml",
+    "status": "forward_operation"
+  },
+  "torch.logaddexp2": {
+    "form_count": 2,
+    "source": "plans/operations/t_pointwise/logaddexp2.yaml",
+    "status": "forward_operation"
+  },
+  "torch.logcumsumexp": {
+    "form_count": 1,
+    "source": "plans/operations/t_other/logcumsumexp.yaml",
+    "status": "forward_operation"
+  },
+  "torch.logdet": {
+    "form_count": 2,
+    "source": "plans/operations/t_blas/logdet.yaml",
+    "status": "forward_operation"
+  },
+  "torch.logical_and": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/logical_and.yaml",
+    "status": "forward_operation"
+  },
+  "torch.logical_not": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/logical_not.yaml",
+    "status": "forward_operation"
+  },
+  "torch.logical_or": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/logical_or.yaml",
+    "status": "forward_operation"
+  },
+  "torch.logical_xor": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/logical_xor.yaml",
+    "status": "forward_operation"
+  },
+  "torch.logit": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/logit.yaml",
+    "status": "forward_operation"
+  },
+  "torch.logspace": {
+    "form_count": 2,
+    "source": "plans/operations/t_random_creation/logspace.yaml",
+    "status": "forward_operation"
+  },
+  "torch.logsumexp": {
+    "form_count": 1,
+    "source": "plans/operations/t_reduction_comparison/logsumexp.yaml",
+    "status": "forward_operation"
+  },
+  "torch.lt": {
+    "form_count": 1,
+    "source": "plans/operations/t_reduction_comparison/lt.yaml",
+    "status": "forward_operation"
+  },
+  "torch.lu": {
+    "form_count": 2,
+    "source": "plans/operations/t_blas/lu.yaml",
+    "status": "forward_operation"
+  },
+  "torch.lu_solve": {
+    "form_count": 2,
+    "source": "plans/operations/t_blas/lu_solve.yaml",
+    "status": "forward_operation"
+  },
+  "torch.lu_unpack": {
+    "form_count": 2,
+    "source": "plans/operations/t_blas/lu_unpack.yaml",
+    "status": "forward_operation"
+  },
+  "torch.masked_select": {
+    "form_count": 1,
+    "source": "plans/operations/t_indexing/masked_select.yaml",
+    "status": "forward_operation"
+  },
+  "torch.matmul": {
+    "form_count": 2,
+    "source": "plans/operations/t_blas/matmul.yaml",
+    "status": "forward_operation"
+  },
+  "torch.matrix_exp": {
+    "form_count": 1,
+    "source": "plans/operations/t_blas/matrix_exp.yaml",
+    "status": "forward_operation"
+  },
+  "torch.matrix_power": {
+    "form_count": 2,
+    "source": "plans/operations/t_blas/matrix_power.yaml",
+    "status": "forward_operation"
+  },
+  "torch.max": {
+    "form_count": 2,
+    "source": "plans/operations/t_pointwise/max.yaml",
+    "status": "forward_operation"
+  },
+  "torch.maximum": {
+    "form_count": 1,
+    "source": "plans/operations/t_reduction_comparison/maximum.yaml",
+    "status": "forward_operation"
+  },
+  "torch.mean": {
+    "form_count": 2,
+    "source": "plans/operations/t_reduction_comparison/mean.yaml",
+    "status": "forward_operation"
+  },
+  "torch.median": {
+    "form_count": 2,
+    "source": "plans/operations/t_reduction_comparison/median.yaml",
+    "status": "forward_operation"
+  },
+  "torch.meshgrid": {
+    "form_count": 1,
+    "source": "plans/operations/t_other/meshgrid.yaml",
+    "status": "forward_operation"
+  },
+  "torch.min": {
+    "form_count": 2,
+    "source": "plans/operations/t_pointwise/min.yaml",
+    "status": "forward_operation"
+  },
+  "torch.minimum": {
+    "form_count": 1,
+    "source": "plans/operations/t_reduction_comparison/minimum.yaml",
+    "status": "forward_operation"
+  },
+  "torch.mm": {
+    "form_count": 2,
+    "source": "plans/operations/t_blas/mm.yaml",
+    "status": "forward_operation"
+  },
+  "torch.mode": {
+    "form_count": 1,
+    "source": "plans/operations/t_reduction_comparison/mode.yaml",
+    "status": "forward_operation"
+  },
+  "torch.moveaxis": {
+    "form_count": 1,
+    "source": "plans/operations/t_indexing/moveaxis.yaml",
+    "status": "forward_operation"
+  },
+  "torch.movedim": {
+    "form_count": 1,
+    "source": "plans/operations/t_indexing/movedim.yaml",
+    "status": "forward_operation"
+  },
+  "torch.msort": {
+    "form_count": 1,
+    "source": "plans/operations/t_reduction_comparison/msort.yaml",
+    "status": "forward_operation"
+  },
+  "torch.mul": {
+    "form_count": 5,
+    "source": "plans/operations/t_pointwise/mul.yaml",
+    "status": "forward_operation"
+  },
+  "torch.multinomial": {
+    "form_count": 2,
+    "source": "plans/operations/t_random_creation/multinomial.yaml",
+    "status": "forward_operation"
+  },
+  "torch.multiply": {
+    "form_count": 5,
+    "source": "plans/operations/t_pointwise/multiply.yaml",
+    "status": "forward_operation"
+  },
+  "torch.mv": {
+    "form_count": 2,
+    "source": "plans/operations/t_blas/mv.yaml",
+    "status": "forward_operation"
+  },
+  "torch.mvlgamma": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/mvlgamma.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nan": {
+    "form_count": 1,
+    "source": "plans/operations/t_pointwise/nan.yaml",
+    "status": "non_operation"
+  },
+  "torch.nan_to_num": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/nan_to_num.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nanmean": {
+    "form_count": 1,
+    "source": "plans/operations/t_reduction_comparison/nanmean.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nanmedian": {
+    "form_count": 2,
+    "source": "plans/operations/t_reduction_comparison/nanmedian.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nanquantile": {
+    "form_count": 1,
+    "source": "plans/operations/t_reduction_comparison/nanquantile.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nansum": {
+    "form_count": 1,
+    "source": "plans/operations/t_reduction_comparison/nansum.yaml",
+    "status": "forward_operation"
+  },
+  "torch.narrow": {
+    "form_count": 1,
+    "source": "plans/operations/t_indexing/narrow.yaml",
+    "status": "forward_operation"
+  },
+  "torch.narrow_copy": {
+    "form_count": 1,
+    "source": "plans/operations/t_indexing/narrow_copy.yaml",
+    "status": "forward_operation"
+  },
+  "torch.ne": {
+    "form_count": 1,
+    "source": "plans/operations/t_reduction_comparison/ne.yaml",
+    "status": "forward_operation"
+  },
+  "torch.neg": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/neg.yaml",
+    "status": "forward_operation"
+  },
+  "torch.negative": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/negative.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nextafter": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/nextafter.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.AdaptiveAvgPool1d": {
+    "form_count": 1,
+    "source": "plans/operations/nn_conv_pool_pad/adaptiveavgpool1d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.AdaptiveAvgPool2d": {
+    "form_count": 1,
+    "source": "plans/operations/nn_conv_pool_pad/adaptiveavgpool2d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.AdaptiveAvgPool3d": {
+    "form_count": 1,
+    "source": "plans/operations/nn_conv_pool_pad/adaptiveavgpool3d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.AdaptiveMaxPool1d": {
+    "form_count": 2,
+    "source": "plans/operations/nn_conv_pool_pad/adaptivemaxpool1d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.AdaptiveMaxPool2d": {
+    "form_count": 2,
+    "source": "plans/operations/nn_conv_pool_pad/adaptivemaxpool2d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.AdaptiveMaxPool3d": {
+    "form_count": 2,
+    "source": "plans/operations/nn_conv_pool_pad/adaptivemaxpool3d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.AlphaDropout": {
+    "form_count": 3,
+    "source": "plans/operations/nn_linear_dropout_vision/alphadropout.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.AvgPool1d": {
+    "form_count": 1,
+    "source": "plans/operations/nn_conv_pool_pad/avgpool1d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.AvgPool2d": {
+    "form_count": 1,
+    "source": "plans/operations/nn_conv_pool_pad/avgpool2d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.AvgPool3d": {
+    "form_count": 1,
+    "source": "plans/operations/nn_conv_pool_pad/avgpool3d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.BatchNorm1d": {
+    "form_count": 4,
+    "source": "plans/operations/nn_normalization/batchnorm1d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.BatchNorm2d": {
+    "form_count": 4,
+    "source": "plans/operations/nn_normalization/batchnorm2d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.BatchNorm3d": {
+    "form_count": 4,
+    "source": "plans/operations/nn_normalization/batchnorm3d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.Bilinear": {
+    "form_count": 2,
+    "source": "plans/operations/nn_linear_dropout_vision/bilinear.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.CELU": {
+    "form_count": 2,
+    "source": "plans/operations/nn_activations/celu.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.ChannelShuffle": {
+    "form_count": 1,
+    "source": "plans/operations/nn_linear_dropout_vision/channelshuffle.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.CircularPad1d": {
+    "form_count": 1,
+    "source": "plans/operations/nn_conv_pool_pad/circularpad1d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.CircularPad2d": {
+    "form_count": 1,
+    "source": "plans/operations/nn_conv_pool_pad/circularpad2d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.CircularPad3d": {
+    "form_count": 1,
+    "source": "plans/operations/nn_conv_pool_pad/circularpad3d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.ConstantPad1d": {
+    "form_count": 1,
+    "source": "plans/operations/nn_conv_pool_pad/constantpad1d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.ConstantPad2d": {
+    "form_count": 1,
+    "source": "plans/operations/nn_conv_pool_pad/constantpad2d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.ConstantPad3d": {
+    "form_count": 1,
+    "source": "plans/operations/nn_conv_pool_pad/constantpad3d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.Conv1d": {
+    "form_count": 1,
+    "source": "plans/operations/nn_conv_pool_pad/conv1d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.Conv2d": {
+    "form_count": 1,
+    "source": "plans/operations/nn_conv_pool_pad/conv2d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.Conv3d": {
+    "form_count": 1,
+    "source": "plans/operations/nn_conv_pool_pad/conv3d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.ConvTranspose1d": {
+    "form_count": 2,
+    "source": "plans/operations/nn_conv_pool_pad/convtranspose1d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.ConvTranspose2d": {
+    "form_count": 2,
+    "source": "plans/operations/nn_conv_pool_pad/convtranspose2d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.ConvTranspose3d": {
+    "form_count": 2,
+    "source": "plans/operations/nn_conv_pool_pad/convtranspose3d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.CosineSimilarity": {
+    "form_count": 2,
+    "source": "plans/operations/nn_linear_dropout_vision/cosinesimilarity.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.CrossMapLRN2d": {
+    "form_count": 1,
+    "source": "plans/operations/nn_normalization/crossmaplrn2d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.Dropout": {
+    "form_count": 3,
+    "source": "plans/operations/nn_linear_dropout_vision/dropout.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.Dropout1d": {
+    "form_count": 3,
+    "source": "plans/operations/nn_linear_dropout_vision/dropout1d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.Dropout2d": {
+    "form_count": 3,
+    "source": "plans/operations/nn_linear_dropout_vision/dropout2d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.Dropout3d": {
+    "form_count": 3,
+    "source": "plans/operations/nn_linear_dropout_vision/dropout3d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.ELU": {
+    "form_count": 2,
+    "source": "plans/operations/nn_activations/elu.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.Embedding": {
+    "form_count": 1,
+    "source": "plans/operations/nn_linear_dropout_vision/embedding.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.EmbeddingBag": {
+    "form_count": 1,
+    "source": "plans/operations/nn_linear_dropout_vision/embeddingbag.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.FeatureAlphaDropout": {
+    "form_count": 3,
+    "source": "plans/operations/nn_linear_dropout_vision/featurealphadropout.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.Fold": {
+    "form_count": 1,
+    "source": "plans/operations/nn_conv_pool_pad/fold.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.FractionalMaxPool2d": {
+    "form_count": 2,
+    "source": "plans/operations/nn_conv_pool_pad/fractionalmaxpool2d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.FractionalMaxPool3d": {
+    "form_count": 2,
+    "source": "plans/operations/nn_conv_pool_pad/fractionalmaxpool3d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.GELU": {
+    "form_count": 1,
+    "source": "plans/operations/nn_activations/gelu.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.GLU": {
+    "form_count": 1,
+    "source": "plans/operations/nn_activations/glu.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.GRU": {
+    "form_count": 3,
+    "source": "plans/operations/nn_recurrent_attention/gru.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.GRUCell": {
+    "form_count": 2,
+    "source": "plans/operations/nn_recurrent_attention/grucell.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.GroupNorm": {
+    "form_count": 2,
+    "source": "plans/operations/nn_normalization/groupnorm.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.Hardshrink": {
+    "form_count": 1,
+    "source": "plans/operations/nn_activations/hardshrink.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.Hardsigmoid": {
+    "form_count": 2,
+    "source": "plans/operations/nn_activations/hardsigmoid.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.Hardswish": {
+    "form_count": 2,
+    "source": "plans/operations/nn_activations/hardswish.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.Hardtanh": {
+    "form_count": 2,
+    "source": "plans/operations/nn_activations/hardtanh.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.Identity": {
+    "form_count": 1,
+    "source": "plans/operations/nn_linear_dropout_vision/identity.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.InstanceNorm1d": {
+    "form_count": 5,
+    "source": "plans/operations/nn_normalization/instancenorm1d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.InstanceNorm2d": {
+    "form_count": 5,
+    "source": "plans/operations/nn_normalization/instancenorm2d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.InstanceNorm3d": {
+    "form_count": 5,
+    "source": "plans/operations/nn_normalization/instancenorm3d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.LPPool1d": {
+    "form_count": 1,
+    "source": "plans/operations/nn_conv_pool_pad/lppool1d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.LPPool2d": {
+    "form_count": 1,
+    "source": "plans/operations/nn_conv_pool_pad/lppool2d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.LPPool3d": {
+    "form_count": 1,
+    "source": "plans/operations/nn_conv_pool_pad/lppool3d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.LSTM": {
+    "form_count": 3,
+    "source": "plans/operations/nn_recurrent_attention/lstm.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.LSTMCell": {
+    "form_count": 2,
+    "source": "plans/operations/nn_recurrent_attention/lstmcell.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.LayerNorm": {
+    "form_count": 2,
+    "source": "plans/operations/nn_normalization/layernorm.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.LeakyReLU": {
+    "form_count": 2,
+    "source": "plans/operations/nn_activations/leakyrelu.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.Linear": {
+    "form_count": 2,
+    "source": "plans/operations/nn_linear_dropout_vision/linear.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.LocalResponseNorm": {
+    "form_count": 2,
+    "source": "plans/operations/nn_normalization/localresponsenorm.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.LogSigmoid": {
+    "form_count": 1,
+    "source": "plans/operations/nn_activations/logsigmoid.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.LogSoftmax": {
+    "form_count": 1,
+    "source": "plans/operations/nn_activations/logsoftmax.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.MaxPool1d": {
+    "form_count": 2,
+    "source": "plans/operations/nn_conv_pool_pad/maxpool1d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.MaxPool2d": {
+    "form_count": 2,
+    "source": "plans/operations/nn_conv_pool_pad/maxpool2d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.MaxPool3d": {
+    "form_count": 2,
+    "source": "plans/operations/nn_conv_pool_pad/maxpool3d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.MaxUnpool1d": {
+    "form_count": 2,
+    "source": "plans/operations/nn_conv_pool_pad/maxunpool1d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.MaxUnpool2d": {
+    "form_count": 2,
+    "source": "plans/operations/nn_conv_pool_pad/maxunpool2d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.MaxUnpool3d": {
+    "form_count": 2,
+    "source": "plans/operations/nn_conv_pool_pad/maxunpool3d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.Mish": {
+    "form_count": 2,
+    "source": "plans/operations/nn_activations/mish.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.MultiheadAttention": {
+    "form_count": 5,
+    "source": "plans/operations/nn_recurrent_attention/multiheadattention.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.PReLU": {
+    "form_count": 1,
+    "source": "plans/operations/nn_activations/prelu.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.PairwiseDistance": {
+    "form_count": 2,
+    "source": "plans/operations/nn_linear_dropout_vision/pairwisedistance.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.PixelShuffle": {
+    "form_count": 1,
+    "source": "plans/operations/nn_linear_dropout_vision/pixelshuffle.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.PixelUnshuffle": {
+    "form_count": 1,
+    "source": "plans/operations/nn_linear_dropout_vision/pixelunshuffle.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.RMSNorm": {
+    "form_count": 2,
+    "source": "plans/operations/nn_normalization/rmsnorm.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.RNN": {
+    "form_count": 3,
+    "source": "plans/operations/nn_recurrent_attention/rnn.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.RNNBase": {
+    "form_count": 1,
+    "source": "plans/operations/nn_recurrent_attention/rnnbase.yaml",
+    "status": "support"
+  },
+  "torch.nn.RNNCell": {
+    "form_count": 2,
+    "source": "plans/operations/nn_recurrent_attention/rnncell.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.RReLU": {
+    "form_count": 2,
+    "source": "plans/operations/nn_activations/rrelu.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.ReLU": {
+    "form_count": 2,
+    "source": "plans/operations/nn_activations/relu.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.ReLU6": {
+    "form_count": 2,
+    "source": "plans/operations/nn_activations/relu6.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.ReflectionPad1d": {
+    "form_count": 1,
+    "source": "plans/operations/nn_conv_pool_pad/reflectionpad1d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.ReflectionPad2d": {
+    "form_count": 1,
+    "source": "plans/operations/nn_conv_pool_pad/reflectionpad2d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.ReflectionPad3d": {
+    "form_count": 1,
+    "source": "plans/operations/nn_conv_pool_pad/reflectionpad3d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.ReplicationPad1d": {
+    "form_count": 1,
+    "source": "plans/operations/nn_conv_pool_pad/replicationpad1d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.ReplicationPad2d": {
+    "form_count": 1,
+    "source": "plans/operations/nn_conv_pool_pad/replicationpad2d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.ReplicationPad3d": {
+    "form_count": 1,
+    "source": "plans/operations/nn_conv_pool_pad/replicationpad3d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.SELU": {
+    "form_count": 2,
+    "source": "plans/operations/nn_activations/selu.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.SiLU": {
+    "form_count": 2,
+    "source": "plans/operations/nn_activations/silu.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.Sigmoid": {
+    "form_count": 1,
+    "source": "plans/operations/nn_activations/sigmoid.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.Softmax": {
+    "form_count": 1,
+    "source": "plans/operations/nn_activations/softmax.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.Softmax2d": {
+    "form_count": 1,
+    "source": "plans/operations/nn_activations/softmax2d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.Softmin": {
+    "form_count": 1,
+    "source": "plans/operations/nn_activations/softmin.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.Softplus": {
+    "form_count": 1,
+    "source": "plans/operations/nn_activations/softplus.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.Softshrink": {
+    "form_count": 1,
+    "source": "plans/operations/nn_activations/softshrink.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.Softsign": {
+    "form_count": 1,
+    "source": "plans/operations/nn_activations/softsign.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.Tanh": {
+    "form_count": 1,
+    "source": "plans/operations/nn_activations/tanh.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.Tanhshrink": {
+    "form_count": 1,
+    "source": "plans/operations/nn_activations/tanhshrink.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.Threshold": {
+    "form_count": 2,
+    "source": "plans/operations/nn_activations/threshold.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.Transformer": {
+    "form_count": 2,
+    "source": "plans/operations/nn_recurrent_attention/transformer.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.TransformerDecoder": {
+    "form_count": 2,
+    "source": "plans/operations/nn_recurrent_attention/transformerdecoder.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.TransformerDecoderLayer": {
+    "form_count": 2,
+    "source": "plans/operations/nn_recurrent_attention/transformerdecoderlayer.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.TransformerEncoder": {
+    "form_count": 3,
+    "source": "plans/operations/nn_recurrent_attention/transformerencoder.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.TransformerEncoderLayer": {
+    "form_count": 3,
+    "source": "plans/operations/nn_recurrent_attention/transformerencoderlayer.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.Unfold": {
+    "form_count": 1,
+    "source": "plans/operations/nn_conv_pool_pad/unfold.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.Upsample": {
+    "form_count": 5,
+    "source": "plans/operations/nn_linear_dropout_vision/upsample.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.UpsamplingBilinear2d": {
+    "form_count": 1,
+    "source": "plans/operations/nn_linear_dropout_vision/upsamplingbilinear2d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.UpsamplingNearest2d": {
+    "form_count": 2,
+    "source": "plans/operations/nn_linear_dropout_vision/upsamplingnearest2d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.ZeroPad1d": {
+    "form_count": 1,
+    "source": "plans/operations/nn_conv_pool_pad/zeropad1d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.ZeroPad2d": {
+    "form_count": 1,
+    "source": "plans/operations/nn_conv_pool_pad/zeropad2d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.ZeroPad3d": {
+    "form_count": 1,
+    "source": "plans/operations/nn_conv_pool_pad/zeropad3d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.adaptive_avg_pool1d": {
+    "form_count": 1,
+    "source": "plans/operations/f_conv_pool/adaptive_avg_pool1d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.adaptive_avg_pool2d": {
+    "form_count": 1,
+    "source": "plans/operations/f_conv_pool/adaptive_avg_pool2d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.adaptive_avg_pool3d": {
+    "form_count": 1,
+    "source": "plans/operations/f_conv_pool/adaptive_avg_pool3d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.adaptive_max_pool1d": {
+    "form_count": 3,
+    "source": "plans/operations/f_conv_pool/adaptive_max_pool1d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.adaptive_max_pool1d_with_indices": {
+    "form_count": 1,
+    "source": "plans/operations/f_attention_vision/adaptive_max_pool1d_with_indices.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.adaptive_max_pool2d": {
+    "form_count": 3,
+    "source": "plans/operations/f_conv_pool/adaptive_max_pool2d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.adaptive_max_pool2d_with_indices": {
+    "form_count": 1,
+    "source": "plans/operations/f_attention_vision/adaptive_max_pool2d_with_indices.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.adaptive_max_pool3d": {
+    "form_count": 3,
+    "source": "plans/operations/f_conv_pool/adaptive_max_pool3d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.adaptive_max_pool3d_with_indices": {
+    "form_count": 1,
+    "source": "plans/operations/f_attention_vision/adaptive_max_pool3d_with_indices.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.affine_grid": {
+    "form_count": 2,
+    "source": "plans/operations/f_attention_vision/affine_grid.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.alpha_dropout": {
+    "form_count": 3,
+    "source": "plans/operations/f_linear_dropout_distance/alpha_dropout.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.avg_pool1d": {
+    "form_count": 1,
+    "source": "plans/operations/f_conv_pool/avg_pool1d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.avg_pool2d": {
+    "form_count": 1,
+    "source": "plans/operations/f_conv_pool/avg_pool2d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.avg_pool3d": {
+    "form_count": 1,
+    "source": "plans/operations/f_conv_pool/avg_pool3d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.batch_norm": {
+    "form_count": 2,
+    "source": "plans/operations/f_activations_norm/batch_norm.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.bilinear": {
+    "form_count": 2,
+    "source": "plans/operations/f_linear_dropout_distance/bilinear.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.celu": {
+    "form_count": 2,
+    "source": "plans/operations/f_activations_norm/celu.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.celu_": {
+    "form_count": 1,
+    "source": "plans/operations/f_attention_vision/celu_.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.conv1d": {
+    "form_count": 1,
+    "source": "plans/operations/f_conv_pool/conv1d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.conv2d": {
+    "form_count": 1,
+    "source": "plans/operations/f_conv_pool/conv2d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.conv3d": {
+    "form_count": 1,
+    "source": "plans/operations/f_conv_pool/conv3d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.conv_tbc": {
+    "form_count": 1,
+    "source": "plans/operations/f_attention_vision/conv_tbc.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.conv_transpose1d": {
+    "form_count": 1,
+    "source": "plans/operations/f_conv_pool/conv_transpose1d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.conv_transpose2d": {
+    "form_count": 1,
+    "source": "plans/operations/f_conv_pool/conv_transpose2d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.conv_transpose3d": {
+    "form_count": 1,
+    "source": "plans/operations/f_conv_pool/conv_transpose3d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.cosine_similarity": {
+    "form_count": 3,
+    "source": "plans/operations/f_linear_dropout_distance/cosine_similarity.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.dropout": {
+    "form_count": 3,
+    "source": "plans/operations/f_linear_dropout_distance/dropout.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.dropout1d": {
+    "form_count": 3,
+    "source": "plans/operations/f_linear_dropout_distance/dropout1d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.dropout2d": {
+    "form_count": 3,
+    "source": "plans/operations/f_linear_dropout_distance/dropout2d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.dropout3d": {
+    "form_count": 3,
+    "source": "plans/operations/f_linear_dropout_distance/dropout3d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.elu": {
+    "form_count": 2,
+    "source": "plans/operations/f_activations_norm/elu.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.elu_": {
+    "form_count": 1,
+    "source": "plans/operations/f_activations_norm/elu_.yaml;plans/operations/f_attention_vision/elu_.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.feature_alpha_dropout": {
+    "form_count": 3,
+    "source": "plans/operations/f_linear_dropout_distance/feature_alpha_dropout.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.fold": {
+    "form_count": 1,
+    "source": "plans/operations/f_conv_pool/fold.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.fractional_max_pool2d": {
+    "form_count": 3,
+    "source": "plans/operations/f_conv_pool/fractional_max_pool2d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.fractional_max_pool2d_with_indices": {
+    "form_count": 2,
+    "source": "plans/operations/f_attention_vision/fractional_max_pool2d_with_indices.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.fractional_max_pool3d": {
+    "form_count": 3,
+    "source": "plans/operations/f_conv_pool/fractional_max_pool3d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.fractional_max_pool3d_with_indices": {
+    "form_count": 2,
+    "source": "plans/operations/f_attention_vision/fractional_max_pool3d_with_indices.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.gelu": {
+    "form_count": 1,
+    "source": "plans/operations/f_activations_norm/gelu.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.glu": {
+    "form_count": 1,
+    "source": "plans/operations/f_activations_norm/glu.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.grid_sample": {
+    "form_count": 2,
+    "source": "plans/operations/f_attention_vision/grid_sample.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.group_norm": {
+    "form_count": 1,
+    "source": "plans/operations/f_activations_norm/group_norm.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.gumbel_softmax": {
+    "form_count": 2,
+    "source": "plans/operations/f_activations_norm/gumbel_softmax.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.hardshrink": {
+    "form_count": 1,
+    "source": "plans/operations/f_activations_norm/hardshrink.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.hardsigmoid": {
+    "form_count": 2,
+    "source": "plans/operations/f_activations_norm/hardsigmoid.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.hardswish": {
+    "form_count": 2,
+    "source": "plans/operations/f_activations_norm/hardswish.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.hardtanh": {
+    "form_count": 2,
+    "source": "plans/operations/f_activations_norm/hardtanh.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.hardtanh_": {
+    "form_count": 1,
+    "source": "plans/operations/f_activations_norm/hardtanh_.yaml;plans/operations/f_attention_vision/hardtanh_.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.instance_norm": {
+    "form_count": 2,
+    "source": "plans/operations/f_activations_norm/instance_norm.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.interpolate": {
+    "form_count": 6,
+    "source": "plans/operations/f_attention_vision/interpolate.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.layer_norm": {
+    "form_count": 1,
+    "source": "plans/operations/f_activations_norm/layer_norm.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.leaky_relu": {
+    "form_count": 2,
+    "source": "plans/operations/f_activations_norm/leaky_relu.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.leaky_relu_": {
+    "form_count": 1,
+    "source": "plans/operations/f_activations_norm/leaky_relu_.yaml;plans/operations/f_attention_vision/leaky_relu_.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.linear": {
+    "form_count": 3,
+    "source": "plans/operations/f_linear_dropout_distance/linear.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.local_response_norm": {
+    "form_count": 1,
+    "source": "plans/operations/f_activations_norm/local_response_norm.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.log_softmax": {
+    "form_count": 1,
+    "source": "plans/operations/f_activations_norm/log_softmax.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.logsigmoid": {
+    "form_count": 1,
+    "source": "plans/operations/f_activations_norm/logsigmoid.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.lp_pool1d": {
+    "form_count": 1,
+    "source": "plans/operations/f_conv_pool/lp_pool1d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.lp_pool2d": {
+    "form_count": 1,
+    "source": "plans/operations/f_conv_pool/lp_pool2d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.lp_pool3d": {
+    "form_count": 1,
+    "source": "plans/operations/f_conv_pool/lp_pool3d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.max_pool1d": {
+    "form_count": 3,
+    "source": "plans/operations/f_conv_pool/max_pool1d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.max_pool1d_with_indices": {
+    "form_count": 1,
+    "source": "plans/operations/f_attention_vision/max_pool1d_with_indices.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.max_pool2d": {
+    "form_count": 3,
+    "source": "plans/operations/f_conv_pool/max_pool2d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.max_pool2d_with_indices": {
+    "form_count": 1,
+    "source": "plans/operations/f_attention_vision/max_pool2d_with_indices.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.max_pool3d": {
+    "form_count": 3,
+    "source": "plans/operations/f_conv_pool/max_pool3d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.max_pool3d_with_indices": {
+    "form_count": 1,
+    "source": "plans/operations/f_attention_vision/max_pool3d_with_indices.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.max_unpool1d": {
+    "form_count": 1,
+    "source": "plans/operations/f_conv_pool/max_unpool1d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.max_unpool2d": {
+    "form_count": 1,
+    "source": "plans/operations/f_conv_pool/max_unpool2d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.max_unpool3d": {
+    "form_count": 1,
+    "source": "plans/operations/f_conv_pool/max_unpool3d.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.mish": {
+    "form_count": 2,
+    "source": "plans/operations/f_activations_norm/mish.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.multi_head_attention_forward": {
+    "form_count": 2,
+    "source": "plans/operations/f_attention_vision/multi_head_attention_forward.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.native_channel_shuffle": {
+    "form_count": 1,
+    "source": "plans/operations/f_attention_vision/native_channel_shuffle.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.normalize": {
+    "form_count": 2,
+    "source": "plans/operations/f_activations_norm/normalize.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.pad": {
+    "form_count": 4,
+    "source": "plans/operations/f_attention_vision/pad.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.pairwise_distance": {
+    "form_count": 5,
+    "source": "plans/operations/f_linear_dropout_distance/pairwise_distance.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.pixel_shuffle": {
+    "form_count": 1,
+    "source": "plans/operations/f_attention_vision/pixel_shuffle.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.pixel_unshuffle": {
+    "form_count": 1,
+    "source": "plans/operations/f_attention_vision/pixel_unshuffle.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.prelu": {
+    "form_count": 1,
+    "source": "plans/operations/f_activations_norm/prelu.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.relu": {
+    "form_count": 2,
+    "source": "plans/operations/f_activations_norm/relu.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.relu6": {
+    "form_count": 2,
+    "source": "plans/operations/f_activations_norm/relu6.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.relu_": {
+    "form_count": 1,
+    "source": "plans/operations/f_activations_norm/relu_.yaml;plans/operations/f_attention_vision/relu_.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.rms_norm": {
+    "form_count": 1,
+    "source": "plans/operations/f_activations_norm/rms_norm.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.rrelu": {
+    "form_count": 4,
+    "source": "plans/operations/f_activations_norm/rrelu.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.rrelu_": {
+    "form_count": 2,
+    "source": "plans/operations/f_activations_norm/rrelu_.yaml;plans/operations/f_attention_vision/rrelu_.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.scaled_dot_product_attention": {
+    "form_count": 3,
+    "source": "plans/operations/f_attention_vision/scaled_dot_product_attention.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.selu": {
+    "form_count": 2,
+    "source": "plans/operations/f_activations_norm/selu.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.selu_": {
+    "form_count": 1,
+    "source": "plans/operations/f_attention_vision/selu_.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.sigmoid": {
+    "form_count": 1,
+    "source": "plans/operations/f_activations_norm/sigmoid.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.silu": {
+    "form_count": 2,
+    "source": "plans/operations/f_activations_norm/silu.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.softmax": {
+    "form_count": 1,
+    "source": "plans/operations/f_activations_norm/softmax.yaml;plans/operations/t_pointwise/nn_functional_softmax.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.softmin": {
+    "form_count": 1,
+    "source": "plans/operations/f_activations_norm/softmin.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.softplus": {
+    "form_count": 1,
+    "source": "plans/operations/f_activations_norm/softplus.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.softshrink": {
+    "form_count": 1,
+    "source": "plans/operations/f_activations_norm/softshrink.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.softsign": {
+    "form_count": 1,
+    "source": "plans/operations/f_activations_norm/softsign.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.tanh": {
+    "form_count": 1,
+    "source": "plans/operations/f_activations_norm/tanh.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.tanhshrink": {
+    "form_count": 1,
+    "source": "plans/operations/f_activations_norm/tanhshrink.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.threshold": {
+    "form_count": 2,
+    "source": "plans/operations/f_activations_norm/threshold.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.threshold_": {
+    "form_count": 1,
+    "source": "plans/operations/f_activations_norm/threshold_.yaml;plans/operations/f_attention_vision/threshold_.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.unfold": {
+    "form_count": 1,
+    "source": "plans/operations/f_conv_pool/unfold.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.upsample": {
+    "form_count": 1,
+    "source": "plans/operations/f_attention_vision/upsample.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.upsample_bilinear": {
+    "form_count": 1,
+    "source": "plans/operations/f_attention_vision/upsample_bilinear.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nn.functional.upsample_nearest": {
+    "form_count": 1,
+    "source": "plans/operations/f_attention_vision/upsample_nearest.yaml",
+    "status": "forward_operation"
+  },
+  "torch.nonzero": {
+    "form_count": 2,
+    "source": "plans/operations/t_indexing/nonzero.yaml",
+    "status": "forward_operation"
+  },
+  "torch.norm": {
+    "form_count": 2,
+    "source": "plans/operations/t_reduction_comparison/norm.yaml",
+    "status": "forward_operation"
+  },
+  "torch.normal": {
+    "form_count": 4,
+    "source": "plans/operations/t_random_creation/normal.yaml",
+    "status": "forward_operation"
+  },
+  "torch.not_equal": {
+    "form_count": 1,
+    "source": "plans/operations/t_reduction_comparison/not_equal.yaml",
+    "status": "forward_operation"
+  },
+  "torch.ones": {
+    "form_count": 2,
+    "source": "plans/operations/t_random_creation/ones.yaml",
+    "status": "forward_operation"
+  },
+  "torch.ones_like": {
+    "form_count": 1,
+    "source": "plans/operations/t_random_creation/ones_like.yaml",
+    "status": "forward_operation"
+  },
+  "torch.orgqr": {
+    "form_count": 2,
+    "source": "plans/operations/t_blas/orgqr.yaml",
+    "status": "forward_operation"
+  },
+  "torch.ormqr": {
+    "form_count": 2,
+    "source": "plans/operations/t_blas/ormqr.yaml",
+    "status": "forward_operation"
+  },
+  "torch.outer": {
+    "form_count": 2,
+    "source": "plans/operations/t_blas/outer.yaml",
+    "status": "forward_operation"
+  },
+  "torch.pca_lowrank": {
+    "form_count": 1,
+    "source": "plans/operations/t_blas/pca_lowrank.yaml",
+    "status": "forward_operation"
+  },
+  "torch.permute": {
+    "form_count": 1,
+    "source": "plans/operations/t_indexing/permute.yaml",
+    "status": "forward_operation"
+  },
+  "torch.pi": {
+    "form_count": 1,
+    "source": "plans/operations/t_pointwise/pi.yaml",
+    "status": "non_operation"
+  },
+  "torch.pinverse": {
+    "form_count": 1,
+    "source": "plans/operations/t_blas/pinverse.yaml",
+    "status": "forward_operation"
+  },
+  "torch.poisson": {
+    "form_count": 1,
+    "source": "plans/operations/t_random_creation/poisson.yaml",
+    "status": "forward_operation"
+  },
+  "torch.polar": {
+    "form_count": 2,
+    "source": "plans/operations/t_random_creation/polar.yaml",
+    "status": "forward_operation"
+  },
+  "torch.polygamma": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/polygamma.yaml",
+    "status": "forward_operation"
+  },
+  "torch.positive": {
+    "form_count": 1,
+    "source": "plans/operations/t_pointwise/positive.yaml",
+    "status": "forward_operation"
+  },
+  "torch.pow": {
+    "form_count": 5,
+    "source": "plans/operations/t_pointwise/pow.yaml",
+    "status": "forward_operation"
+  },
+  "torch.prod": {
+    "form_count": 2,
+    "source": "plans/operations/t_reduction_comparison/prod.yaml",
+    "status": "forward_operation"
+  },
+  "torch.qr": {
+    "form_count": 2,
+    "source": "plans/operations/t_blas/qr.yaml",
+    "status": "forward_operation"
+  },
+  "torch.quantile": {
+    "form_count": 1,
+    "source": "plans/operations/t_reduction_comparison/quantile.yaml",
+    "status": "forward_operation"
+  },
+  "torch.quasirandom.SobolEngine": {
+    "form_count": 1,
+    "source": "plans/operations/t_random_creation/quasirandom_sobolengine.yaml",
+    "status": "support"
+  },
+  "torch.rad2deg": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/rad2deg.yaml",
+    "status": "forward_operation"
+  },
+  "torch.rand": {
+    "form_count": 2,
+    "source": "plans/operations/t_random_creation/rand.yaml",
+    "status": "forward_operation"
+  },
+  "torch.rand_like": {
+    "form_count": 1,
+    "source": "plans/operations/t_random_creation/rand_like.yaml",
+    "status": "forward_operation"
+  },
+  "torch.randint": {
+    "form_count": 2,
+    "source": "plans/operations/t_random_creation/randint.yaml",
+    "status": "forward_operation"
+  },
+  "torch.randint_like": {
+    "form_count": 1,
+    "source": "plans/operations/t_random_creation/randint_like.yaml",
+    "status": "forward_operation"
+  },
+  "torch.randn": {
+    "form_count": 2,
+    "source": "plans/operations/t_random_creation/randn.yaml",
+    "status": "forward_operation"
+  },
+  "torch.randn_like": {
+    "form_count": 1,
+    "source": "plans/operations/t_random_creation/randn_like.yaml",
+    "status": "forward_operation"
+  },
+  "torch.randperm": {
+    "form_count": 2,
+    "source": "plans/operations/t_random_creation/randperm.yaml",
+    "status": "forward_operation"
+  },
+  "torch.range": {
+    "form_count": 2,
+    "source": "plans/operations/t_random_creation/range.yaml",
+    "status": "forward_operation"
+  },
+  "torch.ravel": {
+    "form_count": 1,
+    "source": "plans/operations/t_other/ravel.yaml",
+    "status": "forward_operation"
+  },
+  "torch.real": {
+    "form_count": 1,
+    "source": "plans/operations/t_random_creation/real.yaml",
+    "status": "forward_operation"
+  },
+  "torch.reciprocal": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/reciprocal.yaml",
+    "status": "forward_operation"
+  },
+  "torch.remainder": {
+    "form_count": 5,
+    "source": "plans/operations/t_pointwise/remainder.yaml",
+    "status": "forward_operation"
+  },
+  "torch.renorm": {
+    "form_count": 1,
+    "source": "plans/operations/t_other/renorm.yaml",
+    "status": "forward_operation"
+  },
+  "torch.repeat_interleave": {
+    "form_count": 2,
+    "source": "plans/operations/t_other/repeat_interleave.yaml",
+    "status": "forward_operation"
+  },
+  "torch.reshape": {
+    "form_count": 1,
+    "source": "plans/operations/t_indexing/reshape.yaml",
+    "status": "forward_operation"
+  },
+  "torch.resolve_conj": {
+    "form_count": 1,
+    "source": "plans/operations/t_other/resolve_conj.yaml",
+    "status": "forward_operation"
+  },
+  "torch.resolve_neg": {
+    "form_count": 1,
+    "source": "plans/operations/t_other/resolve_neg.yaml",
+    "status": "forward_operation"
+  },
+  "torch.roll": {
+    "form_count": 1,
+    "source": "plans/operations/t_other/roll.yaml",
+    "status": "forward_operation"
+  },
+  "torch.rot90": {
+    "form_count": 1,
+    "source": "plans/operations/t_other/rot90.yaml",
+    "status": "forward_operation"
+  },
+  "torch.round": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/round.yaml",
+    "status": "forward_operation"
+  },
+  "torch.row_stack": {
+    "form_count": 1,
+    "source": "plans/operations/t_indexing/row_stack.yaml",
+    "status": "forward_operation"
+  },
+  "torch.rsqrt": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/rsqrt.yaml",
+    "status": "forward_operation"
+  },
+  "torch.scatter": {
+    "form_count": 2,
+    "source": "plans/operations/t_indexing/scatter.yaml",
+    "status": "forward_operation"
+  },
+  "torch.scatter_add": {
+    "form_count": 1,
+    "source": "plans/operations/t_indexing/scatter_add.yaml",
+    "status": "forward_operation"
+  },
+  "torch.scatter_reduce": {
+    "form_count": 1,
+    "source": "plans/operations/t_indexing/scatter_reduce.yaml",
+    "status": "forward_operation"
+  },
+  "torch.searchsorted": {
+    "form_count": 1,
+    "source": "plans/operations/t_other/searchsorted.yaml",
+    "status": "forward_operation"
+  },
+  "torch.segment_reduce": {
+    "form_count": 3,
+    "source": "plans/operations/t_indexing/segment_reduce.yaml",
+    "status": "forward_operation"
+  },
+  "torch.select": {
+    "form_count": 1,
+    "source": "plans/operations/t_indexing/select.yaml",
+    "status": "forward_operation"
+  },
+  "torch.select_scatter": {
+    "form_count": 1,
+    "source": "plans/operations/t_indexing/select_scatter.yaml",
+    "status": "forward_operation"
+  },
+  "torch.sgn": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/sgn.yaml",
+    "status": "forward_operation"
+  },
+  "torch.sigmoid": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/sigmoid.yaml",
+    "status": "forward_operation"
+  },
+  "torch.sign": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/sign.yaml",
+    "status": "forward_operation"
+  },
+  "torch.signbit": {
+    "form_count": 2,
+    "source": "plans/operations/t_pointwise/signbit.yaml",
+    "status": "forward_operation"
+  },
+  "torch.sin": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/sin.yaml",
+    "status": "forward_operation"
+  },
+  "torch.sinc": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/sinc.yaml",
+    "status": "forward_operation"
+  },
+  "torch.sinh": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/sinh.yaml",
+    "status": "forward_operation"
+  },
+  "torch.slice_scatter": {
+    "form_count": 1,
+    "source": "plans/operations/t_indexing/slice_scatter.yaml",
+    "status": "forward_operation"
+  },
+  "torch.slogdet": {
+    "form_count": 2,
+    "source": "plans/operations/t_blas/slogdet.yaml",
+    "status": "forward_operation"
+  },
+  "torch.softmax": {
+    "form_count": 2,
+    "source": "plans/operations/t_pointwise/softmax.yaml",
+    "status": "forward_operation"
+  },
+  "torch.sort": {
+    "form_count": 1,
+    "source": "plans/operations/t_reduction_comparison/sort.yaml",
+    "status": "forward_operation"
+  },
+  "torch.split": {
+    "form_count": 2,
+    "source": "plans/operations/t_indexing/split.yaml",
+    "status": "forward_operation"
+  },
+  "torch.sqrt": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/sqrt.yaml",
+    "status": "forward_operation"
+  },
+  "torch.square": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/square.yaml",
+    "status": "forward_operation"
+  },
+  "torch.squeeze": {
+    "form_count": 2,
+    "source": "plans/operations/t_indexing/squeeze.yaml",
+    "status": "forward_operation"
+  },
+  "torch.stack": {
+    "form_count": 1,
+    "source": "plans/operations/t_indexing/stack.yaml",
+    "status": "forward_operation"
+  },
+  "torch.std": {
+    "form_count": 1,
+    "source": "plans/operations/t_reduction_comparison/std.yaml",
+    "status": "forward_operation"
+  },
+  "torch.std_mean": {
+    "form_count": 1,
+    "source": "plans/operations/t_reduction_comparison/std_mean.yaml",
+    "status": "forward_operation"
+  },
+  "torch.stft": {
+    "form_count": 4,
+    "source": "plans/operations/t_other/stft.yaml",
+    "status": "forward_operation"
+  },
+  "torch.sub": {
+    "form_count": 5,
+    "source": "plans/operations/t_pointwise/sub.yaml",
+    "status": "forward_operation"
+  },
+  "torch.subtract": {
+    "form_count": 5,
+    "source": "plans/operations/t_pointwise/subtract.yaml",
+    "status": "forward_operation"
+  },
+  "torch.sum": {
+    "form_count": 2,
+    "source": "plans/operations/t_reduction_comparison/sum.yaml",
+    "status": "forward_operation"
+  },
+  "torch.svd": {
+    "form_count": 3,
+    "source": "plans/operations/t_blas/svd.yaml",
+    "status": "forward_operation"
+  },
+  "torch.svd_lowrank": {
+    "form_count": 1,
+    "source": "plans/operations/t_blas/svd_lowrank.yaml",
+    "status": "forward_operation"
+  },
+  "torch.swapaxes": {
+    "form_count": 1,
+    "source": "plans/operations/t_indexing/swapaxes.yaml",
+    "status": "forward_operation"
+  },
+  "torch.swapdims": {
+    "form_count": 1,
+    "source": "plans/operations/t_indexing/swapdims.yaml",
+    "status": "forward_operation"
+  },
+  "torch.t": {
+    "form_count": 1,
+    "source": "plans/operations/t_indexing/t.yaml",
+    "status": "forward_operation"
+  },
+  "torch.take": {
+    "form_count": 1,
+    "source": "plans/operations/t_indexing/take.yaml",
+    "status": "forward_operation"
+  },
+  "torch.take_along_dim": {
+    "form_count": 2,
+    "source": "plans/operations/t_indexing/take_along_dim.yaml",
+    "status": "forward_operation"
+  },
+  "torch.tan": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/tan.yaml",
+    "status": "forward_operation"
+  },
+  "torch.tanh": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/tanh.yaml",
+    "status": "forward_operation"
+  },
+  "torch.tensor": {
+    "form_count": 1,
+    "source": "plans/operations/t_random_creation/tensor.yaml",
+    "status": "forward_operation"
+  },
+  "torch.tensor_split": {
+    "form_count": 2,
+    "source": "plans/operations/t_indexing/tensor_split.yaml",
+    "status": "forward_operation"
+  },
+  "torch.tensordot": {
+    "form_count": 1,
+    "source": "plans/operations/t_other/tensordot.yaml",
+    "status": "forward_operation"
+  },
+  "torch.tile": {
+    "form_count": 1,
+    "source": "plans/operations/t_indexing/tile.yaml",
+    "status": "forward_operation"
+  },
+  "torch.topk": {
+    "form_count": 1,
+    "source": "plans/operations/t_reduction_comparison/topk.yaml",
+    "status": "forward_operation"
+  },
+  "torch.trace": {
+    "form_count": 1,
+    "source": "plans/operations/t_other/trace.yaml",
+    "status": "forward_operation"
+  },
+  "torch.transpose": {
+    "form_count": 1,
+    "source": "plans/operations/t_indexing/transpose.yaml",
+    "status": "forward_operation"
+  },
+  "torch.trapezoid": {
+    "form_count": 1,
+    "source": "plans/operations/t_blas/trapezoid.yaml",
+    "status": "forward_operation"
+  },
+  "torch.trapz": {
+    "form_count": 1,
+    "source": "plans/operations/t_blas/trapz.yaml",
+    "status": "forward_operation"
+  },
+  "torch.triangular_solve": {
+    "form_count": 2,
+    "source": "plans/operations/t_blas/triangular_solve.yaml",
+    "status": "forward_operation"
+  },
+  "torch.tril": {
+    "form_count": 1,
+    "source": "plans/operations/t_other/tril.yaml",
+    "status": "forward_operation"
+  },
+  "torch.tril_indices": {
+    "form_count": 1,
+    "source": "plans/operations/t_other/tril_indices.yaml",
+    "status": "forward_operation"
+  },
+  "torch.triu": {
+    "form_count": 1,
+    "source": "plans/operations/t_other/triu.yaml",
+    "status": "forward_operation"
+  },
+  "torch.triu_indices": {
+    "form_count": 1,
+    "source": "plans/operations/t_other/triu_indices.yaml",
+    "status": "forward_operation"
+  },
+  "torch.true_divide": {
+    "form_count": 5,
+    "source": "plans/operations/t_pointwise/true_divide.yaml",
+    "status": "forward_operation"
+  },
+  "torch.trunc": {
+    "form_count": 3,
+    "source": "plans/operations/t_pointwise/trunc.yaml",
+    "status": "forward_operation"
+  },
+  "torch.unbind": {
+    "form_count": 1,
+    "source": "plans/operations/t_indexing/unbind.yaml",
+    "status": "forward_operation"
+  },
+  "torch.unflatten": {
+    "form_count": 1,
+    "source": "plans/operations/t_other/unflatten.yaml",
+    "status": "forward_operation"
+  },
+  "torch.unique": {
+    "form_count": 2,
+    "source": "plans/operations/t_reduction_comparison/unique.yaml",
+    "status": "forward_operation"
+  },
+  "torch.unique_consecutive": {
+    "form_count": 2,
+    "source": "plans/operations/t_reduction_comparison/unique_consecutive.yaml",
+    "status": "forward_operation"
+  },
+  "torch.unravel_index": {
+    "form_count": 1,
+    "source": "plans/operations/t_indexing/unravel_index.yaml",
+    "status": "forward_operation"
+  },
+  "torch.unsqueeze": {
+    "form_count": 1,
+    "source": "plans/operations/t_indexing/unsqueeze.yaml",
+    "status": "forward_operation"
+  },
+  "torch.vander": {
+    "form_count": 1,
+    "source": "plans/operations/t_other/vander.yaml",
+    "status": "forward_operation"
+  },
+  "torch.var": {
+    "form_count": 1,
+    "source": "plans/operations/t_reduction_comparison/var.yaml",
+    "status": "forward_operation"
+  },
+  "torch.var_mean": {
+    "form_count": 1,
+    "source": "plans/operations/t_reduction_comparison/var_mean.yaml",
+    "status": "forward_operation"
+  },
+  "torch.vdot": {
+    "form_count": 2,
+    "source": "plans/operations/t_blas/vdot.yaml",
+    "status": "forward_operation"
+  },
+  "torch.view_as_complex": {
+    "form_count": 1,
+    "source": "plans/operations/t_other/view_as_complex.yaml",
+    "status": "forward_operation"
+  },
+  "torch.view_as_real": {
+    "form_count": 1,
+    "source": "plans/operations/t_other/view_as_real.yaml",
+    "status": "forward_operation"
+  },
+  "torch.vsplit": {
+    "form_count": 1,
+    "source": "plans/operations/t_indexing/vsplit.yaml",
+    "status": "forward_operation"
+  },
+  "torch.vstack": {
+    "form_count": 1,
+    "source": "plans/operations/t_indexing/vstack.yaml",
+    "status": "forward_operation"
+  },
+  "torch.where": {
+    "form_count": 2,
+    "source": "plans/operations/t_indexing/where.yaml",
+    "status": "forward_operation"
+  },
+  "torch.xlogy": {
+    "form_count": 5,
+    "source": "plans/operations/t_pointwise/xlogy.yaml",
+    "status": "forward_operation"
+  },
+  "torch.zeros": {
+    "form_count": 2,
+    "source": "plans/operations/t_random_creation/zeros.yaml",
+    "status": "forward_operation"
+  },
+  "torch.zeros_like": {
+    "form_count": 1,
+    "source": "plans/operations/t_random_creation/zeros_like.yaml",
+    "status": "forward_operation"
+  }
+}

@@ -1,0 +1,72 @@
+operation: torch.nn.ReplicationPad1d
+namespace: torch.nn
+group: Padding Layers
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.nn.ReplicationPad1d.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.ReplicationPad1d/default
+    description: Pads the trailing axis by repeating its edge values.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "floating point, integer, or complex64"
+        rank: "2 or 3"
+        shape: "(C, W_in) or (N, C, W_in)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "(C, W_out) or (N, C, W_out) with W_out = W_in + padding[0] + padding[1]"
+    settings:
+      padding:
+        type: "int or tuple[int]"
+        domain: "documented form is int or 2-tuple; positive padding has no upper bound; negative padding crops"
+    shape_rules:
+      - "the 2-tuple is (left, right); an int applies to both sides"
+      - "left pad repeats input[0]; right pad repeats input[-1]"
+      - "padding may exceed W_in because only the edge value is repeated"
+      - "negative padding crops; the net length must stay positive"
+    dtype_rules:
+      - "float16, bfloat16, float32, float64, int32, int64, complex64 verified"
+    layout_rules:
+      - "any strided layout accepted; the result is a fresh dense copy"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "a tensor whose last axis is the intended padded axis"
+      consumers:
+        - "ops that expect the new last-axis length"
+    representation:
+      rule_ids:
+        - replicationpad1d_shape
+        - pad_tuple_axis_map
+      notes: "Pads within one token only. No size-dependent upper bound, unlike reflection and circular padding."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 10]"
+      checks:
+        - "ReplicationPad1d((2, 3)) -> float32[2, 3, 15]"
+        - "first two outputs equal input[0]; last three equal input[-1]"
+        - "gradient reaches the input, with repeated edge positions accumulating gradient"
+        - "ReplicationPad1d(20) runs and returns [2, 3, 50]"
+
+combination_notes:
+  - "Repeated edge values can dominate border statistics but do not change interior values."
+  - "Unlike reflection/circular, the pad is safe after an axis has shrunk."
+  - "A 4-tuple is accepted on a 3-D input by the underlying pad path and pads two axes; that is outside the documented form."
+
+open_questions:
+  - "Extended 4-tuple padding on 3-D input is accepted in 2.12 but undocumented for ReplicationPad1d."
+  - "The exact net-length rule for combined positive and negative padding is not documented."

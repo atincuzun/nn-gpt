@@ -1,0 +1,77 @@
+operation: dsplit
+namespace: torch
+group: Indexing, Slicing, Joining, Mutating Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.dsplit.html
+status: forward_operation
+verified_against: torch 2.12.0+cpu CPU runtime probe; PyTorch 2.12 docs
+forms:
+- id: torch.dsplit/default
+  description: Splits a rank >= 3 tensor along dim 2 into views.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: any dtype
+    rank: '>= 3'
+    shape: '[..., :, size2, ...]'
+    required: true
+  outputs:
+  - name: parts
+    kind: tensor_tuple
+    dtype: same as input
+    rank: same as input
+    shape: '[... with dim 2 partitioned]'
+    count: len(indices)+1 or the integer section count
+  settings:
+    indices_or_sections:
+      type: int or sequence[int]
+      domain: int > 0 that divides size(dim2), or nondecreasing indices
+  shape_rules:
+  - 'input must have at least 3 dimensions (probe: 2-D raises)'
+  - split dimension is 2
+  - an integer sections value must evenly divide size(dim2) or a RuntimeError is raised (probe)
+  - a list/tuple of indices follows tensor_split semantics; each output is a view
+  dtype_rules:
+  - all outputs have the input dtype
+  layout_rules:
+  - views share input storage; writes alias input
+  effects:
+    alias: view
+    mutation: none
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: false
+    token_mixing: none
+    role_axis_change: dim 2 becomes a partition axis per output; leading roles are preserved
+  needs:
+    producers:
+    - rank >= 3
+    - integer sections must divide size(dim2)
+    consumers:
+    - consumers get multiple view ports; the partition boundaries must be retained to invert
+  representation:
+    rule_ids:
+    - shape_split_partition
+    - shape_multi_output
+    - shape_alias_effect
+    notes: 'Registry entry: depth split. Fixed dim=2, rank>=3, integer divisibility requirement, views.'
+  witness:
+    inputs:
+    - 'input: float32[2, 2, 4]'
+    - indices_or_sections=2
+    checks:
+    - two outputs of shape [2,2,2]
+    - input [2,3] raises
+    - sections=2 with size 3 raises
+combination_notes:
+- dsplit is tensor_split at dim 2 with an integer divisibility restriction.
+- The outputs are views; an in-place consumer mutates input.
+- cat of the parts along dim 2 restores input only with the same partition.
+- For rank < 3 the form is invalid, not an empty split.
+open_questions:
+- CUDA and compile behavior were not tested.
+- The exact behavior for zero-length dim 2 and empty sections was not probed.
+- Sparse and quantized behavior were not tested.
+- Whether integer sections must be > 0 was only checked indirectly.

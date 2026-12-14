@@ -1,0 +1,78 @@
+operation: torch.nn.Identity
+namespace: torch.nn
+group: Linear Layers
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.Identity.html
+status: forward_operation
+
+lazy_form:
+  status: none
+  module: null
+  reason: "No lazy variant exists; Identity has no parameters or shape to infer."
+
+forms:
+  - id: torch.nn.Identity/default
+    description: "Returns the input unchanged; constructor arguments are accepted and ignored."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: any
+        rank: "any, including 0"
+        shape: "[*]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "same as input"
+        shape: "[*]"
+    settings:
+      args:
+        type: any
+        default: "none"
+        domain: "ignored"
+      kwargs:
+        type: any
+        default: "none"
+        domain: "ignored"
+    shape_rules:
+      - "output shape equals input shape for every rank"
+    dtype_rules:
+      - "any dtype is passed through unchanged; float, integer, bool and complex verified"
+    layout_rules:
+      - "returns the same tensor object, so storage, strides and layout are unchanged"
+    effects:
+      alias: alias of an input
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: other
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "any producer"
+      consumers:
+        - "any consumer accepting the input dtype, shape and layout"
+    representation:
+      rule_ids:
+        - identity_passthrough
+      notes: "Encode as a wiring node that returns its input object. It preserves value, dtype and layout semantics rather than imposing real-valued semantics."
+    witness:
+      inputs:
+        - "input: float32[2, 3], requires_grad=true"
+      checks:
+        - "output is the same object as input"
+        - "output data_ptr equals input data_ptr"
+        - "backward propagates the incoming gradient unchanged"
+        - "int64[2, 2] input is returned unchanged"
+
+combination_notes:
+  - "Because the output aliases the input, a downstream in-place mutation is visible to every other consumer of the input."
+  - "Identity can be removed from a graph without changing values, but removing it may change aliasing and in-place safety."
+  - "Use Identity to mark an explicit pass-through branch; it adds no parameters and no computation."
+
+open_questions:
+  - "The module also returns non-tensor Python objects unchanged (verified with a list), but that is outside the tensor gate scope."
+  - "CUDA, MPS, float8 and torch.compile behavior not tested; only torch 2.12.0+cpu was available."

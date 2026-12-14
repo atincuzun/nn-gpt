@@ -1,0 +1,148 @@
+operation: torch.nn.LocalResponseNorm
+namespace: torch.nn
+group: Normalization Layers
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.LocalResponseNorm.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.LocalResponseNorm/default
+    description: "Divides each channel value by (k + alpha/size * sum of squares of neighbouring channels) raised to beta, independently at every trailing position."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: ">= 3"
+        shape: "(N, C, *)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "same as input"
+        shape: "(N, C, *)"
+    settings:
+      size:
+        type: int
+        domain: ">= 1; size=0 and negative sizes raise RuntimeError; size greater than the channel count is clamped"
+      alpha:
+        type: float
+        default: 1.0e-04
+      beta:
+        type: float
+        default: 0.75
+      k:
+        type: float
+        default: 1.0
+    shape_rules:
+      - "input rank must be at least 3; a 2D input raises ValueError"
+      - "axis 1 is the channel axis and is the only reduced axis"
+      - "output shape equals input shape"
+    dtype_rules:
+      - "float16, bfloat16, float32 and float64 accepted on CPU"
+      - "integer input is accepted and promoted to float32 (verified; not documented)"
+      - "complex input rejected"
+    layout_rules:
+      - "dense strided input; axis 1 is channels by position"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: "none: the window moves across channels at a fixed position and never crosses trailing positions"
+    needs:
+      producers:
+        - "real tensor with a channel axis at position 1"
+      consumers:
+        - "any consumer accepting the same shape and dtype"
+    representation:
+      rule_ids:
+        - local_response_norm_module
+      notes: "Window width is size and the denominator uses alpha/size. The window is clamped at both channel boundaries."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 4, 4]"
+      checks:
+        - "output shape [2, 3, 4, 4]"
+        - "output is finite"
+        - "output matches manual windowed normalization"
+        - "gradient reaches input"
+
+  - id: torch.nn.functional.local_response_norm/default
+    description: "Functional local response normalization with size, alpha, beta and k passed explicitly."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: ">= 3"
+        shape: "(N, C, *)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "same as input"
+        shape: "(N, C, *)"
+    settings:
+      size:
+        type: int
+        domain: ">= 1"
+      alpha:
+        type: float
+        default: 1.0e-04
+      beta:
+        type: float
+        default: 0.75
+      k:
+        type: float
+        default: 1.0
+    shape_rules:
+      - "input rank must be at least 3"
+      - "axis 1 is the channel axis"
+    dtype_rules:
+      - "same dtype rules as the module form"
+    layout_rules:
+      - "dense strided input"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: "none: only channels at the same trailing position are combined"
+    needs:
+      producers:
+        - "real tensor with a channel axis at position 1"
+      consumers:
+        - "any consumer accepting the same shape and dtype"
+    representation:
+      rule_ids:
+        - local_response_norm_functional
+      notes: "Equivalent to the module form with the same settings (verified)."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 4, 4]"
+        - "size: 3, alpha: 1e-4, beta: 0.75, k: 1.0"
+      checks:
+        - "output shape [2, 3, 4, 4]"
+        - "output equals the module form"
+        - "gradient reaches input"
+
+combination_notes:
+  - "The input must have at least three dimensions; use a per-token reshape that keeps channels on axis 1."
+  - "The verified even-size window is left-biased: channels [c - size//2, c - size//2 + size - 1] clamped to the channel range; the documented formula reads as symmetric and is imprecise for even sizes."
+  - "Do not substitute CrossMapLRN2d for this operation: the two differ numerically in 2.12.0+cpu."
+  - "Integer input silently promotes to float32, which can change the dtype expected by a downstream consumer."
+  - "The operation has no parameters or buffers, so it adds no state to a composed graph."
+
+open_questions:
+  - "The docs formula for even size is ambiguous; the left-biased window is verified behavior but not stated in the docs."
+  - "The integer-to-float32 promotion is verified behavior with no documented contract."
+  - "CUDA, fused-kernel selection, float8, and quantized behavior not tested; only a CPU build was available."
+  - "Second-order gradients and functorch/vmap/torch.compile behavior not tested."

@@ -1,0 +1,126 @@
+operation: torch.linalg.inv
+namespace: torch.linalg
+group: BLAS and LAPACK Operations
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.linalg.inv.html
+status: forward_operation
+
+forms:
+  - id: torch.linalg.inv/default
+    description: "Matrix inverse of a square matrix or batch of square matrices via LU factorization."
+    inputs:
+      - name: A
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "[..., n, n]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as A"
+        rank: "same as A"
+        shape: "[..., n, n]"
+    settings: {}
+    shape_rules:
+      - "the last two axes must be square and equal, n x n"
+      - "all leading axes are batch axes and are preserved"
+      - "A must be nonsingular; exactly singular input raises"
+      - "non-square input raises a square-matrix error (verified)"
+    dtype_rules:
+      - "float32, float64, complex64 and complex128 are supported"
+      - "integer, float16 and bfloat16 inputs are rejected on CPU (verified)"
+      - "complex input produces a complex inverse"
+    layout_rules:
+      - "matrices occupy the last two axes; any strided layout is accepted"
+      - "the output is a fresh dense [..., n, n] tensor and is not triangular even if A is"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - linalg_inv_shape
+        - linalg_inv_dtype
+        - linalg_inv_singular
+      notes: "Encode as an LU-based inverse with a raising failure on exactly singular input."
+    witness:
+      inputs:
+        - "A: float32[2, 3, 3]"
+      checks:
+        - "output shape [2, 3, 3]"
+        - "A @ output approximately equals the identity"
+        - "gradient reaches A"
+      failure_checks:
+        - "singular 3x3 input raises torch._C._LinAlgError (verified)"
+
+  - id: torch.linalg.inv/out
+    description: "Same computation with a caller-provided output tensor."
+    inputs:
+      - name: A
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "[..., n, n]"
+        required: true
+      - name: out
+        kind: tensor
+        dtype: "same as A"
+        rank: "same as A"
+        shape: "[..., n, n]"
+        required: true
+    outputs:
+      - name: out
+        kind: tensor
+        dtype: "same as A"
+        rank: "same as A"
+        shape: "[..., n, n]"
+    settings: {}
+    shape_rules:
+      - "same as torch.linalg.inv/default; out must match A's shape"
+    dtype_rules:
+      - "out dtype must equal A's dtype"
+    layout_rules:
+      - "out may be any strided tensor of the exact shape; its storage is written in place"
+    effects:
+      alias: "alias of an input"
+      mutation: "out= destination"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - linalg_inv_out
+      notes: "Model out as a destination port; the returned tensor aliases out."
+    witness:
+      inputs:
+        - "A: float64[3, 3]"
+        - "out: float64[3, 3]"
+      checks:
+        - "returned tensor is out"
+        - "out contains the inverse"
+
+combination_notes:
+  - "torch.inverse is a legacy alias of this operation and shares its dtype and singularity behavior."
+  - "Exactly singular input raises; ill-conditioned input returns an inaccurate but finite result without warning."
+  - "Inverting explicitly costs O(n^3) and materializes a dense matrix; solve-based composition is preferable when only A X = B is needed."
+  - "The inverse of a triangular or banded matrix is dense, so downstream layout assumptions about triangularity do not hold."
+
+open_questions:
+  - "The singularity detection threshold is LAPACK/backend-dependent and was not measured."
+  - "Behavior for n = 0 empty matrices was not tested for this operation."

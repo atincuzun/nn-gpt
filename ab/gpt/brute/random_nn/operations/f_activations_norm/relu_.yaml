@@ -1,0 +1,49 @@
+operation: relu_
+namespace: torch.nn.functional
+group: Non-linear activation functions
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.functional.relu_.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.functional.relu_/default
+    description: "In-place ReLU: writes max(0, x) into the input tensor."
+    inputs:
+      - {name: input, kind: tensor, dtype: "uint8, int8, int32, int64, float16, bfloat16, float32, float64", rank: ">= 0", shape: "[...]", required: true}
+    outputs:
+      - {name: output, kind: tensor, dtype: "same as input", rank: "same as input", shape: "[...]"}
+    settings: {}
+    shape_rules:
+      - "no shape constraint; any rank, including 0-dim"
+      - "output shape equals input shape"
+    dtype_rules:
+      - "CPU 2.12.0 supports uint8, int8, int32, int64, float16, bfloat16, float32, float64"
+      - "bool and complex inputs are rejected; integer output keeps the integer dtype"
+    layout_rules:
+      - "input storage must be writable; overlapping views are unsafe"
+    effects:
+      alias: alias of an input
+      mutation: "in-place on owned storage"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids: [f_activations_norm.relu.inplace_alias]
+      notes: "Dedicated underscore name; same behavior as torch.nn.functional.relu(input, inplace=True)."
+    witness:
+      inputs: ["input: float32[3] = [-1.0, 0.0, 2.0]"]
+      checks:
+        - "output.data_ptr() equals input.data_ptr()"
+        - "input is overwritten with [0.0, 0.0, 2.0]"
+        - "gradient can flow through a non-leaf input"
+
+combination_notes:
+  - "Must be ordered after every consumer of the original input."
+open_questions:
+  - "Device support beyond CPU was not verified."

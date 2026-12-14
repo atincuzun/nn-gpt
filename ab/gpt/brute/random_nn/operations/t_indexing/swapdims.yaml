@@ -1,0 +1,74 @@
+operation: swapdims
+namespace: torch
+group: Indexing, Slicing, Joining, Mutating Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.swapdims.html
+status: forward_operation
+verified_against: torch 2.12.0+cpu CPU runtime probe; PyTorch 2.12 docs
+forms:
+- id: torch.swapdims/alias_transpose
+  description: Alias of torch.transpose; swaps dim0 and dim1.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: any dtype
+    rank: any
+    shape: '[...]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor_view
+    dtype: same as input
+    rank: same as input
+    shape: '[... with dim0 and dim1 swapped]'
+  settings:
+    dim0:
+      type: int
+      domain: '[-rank(input), rank(input)-1]'
+    dim1:
+      type: int
+      domain: '[-rank(input), rank(input)-1]'
+  shape_rules:
+  - same shape and view rules as transpose
+  - dim0 and dim1 are swapped; negative dims are normalized
+  - output rank equals input rank
+  dtype_rules:
+  - output dtype equals input dtype
+  layout_rules:
+  - view with swapped strides; no copy
+  effects:
+    alias: view
+    mutation: none
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: false
+    token_mixing: none
+    role_axis_change: the two swapped axis roles exchange positions; other roles keep their positions
+  needs:
+    producers:
+    - dim0 and dim1 must be in range
+    consumers:
+    - consumers must remap dims that referred to either swapped axis
+  representation:
+    rule_ids:
+    - shape_permutation
+    - shape_alias_effect
+    notes: 'Registry entry: alias of transpose with dim naming. Share the transpose descriptor.'
+  witness:
+    inputs:
+    - 'input: float32[2, 3]'
+    - dim0=0, dim1=1
+    checks:
+    - output shape is [3, 2]
+    - output shares input storage
+    - out-of-range dim raises
+combination_notes:
+- swapdims is exactly transpose in 2.12 (docs).
+- The output is a view; writes alias input.
+- The alias may disappear in a later build; keep a separate catalog file per the README.
+open_questions:
+- Sparse layout behavior may differ from dense; only dense was probed.
+- CUDA and compile behavior were not tested.
+- Whether the alias is deprecated upstream was not checked.

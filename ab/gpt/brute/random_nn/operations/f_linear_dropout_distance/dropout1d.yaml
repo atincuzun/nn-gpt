@@ -1,0 +1,237 @@
+operation: dropout1d
+namespace: torch.nn.functional
+group: Dropout functions
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.functional.dropout1d.html
+status: forward_operation
+verified_against: "torch 2.12.0+cpu; PyTorch 2.12 docs; manual probes 2026-11-24"
+
+forms:
+  - id: torch.nn.functional.dropout1d/train-out-of-place
+    description: "Channel-wise dropout for one spatial axis: zero entire channels with probability p and scale kept channels by 1/(1-p)."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "2 or 3"
+        shape: "[C, L] or [N, C, L]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: float
+        rank: "same as input"
+        shape: "[C, L] or [N, C, L]"
+    settings:
+      p:
+        type: float
+        default: 0.5
+        domain: "[0, 1]"
+        note: "validated before the shape check"
+      training:
+        type: bool
+        default: true
+        value: true
+      inplace:
+        type: bool
+        default: false
+        value: false
+      channel_axis:
+        type: int
+        value: "0 for rank 2; 1 for rank 3"
+      generator:
+        available: false
+        note: "no generator argument; global default CPU generator"
+    reduction: none
+    shape_rules:
+      - "rank 2 input is interpreted as [C, L] with channels on axis 0"
+      - "rank 3 input is interpreted as [N, C, L] with channels on axis 1"
+      - "rank 1 and rank 4+ inputs raise RuntimeError"
+      - "a channel mask of shape [C, 1] or [N, C, 1] is broadcast over L"
+      - "output has the same shape as input"
+    dtype_rules:
+      - "training with 0 < p < 1 supports floating dtypes; float16, bfloat16, float32, and float64 verified"
+      - "training with 0 < p < 1 rejects integer inputs and complex CPU inputs"
+      - "p=0 and p=1 accept integer inputs in probes"
+    layout_rules:
+      - "strided input; output is fresh for 0 < p < 1 and p=1"
+      - "the rank-2 p=0/eval path returns a view after a temporary unsqueeze/squeeze"
+    effects:
+      alias: "fresh for 0 < p < 1 and p=1; alias of input storage for p=0; rank-2 p=0 is a view, rank-3 p=0 is the same object"
+      mutation: none
+      state: none
+      randomness: "seeded or unseeded Bernoulli(1-p) draws per channel from the global RNG when 0 < p < 1; none for p=0 or p=1"
+      mode: train-only
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers:
+        - "consumer must accept the same rank and shape"
+    representation:
+      rule_ids:
+        - dropout1d_train_out_of_place
+        - dropout1d_channel_mask
+      notes: "The mask is one value per channel and is shared across L. Each channel is entirely zeroed or entirely scaled. The rank-2 form treats axis 0 as the channel axis, not as a batch axis."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 4]"
+      checks:
+        - "output shape [2, 3, 4]"
+        - "within each (n, c), all four values are either zero or equal to input/(1-p)"
+        - "same seed produces the same channel mask"
+        - "rank-2 [3, 5] uses axis 0 as channels"
+        - "rank-1 [4] and rank-4 [2,3,4,5] raise RuntimeError"
+
+  - id: torch.nn.functional.dropout1d/train-in-place
+    description: "In-place channel-wise dropout."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "2 or 3"
+        shape: "[C, L] or [N, C, L]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: float
+        rank: "same as input"
+        shape: "[C, L] or [N, C, L]"
+    settings:
+      p:
+        type: float
+        default: 0.5
+        domain: "[0, 1]"
+      training:
+        type: bool
+        default: true
+        value: true
+      inplace:
+        type: bool
+        default: false
+        value: true
+      channel_axis:
+        type: int
+        value: "0 for rank 2; 1 for rank 3"
+      generator:
+        available: false
+        note: "global default CPU generator"
+    reduction: none
+    shape_rules:
+      - "rank 2 [C, L] or rank 3 [N, C, L]"
+      - "rank 1 and rank 4+ raise RuntimeError even when inplace is true"
+    dtype_rules:
+      - "training with 0 < p < 1 requires a floating dtype"
+      - "p=0 and p=1 accept integer dtypes in probes"
+    layout_rules:
+      - "input must be mutable; rank-2 input is temporarily viewed as rank 3"
+    effects:
+      alias: "alias of the input (same object and storage for rank 2 and rank 3)"
+      mutation: "in-place on the input for p > 0; none for p=0"
+      state: none
+      randomness: "seeded or unseeded Bernoulli(1-p) per channel when 0 < p < 1; none for p=0 or p=1"
+      mode: train-only
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers:
+        - "no other consumer may read the input after this node"
+    representation:
+      rule_ids:
+        - dropout1d_train_in_place
+      notes: "Destructive update on owned storage. The rank-2 path changes the input's shape metadata with in-place unsqueeze/squeeze and restores it; the returned object is the input."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 4]"
+      checks:
+        - "output is the input object"
+        - "p=0 leaves every element unchanged"
+        - "p=1 leaves all zeros"
+
+  - id: torch.nn.functional.dropout1d/eval
+    description: "Evaluation identity for channel-wise dropout."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "any"
+        rank: "2 or 3"
+        shape: "[C, L] or [N, C, L]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "[C, L] or [N, C, L]"
+    settings:
+      p:
+        type: float
+        default: 0.5
+        domain: "[0, 1]"
+        note: "validated even in evaluation"
+      training:
+        type: bool
+        default: true
+        value: false
+      inplace:
+        type: bool
+        default: false
+        note: "ignored; no mutation occurs"
+      generator:
+        available: false
+        note: "not used"
+    reduction: none
+    shape_rules:
+      - "rank 2 or rank 3 only; the same shape checks apply in evaluation"
+    dtype_rules:
+      - "any dtype; integer and complex inputs returned unchanged in probes"
+    layout_rules:
+      - "output aliases input storage; rank-2 returns a squeezed view"
+    effects:
+      alias: "alias of input storage; rank-2 is a view, rank-3 is the same object"
+      mutation: none
+      state: none
+      randomness: none
+      mode: eval-only
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers:
+        - "consumer must not rely on a fresh tensor"
+    representation:
+      rule_ids:
+        - dropout1d_eval_identity
+      notes: "Evaluation is an identity alias. The rank-2 path still performs an unsqueeze/squeeze view."
+    witness:
+      inputs:
+        - "input: float32[3, 5]"
+      checks:
+        - "every element equals the input"
+        - "no RNG state change"
+        - "rank-4 input still raises RuntimeError"
+
+weight_ownership:
+  owner: none
+  parameters: []
+  notes: "No weights, bias, buffers, or running statistics."
+
+combination_notes:
+  - "Rank-2 input treats axis 0 as channels. Passing [batch, features] silently drops whole rows; for per-token use, pass [N, C, 1] so channels are per-token features."
+  - "The channel mask is tied across L. Keep L inside one token; if L spans tokens, the tied mask couples their random draws even though values are not mixed."
+  - "Training randomness uses the global default generator in execution order; record the RNG state and node order."
+  - "The in-place form is destructive and must not share its input with another consumer."
+  - "Evaluation and p=0 return an alias, so a downstream in-place node can mutate the producer's output."
+
+open_questions:
+  - "token_mixing is recorded as none because no values cross L, but the mask is shared across L. Confirm whether tied channel randomness should be classified separately."
+  - "Rank-2 p=0/eval returns a view rather than the exact input object; the alias convention should account for views."
+  - "The rank-2 channel-axis semantics are easy to confuse with a batch axis; confirm the registry should forbid rank-2 inputs for batched token data."
+  - "Complex training with 0 < p < 1 is not implemented on CPU."

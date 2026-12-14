@@ -1,0 +1,127 @@
+operation: prod
+namespace: torch
+group: Reduction Ops
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.prod.html
+status: forward_operation
+forms:
+- id: torch.prod/global
+  description: Returns the product of all elements.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: any dtype
+    rank: '>= 0'
+    shape: '[*]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: int64 for bool and integer inputs; same floating/complex dtype otherwise
+    rank: '0'
+    shape: '[]'
+  settings:
+    dtype:
+      type: torch.dtype or null
+      default: null
+  shape_rules:
+  - All elements are reduced to a 0-D tensor
+  - Empty input returns 1
+  dtype_rules:
+  - Bool and integer inputs promote to int64
+  - float16, bfloat16, float32, float64 and complex are preserved
+  - NaN propagates
+  layout_rules:
+  - any strided layout accepted
+  effects:
+    alias: fresh
+    mutation: none
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: product value depends on all elements
+    token_mixing: sequence-wide
+  needs:
+    producers: []
+    consumers:
+    - multiplicative reduction; empty identity is 1
+  representation:
+    rule_ids:
+    - reduction_prod_global
+    notes: Record the integer/bool promotion and the empty identity.
+  witness:
+    inputs:
+    - 'input: float32[2,3] = [[1,2,3],[4,5,6]]'
+    - 'input: bool[3] = [True, False, True]'
+    checks:
+    - prod() returns 0-D 720.0
+    - bool input returns int64 0
+    - empty input returns 1
+- id: torch.prod/dim
+  description: Returns the product along a single dimension.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: any dtype
+    rank: '>= 0'
+    shape: '[*]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: int64 for bool and integer inputs; same floating/complex dtype otherwise
+    rank: same as input with the reduced dim removed or size 1
+    shape: '[*]'
+  settings:
+    dim:
+      type: int
+      required: true
+    keepdim:
+      type: bool
+      default: false
+    dtype:
+      type: torch.dtype or null
+      default: null
+  shape_rules:
+  - Reduces exactly one dimension; a tuple of dims is rejected
+  - keepdim=True keeps that dim with size 1
+  dtype_rules:
+  - Same dtype promotion as the global form
+  - Empty reduced slices return 1
+  layout_rules:
+  - any strided layout accepted
+  effects:
+    alias: fresh
+    mutation: none
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: product values depend on data
+    token_mixing: sequence-wide
+  needs:
+    producers: []
+    consumers:
+    - keepdim output broadcasts against the input
+  representation:
+    rule_ids:
+    - reduction_prod_dim
+    notes: Encode dim as an int; do not register a tuple-dim form.
+  witness:
+    inputs:
+    - 'input: float32[2,3] = [[1,2,3],[4,5,6]]'
+    checks:
+    - dim=1 returns [6, 120]
+    - dim=1, keepdim=True returns [[6], [120]]
+    - dim=(0,1) raises
+combination_notes:
+- Only a single int dim is supported; tuple dims raise
+- keepdim requires dim
+- Bool and integer inputs promote to int64
+- Empty reductions use the identity 1
+open_questions:
+- out= support was not verified
+- dim=() behavior is not verified
+- Complex product support was verified on CPU but not on other devices

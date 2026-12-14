@@ -1,0 +1,79 @@
+operation: torch.diag_embed
+namespace: torch
+group: Other Operations
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.diag_embed.html
+status: forward_operation
+
+forms:
+  - id: torch.diag_embed/default
+    description: "Embeds the last input dimension as diagonals of new 2-D planes."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "any"
+        rank: ">= 1"
+        shape: "[..., n]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "input rank + 1"
+        shape: "[..., n + |offset|, n + |offset|] with the two new axes at dim1 and dim2"
+    settings:
+      offset:
+        type: int
+        default: 0
+      dim1:
+        type: int
+        default: -2
+      dim2:
+        type: int
+        default: -1
+      out:
+        type: "tensor or None"
+        default: null
+    shape_rules:
+      - "input must be at least 1-D"
+      - "the last input dimension n becomes the diagonal length"
+      - "both new matrix axes have size n + |offset|"
+      - "dim1 and dim2 select the output axes and must be different and in range"
+      - "input dimensions fill the remaining output positions in order"
+    dtype_rules:
+      - "dtype is preserved, including integer and complex dtypes"
+    layout_rules:
+      - "fresh strided tensor; off-diagonal entries are zero"
+    effects:
+      alias: fresh
+      mutation: "none (out= destination when out is provided)"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers:
+        - "torch.diagonal with the same dim1, dim2, offset"
+    representation:
+      rule_ids:
+        - diag_embed_shape
+      notes: "Inverse of torch.diagonal when the same dim1/dim2/offset are supplied. Exchanging dim1 and dim2 is equivalent to negating offset."
+    witness:
+      inputs:
+        - "input: float32[2, 3], offset: 0, dim1: -2, dim2: -1"
+      checks:
+        - "output shape [2, 3, 3]"
+        - "offset=1 gives shape [2, 4, 4]"
+        - "dim1=1, dim2=0 on a [2, 3] input gives [3, 3, 2]"
+        - "dim1=0, dim2=0 raises RuntimeError"
+        - "output diagonal equals the input"
+
+combination_notes:
+  - "dim1 and dim2 must differ; identical values raise RuntimeError."
+  - "A later torch.diagonal must repeat the same dim1, dim2, and offset to recover the input."
+  - "out= is rejected when the input requires grad."
+
+open_questions: []

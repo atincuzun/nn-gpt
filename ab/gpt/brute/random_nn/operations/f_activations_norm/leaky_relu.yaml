@@ -1,0 +1,93 @@
+operation: leaky_relu
+namespace: torch.nn.functional
+group: Non-linear activation functions
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.functional.leaky_relu.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.functional.leaky_relu/default
+    description: "Element-wise leaky ReLU: max(0,x) + negative_slope * min(0,x)."
+    inputs:
+      - {name: input, kind: tensor, dtype: "float16, bfloat16, float32, float64", rank: ">= 0", shape: "[...]", required: true}
+    outputs:
+      - {name: output, kind: tensor, dtype: "same as input", rank: "same as input", shape: "[...]"}
+    settings:
+      negative_slope: {type: float, default: 0.01}
+      inplace: {type: bool, default: false}
+    shape_rules:
+      - "no shape constraint; any rank, including 0-dim"
+      - "output shape equals input shape"
+    dtype_rules:
+      - "CPU 2.12.0 supports float16, bfloat16, float32, float64"
+      - "integer, bool, and complex inputs are rejected"
+    layout_rules:
+      - "any strided layout accepted; element-wise output preserves input strides"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids: [f_activations_norm.leaky_relu.negative_slope]
+      notes: "negative_slope is a scalar; negative values are accepted by 2.12. At x=0 the autograd gradient is negative_slope, not 1 (verified). The in-place variant is a separate form in this file."
+    witness:
+      inputs: ["input: float32[3] = [-2.0, 0.0, 2.0]"]
+      checks:
+        - "output shape [3] and dtype float32"
+        - "output equals [-0.02, 0.0, 2.0] with negative_slope=0.01"
+        - "gradient at 0 equals negative_slope"
+        - "input is not aliased"
+
+  - id: torch.nn.functional.leaky_relu/inplace
+    description: "In-place leaky ReLU; writes the result into the input tensor."
+    inputs:
+      - {name: input, kind: tensor, dtype: "float16, bfloat16, float32, float64", rank: ">= 0", shape: "[...]", required: true}
+    outputs:
+      - {name: output, kind: tensor, dtype: "same as input", rank: "same as input", shape: "[...]"}
+    settings:
+      negative_slope: {type: float, default: 0.01}
+      inplace: {type: bool, required: true, domain: "true"}
+    shape_rules:
+      - "output shape equals input shape"
+    dtype_rules:
+      - "CPU 2.12.0 supports float16, bfloat16, float32, float64"
+      - "integer, bool, and complex inputs are rejected"
+    layout_rules:
+      - "input storage must be writable; overlapping views are unsafe"
+    effects:
+      alias: alias of an input
+      mutation: "in-place on owned storage"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids: [f_activations_norm.leaky_relu.inplace_alias]
+      notes: "Equivalent to torch.nn.functional.leaky_relu_(input, negative_slope)."
+    witness:
+      inputs: ["input: float32[3] = [-2.0, 0.0, 2.0]"]
+      checks:
+        - "output.data_ptr() equals input.data_ptr()"
+        - "input is overwritten with [-0.02, 0.0, 2.0]"
+        - "gradient can flow through a non-leaf input"
+
+combination_notes:
+  - "negative_slope is scalar; no per-channel slope is supported here (use prelu for that)."
+  - "The in-place form must be ordered after every consumer of the original input."
+open_questions:
+  - "Very large negative slopes are accepted but not documented as a supported range."
+  - "Device support beyond CPU was not verified."

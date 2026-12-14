@@ -1,0 +1,142 @@
+operation: torch.nn.Threshold
+namespace: torch.nn
+group: Non-linear Activations (weighted sum, nonlinearity)
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.Threshold.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.Threshold/default
+    description: "Element-wise threshold: x if x > threshold, otherwise the fixed replacement value."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float or integer
+        rank: "any, including 0"
+        shape: "[*]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "same as input"
+        shape: "[*]"
+    settings:
+      threshold:
+        type: float
+        default: null
+        domain: "required positional argument"
+      value:
+        type: float
+        default: null
+        domain: "required positional argument; cast to the input dtype, so integer input truncates toward zero"
+      inplace:
+        type: bool
+        default: false
+    shape_rules:
+      - "output shape equals input shape for every rank, including 0-dim and empty tensors"
+    dtype_rules:
+      - "float16, bfloat16, float32, float64 verified on CPU"
+      - "integer input passes through with the same integer dtype; a float value is truncated toward zero"
+      - "bool and complex inputs rejected (NotImplementedError)"
+    layout_rules:
+      - "any strided layout accepted"
+      - "non-contiguous input returns a non-contiguous output with the same strides (verified 2-D transpose)"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "any tensor producer with a supported real dtype"
+        - "value must be representable in the input dtype"
+      consumers:
+        - "any consumer accepting the same shape and dtype"
+    representation:
+      rule_ids:
+        - elementwise_threshold_replace
+      notes: "Two scalar settings, one comparison and one replacement. The comparison is strict: x equal to threshold is replaced. Value is cast to the input dtype (verified -1.5 becomes -1 for int64, 0.5 becomes 0). Gradient is zero for replaced entries and one for passed entries."
+    witness:
+      inputs:
+        - "input: [-2, 0.5, 1] float32 with threshold=0.5 and value=-1"
+      checks:
+        - "output is [-1, -1, 1]"
+        - "output shape equals input shape"
+        - "x exactly equal to threshold is replaced"
+        - "gradient is zero below the threshold and one above it"
+        - "integer input with a fractional value truncates the value"
+
+  - id: torch.nn.Threshold/inplace
+    description: "Same threshold computation with inplace=True; the caller's input storage is overwritten."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float or integer
+        rank: "any, including 0"
+        shape: "[*]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "same as input"
+        shape: "[*]"
+    settings:
+      threshold:
+        type: float
+        default: null
+      value:
+        type: float
+        default: null
+      inplace:
+        type: bool
+        default: true
+    shape_rules:
+      - "output shape equals input shape"
+    dtype_rules:
+      - "same dtype rules as the default form"
+    layout_rules:
+      - "output aliases the input tensor; strides are unchanged"
+    effects:
+      alias: alias of an input
+      mutation: "in-place on input storage (caller-owned); not an out= destination"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "input must be a non-leaf tensor when it requires grad"
+        - "input must not be reused by another consumer after this call"
+      consumers:
+        - "consumers must treat the returned tensor as owning the mutated storage"
+    representation:
+      rule_ids:
+        - elementwise_threshold_replace
+        - inplace_mutates_input
+      notes: "Mutating variant; fails on leaf tensors that require grad."
+    witness:
+      inputs:
+        - "input: float32[2, 3], requires_grad=false"
+      checks:
+        - "returned tensor is the same object as input"
+        - "input values equal the threshold result after the call"
+
+combination_notes:
+  - "If value lies inside the post-threshold range, the output becomes partly constant; a downstream layer then sees a zero-gradient region."
+  - "Threshold with value=0 is a leak-free ReLU variant, but the strict comparison replaces x=threshold even when value equals threshold."
+  - "The module preserves integer input, so a downstream float-only consumer needs an explicit cast."
+  - "Inplace Threshold conflicts with residual and multi-branch reuse."
+
+open_questions:
+  - "CUDA, MPS, float8, and quantized behavior not tested; only a CPU build was available."
+  - "Second-order gradients and functorch/vmap/torch.compile behavior not tested."
+  - "Float value conversion rules for integer input were only spot-checked (truncation toward zero)."

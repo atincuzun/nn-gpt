@@ -24,25 +24,38 @@ def _run_phase_b_batch(ctx: RunContext, batch_index: int) -> str | None:
     from .phase_b import llm_version as version_of
     from .phase_b import train_proposer
 
-    all_pairs = build_gate_pairs(ctx.gate_root)
-    if not all_pairs:
-        print(f"[PHASE B] skipping batch {batch_index}: no comparable gate pairs yet")
-        return None
-    version_by_id = {
-        summary["gate_id"]: summary.get("llm_version")
-        for summary in load_gate_summaries(ctx.gate_root)
-    }
-    current_version_pairs = [
-        pair for pair in all_pairs
-        if version_by_id.get(pair["lower_gate_id"]) == ctx.llm_version
-        and version_by_id.get(pair["higher_gate_id"]) == ctx.llm_version
-    ]
-    if len(current_version_pairs) >= getattr(ctx.args, "gate_min_pairs", 2):
-        pairs = current_version_pairs
-        version_scope = "current-version"
-    else:
+    if getattr(ctx.args, "gate_pairs_source", "store") == "lemur":
+        # Pipeline path: pairs come from the LEMUR database through NNGenPrompt's
+        # query, restricted to gates measured under the current conditions
+        # (which include the scorer), so no version filtering is needed here.
+        from .gate_lemur import lemur_gate_pairs
+
+        all_pairs = lemur_gate_pairs(ctx)
+        if not all_pairs:
+            print(f"[PHASE B] skipping batch {batch_index}: no comparable gate pairs in LEMUR yet")
+            return None
         pairs = all_pairs
-        version_scope = "cross-version fallback"
+        version_scope = "LEMUR, current conditions"
+    else:
+        all_pairs = build_gate_pairs(ctx.gate_root)
+        if not all_pairs:
+            print(f"[PHASE B] skipping batch {batch_index}: no comparable gate pairs yet")
+            return None
+        version_by_id = {
+            summary["gate_id"]: summary.get("llm_version")
+            for summary in load_gate_summaries(ctx.gate_root)
+        }
+        current_version_pairs = [
+            pair for pair in all_pairs
+            if version_by_id.get(pair["lower_gate_id"]) == ctx.llm_version
+            and version_by_id.get(pair["higher_gate_id"]) == ctx.llm_version
+        ]
+        if len(current_version_pairs) >= getattr(ctx.args, "gate_min_pairs", 2):
+            pairs = current_version_pairs
+            version_scope = "current-version"
+        else:
+            pairs = all_pairs
+            version_scope = "cross-version fallback"
     if len(pairs) < getattr(ctx.args, "gate_min_pairs", 2):
         print(
             f"[PHASE B] skipping batch {batch_index}: {len(pairs)} comparable "
@@ -99,6 +112,41 @@ def _run_phase_b_batch(ctx: RunContext, batch_index: int) -> str | None:
     return new_version
 
 
+def _after_sft_checks(ctx: RunContext, batch_index: int) -> None:
+    """After every proposer SFT batch: the gate scorer must be what it was.
+
+    Call with the native routers restored (outside ``with ctx.session``): the
+    reference output was taken with native routers.
+
+    Removes the trainer's leftover forward wrapper, then compares the scorer's
+    output on the setup sample with the setup output (native routers, gates
+    restored). Under --gate-scoring-adapters off they must be identical, or the
+    run stops (scores after this point would not be comparable). Under frozen
+    the scorer legitimately changed: the reference is re-taken.
+    """
+    from .context import _prepare_model_for_generation
+    from .gate_lemur import scoring_context
+    from .morphism import _model_logits
+    from .phase_b import ScorerChangedError, strip_training_wrappers
+
+    fixed = strip_training_wrappers(ctx.session.model)
+    _prepare_model_for_generation(ctx)
+    with scoring_context(ctx):
+        logits = _model_logits(ctx.session.model, ctx.sample_input)
+    difference = float((logits - ctx.native_logits).abs().max().item())
+    mode = getattr(ctx.args, "gate_scoring_adapters", "off")
+    print(f"[PHASE B] after SFT batch {batch_index}: removed {fixed} training forward wrapper(s); "
+          f"scorer output vs reference max|diff| = {difference:.4g} (scoring adapters {mode})")
+    if mode == "off":
+        if difference != 0.0:
+            raise ScorerChangedError(
+                f"after proposer SFT batch {batch_index} the adapter-disabled LLM differs from its "
+                f"setup output by {difference:.4g}; gate scores would no longer be comparable"
+            )
+    else:
+        ctx.native_logits = logits  # the frozen-adapter scorer is the new reference
+
+
 def _run_sft_batch_under_best_gate(ctx: RunContext, batch_index: int) -> str | None:
     """Run one proposer SFT batch with the best inner-loop gate installed.
 
@@ -116,6 +164,31 @@ def _run_sft_batch_under_best_gate(ctx: RunContext, batch_index: int) -> str | N
     """
     from .gate_store import best_gate
 
+    if getattr(ctx.args, "gate_author", "native") == "persisted":
+        # --gate-persist: the proposer trains in the routing state it designs
+        # in, i.e. with the persisted gate installed (native if none yet).
+        from .gate_persist import persisted_gate_id
+
+        persisted = persisted_gate_id(ctx.gate_root)
+        if persisted is None:
+            return _run_phase_b_batch(ctx, batch_index)
+        try:
+            with ctx.session:
+                _install_author_gate(ctx, persisted, mode="persisted",
+                                     purpose=f"proposer SFT batch {batch_index}")
+                for install in ctx.session.installs:
+                    for parameter in install.new_gate.parameters():
+                        parameter.requires_grad_(False)
+                return _run_phase_b_batch(ctx, batch_index)
+        except Exception as exc:
+            print(f"[GATE PERSIST] SFT under persisted gate {persisted:03d} failed "
+                  f"({type(exc).__name__}: {exc}); falling back to native routing")
+            return _run_phase_b_batch(ctx, batch_index)
+    if (getattr(ctx.args, "gate_author", "native") == "native"
+            and getattr(ctx.args, "gate_carry_forward", None) is None):
+        # Proposals are authored under the native routers, so the proposer
+        # trains under them too (same routing state at training and use).
+        return _run_phase_b_batch(ctx, batch_index)
     incumbent = best_gate(ctx.gate_root)
     if incumbent is not None and _latest_trained_checkpoint(
         ctx.gate_root, incumbent["gate_id"]

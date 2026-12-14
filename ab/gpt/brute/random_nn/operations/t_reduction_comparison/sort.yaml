@@ -1,0 +1,84 @@
+operation: sort
+namespace: torch
+group: Comparison Ops
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.sort.html
+status: forward_operation
+forms:
+- id: torch.sort/dim
+  description: Sorts the input along a dimension and returns the sorted values and their indices.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: floating point, integer, or bool
+    rank: '>= 0'
+    shape: '[*]'
+    required: true
+  outputs:
+  - name: values
+    kind: tensor
+    dtype: same as input
+    rank: same as input
+    shape: '[*]'
+  - name: indices
+    kind: tensor
+    dtype: int64
+    rank: same as input
+    shape: '[*]'
+  settings:
+    dim:
+      type: int
+      default: -1
+    descending:
+      type: bool
+      default: false
+    stable:
+      type: bool
+      default: false
+    out:
+      type: tuple of tensors or null
+      default: null
+  shape_rules:
+  - The output shape equals the input shape
+  - dim must be an int; passing dim=None raises on 2.12 CPU
+  - stable=True preserves the relative order of equal elements
+  dtype_rules:
+  - Bool, integer, float16, bfloat16 and floating inputs are supported
+  - Complex input is rejected by the CPU sort backend
+  - Indices are int64
+  layout_rules:
+  - any strided layout accepted
+  effects:
+    alias: fresh
+    mutation: out= destination (optional)
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: other
+    gradient: differentiable
+    data_dependent: element order and indices depend on data; stable=False leaves tie order unspecified
+    token_mixing: sequence-wide
+  needs:
+    producers:
+    - input must be sortable on the current device
+    consumers:
+    - values are differentiable; indices are int64 and non-differentiable
+  representation:
+    rule_ids:
+    - comparison_sort
+    notes: Encode descending and stable. The default is not stable.
+  witness:
+    inputs:
+    - 'input: float32[2,3] = [[3,1,2],[6,5,4]]'
+    checks:
+    - dim=1 returns values [[1,2,3],[4,5,6]] and indices [[1,2,0],[2,1,0]]
+    - descending=True reverses the order
+    - output indices are int64
+combination_notes:
+- Indices are int64 and non-differentiable
+- stable=False tie order is unspecified
+- Complex input is rejected on CPU 2.12
+- dim=None is not accepted as a keyword
+open_questions:
+- Docs show dim=-1 but passing dim=None explicitly raises on 2.12 CPU
+- Cross-device tie behavior with stable=False was not verified
+- Complex sort support on non-CPU devices was not verified

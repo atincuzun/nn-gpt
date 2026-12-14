@@ -1,0 +1,168 @@
+operation: torch.addmm
+namespace: torch
+group: BLAS and LAPACK Operations
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.addmm.html
+status: forward_operation
+
+forms:
+  - id: torch.addmm/default
+    description: "Affine matrix product: out = beta * input + alpha * (mat1 @ mat2)."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "same as mat1"
+        rank: "0 to 2"
+        shape: "broadcastable to [n, p]"
+        required: true
+      - name: mat1
+        kind: tensor
+        dtype: "float, double, complex, or integer"
+        rank: "2"
+        shape: "[n, m]"
+        required: true
+      - name: mat2
+        kind: tensor
+        dtype: "same as mat1"
+        rank: "2"
+        shape: "[m, p]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as mat1"
+        rank: "2"
+        shape: "[n, p]"
+    settings:
+      beta:
+        type: number
+        default: 1
+      alpha:
+        type: number
+        default: 1
+      out_dtype:
+        type: "dtype or None"
+        default: "None"
+    shape_rules:
+      - "mat1 and mat2 must both be exactly 2-D"
+      - "mat1.shape[-1] must equal mat2.shape[-2] (m)"
+      - "input must broadcast to [n, p]; 0-D, 1-D, and 2-D lower-rank inputs are accepted, a 3-D input is rejected (verified)"
+      - "output is [n, p]"
+    dtype_rules:
+      - "all operands must have the same dtype; no implicit promotion"
+      - "float16, bfloat16, float32, float64, complex64, complex128 and int64 are accepted on CPU (verified)"
+      - "complex inputs use the ordinary matrix product, without conjugation"
+      - "out_dtype is not implemented on the CPU backend in 2.12.0+cpu (aten::addmm.dtype is unavailable)"
+    layout_rules:
+      - "no batch axis: the two matrix axes are the only tensor axes of mat1 and mat2"
+      - "any strided layout is accepted; inputs need not be contiguous"
+      - "output is a fresh tensor whose strides are chosen by the kernel"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - addmm_shape
+        - addmm_dtype
+        - addmm_affine
+      notes: "Encode as mat1 @ mat2 followed by scaled addition of the broadcast input; out_dtype is a backend-gated setting."
+    witness:
+      inputs:
+        - "mat1: float32[2, 4]"
+        - "mat2: float32[4, 3]"
+        - "input: float32[3]"
+      checks:
+        - "output shape [2, 3]"
+        - "output equals input + mat1 @ mat2"
+        - "gradient reaches input, mat1, and mat2"
+
+  - id: torch.addmm/out
+    description: "Same computation with a caller-provided output tensor."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "same as mat1"
+        rank: "0 to 2"
+        shape: "broadcastable to [n, p]"
+        required: true
+      - name: mat1
+        kind: tensor
+        dtype: "same as mat2"
+        rank: "2"
+        shape: "[n, m]"
+        required: true
+      - name: mat2
+        kind: tensor
+        dtype: "same as mat1"
+        rank: "2"
+        shape: "[m, p]"
+        required: true
+      - name: out
+        kind: tensor
+        dtype: "same as mat1"
+        rank: "2"
+        shape: "[n, p]"
+        required: true
+    outputs:
+      - name: out
+        kind: tensor
+        dtype: "same as mat1"
+        rank: "2"
+        shape: "[n, p]"
+    settings:
+      beta:
+        type: number
+        default: 1
+      alpha:
+        type: number
+        default: 1
+    shape_rules:
+      - "same as torch.addmm/default; out must have exactly [n, p]"
+    dtype_rules:
+      - "out dtype must equal the operand dtype; a mismatch raises"
+    layout_rules:
+      - "out may be a non-contiguous strided view with the exact shape; its storage is written in place"
+    effects:
+      alias: "alias of an input"
+      mutation: "out= destination"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - addmm_out
+      notes: "Model out as a destination port; the returned tensor aliases out."
+    witness:
+      inputs:
+        - "mat1: float64[2, 4]"
+        - "mat2: float64[4, 3]"
+        - "input: float64[2, 3]"
+        - "out: float64[3, 2] transposed view"
+      checks:
+        - "returned tensor is out"
+        - "out storage contains input + mat1 @ mat2"
+
+combination_notes:
+  - "No broadcasting of the matrix product itself: mat1 and mat2 must be exactly 2-D, so a batch axis must be introduced explicitly before addmm."
+  - "Because dtype promotion is not applied, any preceding op that changes dtype requires a cast."
+  - "beta=0 ignores input values, including NaN and Inf (verified)."
+
+open_questions:
+  - "out_dtype appears in the 2.12 signature but is unavailable on CPU; whether it works on other backends was not tested."
+  - "The complex alpha/beta scalar path was not exercised."

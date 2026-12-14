@@ -1,0 +1,69 @@
+operation: torch.flip
+namespace: torch
+group: Other Operations
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.flip.html
+status: forward_operation
+
+forms:
+  - id: torch.flip/default
+    description: "Reverses the order of elements along the given dimensions."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "any"
+        rank: ">= 0"
+        shape: "[...]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "same as input"
+    settings:
+      dims:
+        type: "list or tuple of int"
+        domain: "each dim in range; no duplicates"
+      out:
+        type: "tensor or None"
+        default: null
+    shape_rules:
+      - "output shape always equals input shape"
+      - "each listed dimension is reversed; an empty dims list is a no-op (including for 0-D input)"
+      - "duplicate dims raise RuntimeError; out-of-range dims raise an index error"
+    dtype_rules:
+      - "dtype is preserved; any dtype including complex is supported"
+    layout_rules:
+      - "makes a copy; the result is fresh and contiguous in the ordinary strided case"
+    effects:
+      alias: fresh
+      mutation: "none (out= destination when out is provided)"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: "sequence-wide along the flipped dimensions"
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - flip_rule
+      notes: "torch.flip copies, unlike NumPy flip, which returns a view."
+    witness:
+      inputs:
+        - "input: float32[2, 3], dims: [0, 1]"
+      checks:
+        - "output shape [2, 3]"
+        - "row and column order are both reversed"
+        - "flip(x, []) returns an unchanged shape"
+        - "flip(x, [0, 0]) raises RuntimeError"
+        - "flip(x, [2]) on a 2-D input raises an index error"
+
+combination_notes:
+  - "out= is rejected when the input requires grad."
+  - "Flipping a token axis moves every position, so it is sequence-wide rather than window-local."
+
+open_questions: []

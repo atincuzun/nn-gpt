@@ -1,0 +1,89 @@
+operation: torch.nn.functional.lp_pool2d
+namespace: torch.nn.functional
+group: Pooling functions
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.functional.lp_pool2d.html
+status: forward_operation
+forms:
+  - id: torch.nn.functional.lp_pool2d/default
+    description: Computes the p-norm over each 2-D pooling window, without padding.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: floating point or integer
+        rank: 3 or 4
+        shape: (N, C, H_in, W_in) or (C, H_in, W_in)
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: same as input
+        shape: (N, C, H_out, W_out) or (C, H_out, W_out)
+    settings:
+      norm_type:
+        type: int or float
+        domain: nonzero; p=inf gives max pooling and p=1 gives sum pooling (documented); p=0 raises ZeroDivisionError (verified)
+      kernel_size:
+        type: int or tuple of 2 ints, each >= 1
+        domain: each entry >= 1
+      stride:
+        type: int or tuple of 2 ints
+        default: kernel_size
+        domain: each entry >= 1; None means kernel_size
+      ceil_mode:
+        type: bool
+        default: false
+        domain: True uses ceil for the output extent and may drop a trailing window that starts in the right padded region
+    shape_rules:
+      - H_out = floor((H_in - kernel_size[0])/stride[0] + 1)
+      - W_out = floor((W_in - kernel_size[1])/stride[1] + 1)
+      - there is no padding, dilation, count_include_pad, divisor_override or return_indices setting
+      - rank and channel axes are unchanged; the number of channels is preserved
+      - when ceil_mode=True, compute the extent with ceil and drop the last window if it would start in the right padded region
+      - output rank equals input rank
+    dtype_rules:
+      - float16, bfloat16, float32 and float64 verified on CPU
+      - int64 accepted on CPU and returns int64 (verified, undocumented); complex and bool rejected
+    layout_rules:
+      - dense strided input accepted; axis 1 is the channel axis
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real; integer input produces integer-valued powers and roots where representable
+      gradient: differentiable for floating inputs; the docs set the gradient to zero when the window's p-power sum is zero; integer inputs are non-differentiable
+      data_dependent: false
+      token_mixing: fixed-window
+    needs:
+      producers:
+        - 'input: any tensor producer with rank 3 or 4 whose axis 1 is the channel axis'
+      consumers:
+        - activation, normalization, dropout, convolution, another pooling op, or reshape/flatten consumers
+    representation:
+      rule_ids:
+        - lp_pool2d_shape
+        - lp_pool2d_norm_type
+      notes: 'Encode norm_type, kernel_size, stride and ceil_mode. The norm has no padding: if padding is required, it must be a separate F.pad producer, and the padded zeros then contribute to the power sum.'
+    witness:
+      inputs:
+        - float32[2, 3, 8, 8]
+        - norm_type=2, kernel_size=3, stride=2
+      checks:
+        - output shape [2, 3, 3, 3]
+        - output equals (sum(window^p))^(1/p) for p=2 on a small case
+        - norm_type=0 raises ZeroDivisionError
+        - padding is not accepted as a keyword
+        - gradient reaches the input for floating input
+combination_notes:
+  - There is no padding parameter; prepend F.pad when a border is required, keeping in mind that padded zeros change the power sum.
+  - p=inf is max pooling and p=1 is sum pooling (documented); p=0 is invalid and raises ZeroDivisionError (verified).
+  - The docs set the gradient to zero when the window's p-power sum is zero; a zero window therefore has no gradient.
+  - Pooling reduces the spatial extent; downstream shapes must use the output formula.
+  - When the kernel covers the whole spatial extent, the operation becomes sequence-wide rather than a local fixed window.
+open_questions:
+  - CUDA, MPS, float8, quantized dtypes, torch.compile, functorch/vmap, and second-order gradients were not tested; only a 2.12.0+cpu build was available.
+  - Negative or fractional norm_type with negative input values follows the power formula but was not probed for NaN/inf behavior.
+  - Integer lp_pool arithmetic and overflow behavior are undocumented and were probed only for shape/type.
+  - Non-contiguous and channels_last layouts were not exhaustively probed.

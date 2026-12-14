@@ -1,0 +1,71 @@
+operation: torch.nn.Example
+namespace: torch.nn
+group: Example Group
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.nn.Example.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.Example/default
+    description: One sentence describing the computation.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: ">= 1"
+        shape: "[..., in_features]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: float
+        rank: "same as input"
+        shape: "[..., out_features]"
+    settings:
+      in_features:
+        type: int
+        domain: ">= 1"
+      out_features:
+        type: int
+        domain: ">= 1"
+      bias:
+        type: bool
+        default: true
+    shape_rules:
+      - "last input axis must equal in_features"
+      - "last output axis equals out_features"
+    dtype_rules:
+      - "floating point input; parameters match input dtype"
+    layout_rules:
+      - "any strided layout accepted"
+    effects:
+      alias: fresh
+      mutation: none
+      state:
+        - weight
+        - bias
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - example_shape
+      notes: "How this form should be encoded in the registry."
+    witness:
+      inputs:
+        - "input: float32[2, 3, in_features]"
+      checks:
+        - "output shape [2, 3, out_features]"
+        - "finite output"
+        - "gradient reaches weight and bias"
+
+combination_notes:
+  - "Any constraint that only appears when combined with another operation."
+
+open_questions:
+  - "Anything not verified from docs or code."

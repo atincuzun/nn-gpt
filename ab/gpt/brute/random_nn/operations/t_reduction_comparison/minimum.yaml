@@ -1,0 +1,72 @@
+operation: minimum
+namespace: torch
+group: Comparison Ops
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.minimum.html
+status: forward_operation
+forms:
+- id: torch.minimum/elementwise
+  description: Elementwise minimum that propagates NaN.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: floating point, integer, or bool
+    rank: '>= 0'
+    shape: broadcastable with other
+    required: true
+  - name: other
+    kind: tensor
+    dtype: floating point, integer, or bool
+    rank: '>= 0'
+    shape: broadcastable with input
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: promoted common dtype
+    rank: broadcast shape
+    shape: '[...]'
+  settings:
+    out:
+      type: tensor or null
+      default: null
+  shape_rules:
+  - The output is the broadcast shape of the two inputs
+  dtype_rules:
+  - Integer, bool, float16, bfloat16 and floating inputs are supported; complex is rejected
+  - If either side is NaN, NaN is returned
+  layout_rules:
+  - any strided layout accepted
+  effects:
+    alias: fresh
+    mutation: out= destination (optional)
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: selected values depend on data; output shape is fixed
+    token_mixing: none
+  needs:
+    producers:
+    - two broadcastable tensors
+    consumers:
+    - NaN-propagating minimum; differs from fmin
+  representation:
+    rule_ids:
+    - comparison_minimum
+    notes: Mirror maximum with minimum semantics.
+  witness:
+    inputs:
+    - 'input: float32[2] = [1,5]'
+    - 'other: float32[2] = [3,2]'
+    checks:
+    - returns [1, 2]
+    - NaN on either side returns NaN
+    - bool inputs return bool
+combination_notes:
+- NaN propagates, unlike fmin
+- Complex input is rejected on CPU 2.12
+- Broadcasting follows ordinary tensor rules
+open_questions:
+- Gradient behavior when NaN is involved was not verified
+- Complex support on other devices was not verified

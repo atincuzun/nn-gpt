@@ -1,0 +1,167 @@
+operation: torch.linalg.solve
+namespace: torch.linalg
+group: torch.linalg
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.linalg.solve.html
+status: forward_operation
+
+forms:
+  - id: torch.linalg.solve/left
+    description: "Solves A X = B for a square A and a vector or matrix right-hand side, with batch broadcasting."
+    inputs:
+      - name: A
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "(*, n, n)"
+        required: true
+      - name: B
+        kind: tensor
+        dtype: same as A
+        rank: ">= 1"
+        shape: "(*, n) or (*, n, k), broadcastable to A's batch"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as A
+        rank: "same as B"
+        shape: "(*, n) or (*, n, k)"
+    settings:
+      left:
+        type: bool
+        default: true
+        domain: "true in this form"
+      out:
+        type: "tensor or None"
+        default: null
+        domain: "optional destination matching B's shape"
+    shape_rules:
+      - "A's last two axes must be equal"
+      - "B's row axis must equal n; a 1-D B is treated as a single right-hand side"
+      - "A and B batch dimensions broadcast; an unbatched or batch-1 operand broadcasts over the other"
+      - "non-singleton batch sizes that differ and are not 1 raise RuntimeError"
+      - "no documented maximum n or k; cost is O(n^3 + n^2 k) per system"
+    dtype_rules:
+      - "float32, float64, complex64 and complex128 verified on CPU"
+      - "A and B must share exactly the same dtype; mixed float32/float64 raises RuntimeError"
+      - "float16 and bfloat16 rejected on CPU"
+      - "the docs allow a non-batched sparse CSR A with left=true, but the sparse solve kernel was unavailable in the probed CPU build"
+    layout_rules:
+      - "dense strided A and B for this form; sparse CSR is a separate documented support case"
+    effects:
+      alias: fresh
+      mutation: "out= destination when out is provided; otherwise none"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: "real for real input, complex for complex input"
+      gradient: differentiable
+      data_dependent: "success depends on invertibility; output shapes are static"
+      token_mixing: none
+    needs:
+      producers:
+        - "square invertible A and a B with matching row axis and dtype"
+      consumers:
+        - "any consumer of the solution with B's shape"
+    representation:
+      rule_ids:
+        - solve_left_shapes
+        - solve_broadcast_B
+        - solve_singular_error
+      notes: "B's rank controls the output rank: (n,) stays 1-D and (n, k) stays 2-D. An unbatched or batch-1 operand is broadcast over the other; non-singleton batch sizes must match."
+    witness:
+      inputs:
+        - "A: float32[2, 3, 3]"
+        - "b: float32[3]"
+        - "B: float32[2, 3, 4]"
+      checks:
+        - "solve(A, b) returns [2, 3]"
+        - "solve(A, B) returns [2, 3, 4]"
+        - "solve(A0, B) with unbatched A0 [3, 3] returns [2, 3, 4]"
+        - "A @ solve(A, B) is close to B"
+        - "a singular A raises _LinAlgError"
+        - "mixed dtypes raise RuntimeError"
+        - "gradient reaches A and B"
+
+  - id: torch.linalg.solve/right
+    description: "Solves X A = B for a square A and a matrix B; the last axis of B is the contracted matrix axis."
+    inputs:
+      - name: A
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "(*, k, k)"
+        required: true
+      - name: B
+        kind: tensor
+        dtype: same as A
+        rank: ">= 2"
+        shape: "(*, n, k), broadcastable batch dimensions"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as A
+        rank: "same as B"
+        shape: "(*, n, k)"
+    settings:
+      left:
+        type: bool
+        default: true
+        domain: "false in this form"
+      out:
+        type: "tensor or None"
+        default: null
+        domain: "optional destination matching B's shape"
+    shape_rules:
+      - "A's last two axes must be equal to k, the last axis of B"
+      - "A and B batch dimensions broadcast; B's earlier axes are free row/batch axes"
+      - "output shape equals B's shape"
+      - "cost is O(k^3 + n k^2) per system"
+    dtype_rules:
+      - "same dtype set as the left form"
+      - "A and B must share dtype"
+      - "float16 and bfloat16 rejected on CPU"
+    layout_rules:
+      - "dense strided input"
+    effects:
+      alias: fresh
+      mutation: "out= destination when out is provided; otherwise none"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: "real or complex following A"
+      gradient: differentiable
+      data_dependent: "success depends on invertibility; output shapes are static"
+      token_mixing: none
+    needs:
+      producers:
+        - "square invertible A and B with matching last axis and dtype"
+      consumers:
+        - "any consumer of the solution with B's shape"
+    representation:
+      rule_ids:
+        - solve_right_shapes
+        - solve_singular_error
+      notes: "left=false contracts the last axis of B instead of the row axis; this is not the same as transposing A and calling the left form."
+    witness:
+      inputs:
+        - "A: float32[3, 3]"
+        - "B: float32[4, 3]"
+      checks:
+        - "output shape [4, 3]"
+        - "output @ A is close to B"
+        - "the equivalent left solve is solve(A.mT, B.mT).mT"
+        - "a singular A raises _LinAlgError"
+
+combination_notes:
+  - "A must be square; use lstsq for rectangular systems."
+  - "A and B batch dimensions broadcast, including an unbatched A against a batched B; incompatible non-singleton batch sizes fail."
+  - "Sparse CSR support is documented only for left=true and was unavailable in the probed CPU build."
+  - "Prefer solve over inv(A) @ B for stability and speed."
+  - "Matrix and row axes must lie inside one token; a sequence-axis system is token mixing."
+
+open_questions:
+  - "The sparse CSR path is documented but the CPU build reported no SparseCsrCPU kernel for _spsolve; behavior on a build with the kernel is unknown."
+  - "CUDA, MPS, float8 and sparse behavior were not tested."
+  - "Gradient behavior for nearly singular and exactly singular A was not characterized."

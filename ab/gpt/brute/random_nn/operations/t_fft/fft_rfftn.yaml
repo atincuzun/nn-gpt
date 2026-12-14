@@ -1,0 +1,95 @@
+operation: torch.fft.rfftn
+namespace: torch.fft
+group: torch.fft
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.fft.rfftn.html
+status: forward_operation
+
+forms:
+  - id: torch.fft.rfftn/default
+    description: "Real-input DFT over an arbitrary set of axes; only the last transformed axis is compressed to non-negative frequencies."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "real: bool, integer, float32, float64"
+        rank: ">= 1; at least one transformed axis required"
+        shape: "[*]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "complex64 or complex128"
+        rank: "same as input"
+        shape: "[*] with the last transformed axis halved"
+    settings:
+      s:
+        type: "tuple[int]?"
+        domain: "len(s) == len(dim) when dim is given; each entry >= 1, or -1 for no padding"
+        default: "input sizes along dim"
+      dim:
+        type: "int | tuple[int]?"
+        default: "all axes, or the last len(s) axes when s is given"
+        domain: "unique axes in [-rank, rank - 1]; non-empty"
+      norm:
+        type: "str?"
+        domain: "None | backward | forward | ortho"
+        default: backward
+      out:
+        type: "Tensor?"
+        domain: "complex tensor with the expected output dtype"
+    shape_rules:
+      - "D = dim; if dim is None and s is None, D is every axis; if dim is None and s is given, D is the last len(s) axes"
+      - "D must contain at least one axis; dim=() and 0-dim input raise 'rfftn must transform at least one axis'"
+      - "if s is given and dim is given, len(s) must equal len(dim); otherwise RuntimeError"
+      - "len(s) cannot exceed the input rank"
+      - "E[i] = input.size(D[i]) when s is None or s[i] == -1, else s[i]"
+      - "input is trimmed or zero-padded to E[i] along D[i] when s is given"
+      - "output shape equals input shape with D[i] replaced by E[i] for i < k-1 and D[k-1] replaced by E[k-1]//2 + 1"
+      - "normalization length is product(E)"
+    dtype_rules:
+      - "input must be real; complex input is rejected"
+      - "float32 -> complex64; float64 -> complex128; bool/integer follow the default floating dtype"
+      - "CPU backend rejects float16 and bfloat16"
+    layout_rules:
+      - "dense strided input; non-contiguous input is accepted"
+      - "fresh output unless out= is supplied"
+    effects:
+      alias: fresh
+      mutation: "none; out= destination when out is supplied"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: complex
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: sequence-wide
+    needs:
+      producers:
+        - "real tensor producer"
+      consumers:
+        - "irfftn with the same s"
+        - "magnitude or spectral-feature consumers"
+    representation:
+      rule_ids:
+        - rfft_nd_real_to_half
+        - fft_norm_forward
+      notes: "General real-input N-axis DFT. Only D[-1] is one-sided, with output extent floor(E_last/2)+1; other transformed axes keep E[i]. norm='forward' scales by 1/prod(E); norm='ortho' by 1/sqrt(prod(E))."
+    witness:
+      inputs:
+        - "input: float32[3, 4, 5]"
+      checks:
+        - "rfftn(input) has shape [3, 4, 3]"
+        - "rfftn(input, s=(6, 7, 8)) has shape [6, 7, 5]"
+        - "irfftn(rfftn(input), s=(3, 4, 5)) is close to input"
+        - "rfftn(input, norm='forward') is close to rfftn(input) / 60"
+        - "gradient reaches input"
+
+combination_notes:
+  - "Only the last transformed axis is one-sided; earlier transformed axes remain full complex."
+  - "Pair with irfftn and the same s. Without s the inverse assumes an even last-axis length."
+  - "dim=() and 0-dim inputs are rejected because at least one axis must be transformed."
+  - "Every transformed axis mixes all positions along it; a token axis in D makes the form sequence-wide."
+
+open_questions:
+  - "CUDA half support is documented for SM53+ with power-of-two lengths; only the CPU build was verified."
+  - "s without dim selects the trailing len(s) axes; this implicit selection is runtime-verified but should be recorded explicitly in a descriptor."
+  - "Sparse and other non-strided layouts were not tested."

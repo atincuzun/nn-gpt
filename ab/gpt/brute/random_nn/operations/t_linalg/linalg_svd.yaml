@@ -1,0 +1,178 @@
+operation: torch.linalg.svd
+namespace: torch.linalg
+group: torch.linalg
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.linalg.svd.html
+status: forward_operation
+
+forms:
+  - id: torch.linalg.svd/full
+    description: "Full singular value decomposition A = U diag(S) Vh with U of shape (*, m, m) and Vh of shape (*, n, n)."
+    inputs:
+      - name: A
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "(*, m, n)"
+        required: true
+    outputs:
+      - name: U
+        kind: tensor
+        dtype: same as A
+        rank: "same as A's batch dimensions plus 2"
+        shape: "(*, m, m)"
+      - name: S
+        kind: tensor
+        dtype: "real dtype corresponding to A"
+        rank: "same as A's batch dimensions plus 1"
+        shape: "(*, k) with k = min(m, n); descending"
+      - name: Vh
+        kind: tensor
+        dtype: same as A
+        rank: "same as A's batch dimensions plus 2"
+        shape: "(*, n, n)"
+    settings:
+      full_matrices:
+        type: bool
+        default: true
+        domain: "true in this form"
+      driver:
+        type: "str or None"
+        default: null
+        domain: "None on CPU; any non-None driver raises on CPU because drivers are CUDA/cuSOLVER only"
+      out:
+        type: "tuple of three tensors or None"
+        default: null
+        domain: "optional destinations for U, S and Vh"
+    shape_rules:
+      - "k = min(m, n)"
+      - "U is m x m and Vh is n x n for every batch item"
+      - "S has last axis k and is sorted descending"
+      - "no documented maximum size; cost is O(m n k), and full mode allocates m^2 + n^2 entries"
+    dtype_rules:
+      - "float32, float64, complex64 and complex128 verified on CPU"
+      - "S is always real; U and Vh keep the input dtype"
+      - "float16 and bfloat16 are rejected on CPU"
+    layout_rules:
+      - "dense strided input"
+    effects:
+      alias: fresh
+      mutation: "out= destination when out is provided; otherwise none"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: "U and Vh are real or complex following A; S is real"
+      gradient: "differentiable; U and Vh gradients are finite only when singular values are distinct, and in full mode gradients into the null-space columns U[..., :, k:] and Vh[..., k:, :] are ignored"
+      data_dependent: "values depend on A; output shapes depend only on m, n and full_matrices"
+      token_mixing: none
+    needs:
+      producers:
+        - "any matrix of a supported floating or complex dtype"
+      consumers:
+        - "reconstruction consumers using U, S and Vh"
+    representation:
+      rule_ids:
+        - svd_full_shapes
+        - svd_singular_values_real_descending
+        - svd_full_gradient_nullspace
+      notes: "Full mode is a different shape contract from reduced mode. The singular vectors are not unique; signs and complex phases are arbitrary. The driver keyword cannot be used on CPU."
+    witness:
+      inputs:
+        - "A: float32[2, 3, 4]"
+        - "T: float32[5, 3]"
+      checks:
+        - "U shape [2, 3, 3], S [2, 3], Vh [2, 4, 4]"
+        - "U @ diag_embed(S) @ Vh reconstructs A"
+        - "S is descending and real"
+        - "driver='gesvd' raises on CPU"
+        - "gradient reaches A"
+
+  - id: torch.linalg.svd/reduced
+    description: "Reduced singular value decomposition with U of shape (*, m, k) and Vh of shape (*, k, n)."
+    inputs:
+      - name: A
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "(*, m, n)"
+        required: true
+    outputs:
+      - name: U
+        kind: tensor
+        dtype: same as A
+        rank: "same as A's batch dimensions plus 2"
+        shape: "(*, m, k) with k = min(m, n)"
+      - name: S
+        kind: tensor
+        dtype: "real dtype corresponding to A"
+        rank: "same as A's batch dimensions plus 1"
+        shape: "(*, k); descending"
+      - name: Vh
+        kind: tensor
+        dtype: same as A
+        rank: "same as A's batch dimensions plus 2"
+        shape: "(*, k, n)"
+    settings:
+      full_matrices:
+        type: bool
+        default: true
+        domain: "false in this form"
+      driver:
+        type: "str or None"
+        default: null
+        domain: "None on CPU; non-None drivers are CUDA/cuSOLVER only"
+      out:
+        type: "tuple of three tensors or None"
+        default: null
+        domain: "optional destinations for U, S and Vh"
+    shape_rules:
+      - "k = min(m, n)"
+      - "U is m x k and Vh is k x n for every batch item"
+      - "S has last axis k"
+      - "reduced mode uses less memory than full mode when both m and n exceed k"
+    dtype_rules:
+      - "same dtype set as full mode"
+      - "S is always real"
+    layout_rules:
+      - "dense strided input"
+    effects:
+      alias: fresh
+      mutation: "out= destination when out is provided; otherwise none"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: "U and Vh real or complex; S real"
+      gradient: "differentiable; U and Vh gradients require distinct singular values and, for rectangular A, nonzero singular values"
+      data_dependent: "values depend on A; output shapes depend only on m, n and full_matrices"
+      token_mixing: none
+    needs:
+      producers:
+        - "any matrix of a supported floating or complex dtype"
+      consumers:
+        - "reconstruction consumers using U, S and Vh"
+    representation:
+      rule_ids:
+        - svd_reduced_shapes
+        - svd_singular_values_real_descending
+      notes: "Use reduced mode unless a full basis is actually required. For m > n, reduced U is m x n and Vh is n x n; for m < n, U is m x m and Vh is m x n."
+    witness:
+      inputs:
+        - "A: float32[5, 3]"
+        - "W: float32[2, 4, 3]"
+      checks:
+        - "U [5, 3], S [3], Vh [3, 3] for A"
+        - "U [2, 4, 3], S [2, 3], Vh [2, 3, 3] for W"
+        - "U @ diag_embed(S) @ Vh reconstructs the input"
+        - "gradient reaches A"
+
+combination_notes:
+  - "Full and reduced modes have different U and Vh shapes; the consumer must be wired to the resolved form."
+  - "S is real even for complex input, while U and Vh are complex."
+  - "Singular vectors are not unique; reconstructions are stable but individual vectors are not comparable across calls."
+  - "Gradients can be non-finite for repeated singular values or, in the rectangular case, zero singular values."
+  - "The driver keyword is CUDA-only and raises on CPU when non-None."
+  - "Matrix axes must lie inside one token; a sequence-axis matrix is token mixing."
+
+open_questions:
+  - "CUDA cuSOLVER driver behavior (gesvd, gesvdj, gesvda) and the documented fallback were not tested."
+  - "The exact finite-gradient domain for repeated and zero singular values was not characterized."
+  - "Only torch 2.12.0+cpu was probed; MPS, float8 and sparse behavior were not tested."

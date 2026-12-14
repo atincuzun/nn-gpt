@@ -1,0 +1,182 @@
+operation: torch.linalg.norm
+namespace: torch.linalg
+group: torch.linalg
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.linalg.norm.html
+status: forward_operation
+
+forms:
+  - id: torch.linalg.norm/vector-dispatch
+    description: "Vector norm selected when dim is an int, when dim is None and ord is None (flatten all axes), or when dim is None and the input is 1-D with ord set."
+    inputs:
+      - name: A
+        kind: tensor
+        dtype: "float16, bfloat16, float32, float64, complex64, or complex128"
+        rank: ">= 1 when dim is an int or ord is None; exactly 1 when dim is None and ord is set"
+        shape: "(*, n) or any shape when all axes are flattened"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "real dtype; if dtype= is given, that real dtype"
+        rank: "input rank minus 1 for dim=int; 0 for the flatten case"
+        shape: "batch dimensions after removing dim, or a scalar"
+    settings:
+      ord:
+        type: "int, float, or None"
+        default: null
+        domain: "None behaves as 2; inf, -inf, 0 and any other numeric value are vector norms"
+      dim:
+        type: "int or None"
+        default: null
+        domain: "None flattens all axes only when ord is also None; otherwise input must be 1-D"
+      keepdim:
+        type: bool
+        default: false
+        domain: "true keeps the reduced axis as size 1"
+      dtype:
+        type: "torch.dtype or None"
+        default: null
+        domain: "cast before computing; result is the real counterpart"
+      out:
+        type: "tensor or None"
+        default: null
+        domain: "optional destination matching the output"
+    shape_rules:
+      - "dim=int removes that axis; keepdim=true replaces it with size 1"
+      - "dim=None with ord=None flattens the whole tensor and returns a scalar"
+      - "dim=None with ord set requires a 1-D or 2-D input; a 3-D input raises RuntimeError"
+      - "ord='fro' and ord='nuc' are not vector norms and raise TypeError"
+      - "cost is O(number of reduced elements)"
+    dtype_rules:
+      - "float16, bfloat16, float32, float64, complex64 and complex128 verified on CPU"
+      - "complex input returns a real output"
+      - "integer and bool inputs rejected"
+      - "dtype= may be real, or complex for complex input; the result is the real counterpart"
+    layout_rules:
+      - "dense strided input; flattening includes all elements and memory order does not affect the result"
+    effects:
+      alias: fresh
+      mutation: "out= destination when out is provided; otherwise none"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: "none when the reduced axes are feature axes inside one token; sequence-wide if the reduced axis or all-axis flattening includes the token axis"
+    needs:
+      producers:
+        - "tensor of a supported floating or complex dtype"
+      consumers:
+        - "consumers of a real vector batched over the remaining axes"
+    representation:
+      rule_ids:
+        - norm_vector_dispatch
+        - norm_flatten_semantics
+        - norm_vector_ord_domain
+      notes: "Dispatch depends on dim and ord, not only on rank. ord=None with dim=None is the only all-axis flatten case; ord=0 on a 2-D input with dim=None instead dispatches to the matrix form and fails."
+    witness:
+      inputs:
+        - "a: float32[9]"
+        - "B: float32[3, 3]"
+        - "C: float32[2, 3, 4]"
+      checks:
+        - "norm(a) returns a scalar 2-norm"
+        - "norm(B, dim=0) returns [3]"
+        - "norm(B, ord=None, dim=None) flattens and returns a scalar"
+        - "norm(C, ord=2, dim=None) raises because the input is 3-D"
+        - "norm(B, ord=0, dim=None) raises through the matrix dispatch"
+        - "norm(a, ord='fro') raises TypeError"
+        - "gradient reaches the input"
+
+  - id: torch.linalg.norm/matrix-dispatch
+    description: "Matrix norm selected when dim is a 2-tuple, or when dim is None, ord is set, and the input is 2-D."
+    inputs:
+      - name: A
+        kind: tensor
+        dtype: "float16, bfloat16, float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "(*, m, n)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "real dtype; if dtype= is given, that real dtype"
+        rank: "input rank minus 2, with keepdim singleton axes if requested"
+        shape: "batch dimensions after removing the two matrix axes"
+    settings:
+      ord:
+        type: "str, int, float, or None"
+        default: null
+        domain: "None behaves as 'fro'; 'fro', 'nuc', inf, -inf, 1, -1, 2, -2"
+      dim:
+        type: "tuple of two ints or None"
+        default: null
+        domain: "None uses the last two axes; an explicit tuple must contain two different valid axes"
+      keepdim:
+        type: bool
+        default: false
+        domain: "true keeps both reduced axes as size 1"
+      dtype:
+        type: "torch.dtype or None"
+        default: null
+        domain: "cast before computing; result is the real counterpart"
+      out:
+        type: "tensor or None"
+        default: null
+        domain: "optional destination matching the output"
+    shape_rules:
+      - "an explicit dim tuple for matrix dispatch has length 2; a length-1 tuple dispatches the vector form; length 3 raises RuntimeError"
+      - "an explicit dim tuple must contain two different axes"
+      - "the two selected axes are removed; keepdim=true replaces each with size 1"
+      - "ord=2, -2 and 'nuc' use singular values and cost O(m n min(m, n)) per matrix"
+    dtype_rules:
+      - "same dtype set as the vector form"
+      - "complex input returns a real output"
+      - "integer and bool inputs rejected"
+    layout_rules:
+      - "dense strided input; any axis order accepted"
+    effects:
+      alias: fresh
+      mutation: "out= destination when out is provided; otherwise none"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: "none when both matrix axes lie inside one token; sequence-wide if either axis is the token axis"
+    needs:
+      producers:
+        - "tensor with at least two axes and a supported dtype"
+      consumers:
+        - "consumers of a real tensor with the reduced batch shape"
+    representation:
+      rule_ids:
+        - norm_matrix_dispatch
+        - norm_matrix_ord_domain
+        - norm_keepdim
+      notes: "This form reuses matrix_norm's ord family but keeps linalg.norm's dispatch rules. dim=None with ord set and rank 2 is the matrix branch; the same setting with rank 3 raises."
+    witness:
+      inputs:
+        - "B: float32[3, 3]"
+        - "A: float32[2, 2, 2]"
+      checks:
+        - "norm(B, 'fro') returns a scalar"
+        - "norm(B) returns the Frobenius norm"
+        - "norm(A, dim=(1, 2)) returns [2]"
+        - "norm(A, dim=(1, 2), keepdim=true) returns [2, 1, 1]"
+        - "norm(B, dim=(1, 1)) raises"
+        - "norm(B, dim=(0, 1, 2)) raises"
+        - "gradient reaches B"
+
+combination_notes:
+  - "The same call name has two different shape contracts depending on dim and ord; encode the resolved form, not just the op name."
+  - "All-axis flattening includes every axis, so it mixes tokens if the tensor has a token axis."
+  - "The output is real even for complex input."
+  - "ord='fro'/'nuc' with dim int are vector-dispatch errors, not matrix ops."
+
+open_questions:
+  - "Only torch 2.12.0+cpu was probed; CUDA, MPS, float8 and sparse behavior were not tested."
+  - "The exact agreement between the SVD-based ord=2/-2/'nuc' paths and svdvals was not checked for ill-conditioned matrices."
+  - "Second-order gradients and torch.compile/vmap behavior were not tested."

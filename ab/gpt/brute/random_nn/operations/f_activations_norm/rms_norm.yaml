@@ -1,0 +1,66 @@
+operation: rms_norm
+namespace: torch.nn.functional
+group: Non-linear activation functions
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.functional.rms_norm.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.functional.rms_norm/default
+    description: "Root mean square normalization over trailing axes: x / sqrt(eps + mean(x^2)) * weight."
+    inputs:
+      - {name: input, kind: tensor, dtype: "float16, bfloat16, float32, float64, complex64, complex128", rank: ">= len(normalized_shape)", shape: "[..., normalized_shape[0], ..., normalized_shape[-1]]", required: true}
+      - {name: weight, kind: tensor, dtype: "same as input", rank: "same as normalized_shape", shape: "normalized_shape", required: false}
+    outputs:
+      - {name: output, kind: tensor, dtype: "same as input", rank: "same as input", shape: "same as input"}
+    settings:
+      normalized_shape: {type: "list[int], tuple[int], or torch.Size", required: true, domain: ">= 1 dimension; must match trailing input axes exactly"}
+      eps: {type: float, default: null, domain: "null uses the opmath machine epsilon"}
+    shape_rules:
+      - "normalized_shape must contain at least one dimension"
+      - "rank must be at least len(normalized_shape)"
+      - "input.shape[-len(normalized_shape):] must equal normalized_shape exactly"
+      - "RMS is computed over the trailing normalized_shape axes, independently per leading index"
+      - "weight must have shape normalized_shape"
+      - "output shape equals input shape"
+    dtype_rules:
+      - "CPU 2.12.0 supports float16, bfloat16, float32, float64, complex64, complex128"
+      - "integer and bool inputs are rejected"
+      - "weight may use a different floating dtype; mixed dtype emits a warning and falls back to an unfused path, and the output follows the input dtype"
+      - "eps=None uses torch.finfo(float32).eps for fp16, bf16, fp32, and complex64 (verified); fp64 uses torch.finfo(float64).eps; complex128 default eps was not separately verified"
+    layout_rules:
+      - "any strided layout accepted; output is contiguous for verified inputs and is not guaranteed to preserve channels-last"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: "real; complex when input is complex"
+      gradient: differentiable
+      data_dependent: "each output depends on all elements in its trailing normalized_shape slice"
+      token_mixing: "none when normalized_shape covers only feature axes; sequence-wide when it includes the token axis"
+    needs:
+      producers:
+        - "optional weight tensor of shape normalized_shape"
+      consumers:
+        - "consumer must accept the same input shape"
+    representation:
+      rule_ids: [f_activations_norm.rms_norm.trailing_shape, f_activations_norm.rms_norm.opmath_eps]
+      notes: "Unlike layer_norm, RMSNorm does not subtract a mean and has no bias. The RMS denominator is sqrt(eps + mean(x^2)) over normalized_shape. No running statistics and no in-place argument."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 4]"
+        - "normalized_shape: [4]"
+        - "weight: float32[4] = ones"
+      checks:
+        - "output shape [2, 3, 4]"
+        - "for each trailing vector, sqrt(mean(output^2)) is approximately 1 when weight=1 and eps is small"
+        - "eps=None matches eps=torch.finfo(torch.float32).eps for float16 input"
+        - "complex64 and complex128 inputs are accepted"
+
+combination_notes:
+  - "normalized_shape is tied to the current rank and trailing axes; an upstream reshape or transpose must update it."
+  - "A bare int normalized_shape is rejected by the functional form; wrap it in a tuple or torch.Size."
+open_questions:
+  - "The docs formula is written for real values; the exact complex RMS convention (|x|^2 vs x^2) is not stated on the page, although complex execution works."
+  - "CUDA and other device support was not verified in this CPU-only build."

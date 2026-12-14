@@ -1,0 +1,147 @@
+operation: torch.heaviside
+namespace: torch
+group: Creation Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.heaviside.html
+status: forward_operation
+
+forms:
+  - id: torch.heaviside/default
+    description: "Returns 0 where input is negative, values where input is zero, and 1 where input is positive."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "floating, integer, or bool; not complex"
+        rank: "any"
+        shape: "broadcast-compatible with values"
+        required: true
+      - name: values
+        kind: tensor
+        dtype: "same as input"
+        rank: "any"
+        shape: "broadcast-compatible with input"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input and values"
+        rank: "broadcast rank"
+        shape: "broadcast(input, values)"
+    settings:
+      in_place_form:
+        value: none
+      like_form:
+        value: none
+    shape_rules:
+      - "output shape is the broadcast of input and values"
+    dtype_rules:
+      - "input and values must have the same dtype"
+      - "floating, integer, and bool dtypes are supported"
+      - "complex dtypes are rejected"
+      - "mixed dtypes are rejected"
+    layout_rules:
+      - "strided CPU tensor verified; other layouts and devices unverified"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: non-differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "same-dtype input and values tensors with broadcast-compatible shapes"
+      consumers:
+        - "downstream consumers that do not require a gradient through this node"
+    representation:
+      rule_ids:
+        - elementwise_binary
+        - heaviside_step
+        - no_gradient_kernel
+      notes: "PyTorch 2.12.0+cpu raises 'derivative for aten::heaviside is not implemented' for any backward through this op. It must not sit on a training path. NaN input returned 0 in a probe, which is not documented."
+    witness:
+      inputs:
+        - "input: float32[-1.5, 0, 2]"
+        - "values: float32[0.5]"
+      checks:
+        - "output is [0, 0.5, 1]"
+        - "values broadcasts to the input shape"
+        - "integer and bool same-dtype inputs work"
+        - "mixed dtypes raise"
+        - "complex input raises"
+        - "backward raises the missing-derivative error"
+
+  - id: torch.heaviside/out
+    description: "Writes the Heaviside step result into a caller-provided output tensor."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "floating, integer, or bool; not complex"
+        rank: "any"
+        shape: "broadcast-compatible with values"
+        required: true
+      - name: values
+        kind: tensor
+        dtype: "same as input"
+        rank: "any"
+        shape: "broadcast-compatible with input"
+        required: true
+      - name: out
+        kind: tensor
+        dtype: "same as input"
+        rank: "broadcast rank"
+        shape: "broadcast(input, values)"
+        required: true
+    outputs:
+      - name: out
+        kind: tensor
+        dtype: "same as out"
+        rank: "same as out"
+        shape: "same as out"
+    settings: {}
+    shape_rules:
+      - "out shape must equal broadcast(input, values)"
+    dtype_rules:
+      - "out dtype must equal the input and values dtype"
+    layout_rules:
+      - "strided CPU tensor verified; other layouts and devices unverified"
+    effects:
+      alias: "alias of an input"
+      mutation: "out= destination"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: non-differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "input, values, and a distinct out tensor"
+      consumers:
+        - "consumers of out must be ordered after the write"
+    representation:
+      rule_ids:
+        - elementwise_binary_out
+        - heaviside_step
+        - no_gradient_kernel
+      notes: "Out-destination form. Reject out aliasing input or values."
+    witness:
+      inputs:
+        - "input: float32[-1, 0, 1]"
+        - "values: float32[0.5]"
+        - "out: float32[3] zeros"
+      checks:
+        - "returns the supplied out object"
+        - "out values are [0, 0.5, 1]"
+
+combination_notes:
+  - "Reject out aliasing input or values."
+  - "Do not place on the score path when gradients are required; PyTorch has no backward kernel for this op."
+  - "Use separate comparisons and a differentiable selection if a training-path step is needed."
+
+open_questions:
+  - "NaN input behavior is undocumented; the installed kernel returned 0."
+  - "Exact CUDA and non-strided behavior is unverified on the installed torch 2.12.0+cpu build."

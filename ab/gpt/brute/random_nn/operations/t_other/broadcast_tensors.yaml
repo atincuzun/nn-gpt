@@ -1,0 +1,62 @@
+operation: torch.broadcast_tensors
+namespace: torch
+group: Other Operations
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.broadcast_tensors.html
+status: forward_operation
+
+forms:
+  - id: torch.broadcast_tensors/default
+    description: "Expands each input to a common broadcast shape."
+    inputs:
+      - name: tensors
+        kind: "tensor sequence"
+        dtype: "any; dtypes may differ"
+        rank: ">= 0"
+        shape: "variadic"
+        required: true
+    outputs:
+      - name: outputs
+        kind: "tuple of tensors"
+        dtype: "each output keeps its input dtype"
+        rank: "common broadcast rank"
+        shape: "all outputs share the broadcast shape"
+    settings: {}
+    shape_rules:
+      - "result shape is the broadcast of all input shapes"
+      - "each output has the common shape; expanded axes get stride 0"
+      - "incompatible shapes raise RuntimeError"
+    dtype_rules:
+      - "no promotion is applied; each output keeps its own dtype"
+    layout_rules:
+      - "each output is an expanded view of its input"
+    effects:
+      alias: view
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers:
+        - "elementwise combinations that require a common shape"
+    representation:
+      rule_ids:
+        - broadcast_tensors_rule
+      notes: "Multi-output view op; unlike torch.broadcast_shapes it accepts tensors and returns tensors. With no inputs it returns an empty tuple."
+    witness:
+      inputs:
+        - "tensors: float32[2, 1], float32[3]"
+      checks:
+        - "returns two tensors of shape [2, 3]"
+        - "each output has a nonzero base and stride 0 on expanded axes"
+        - "float32 + float64 inputs are both accepted without promotion"
+
+combination_notes:
+  - "Outputs share storage with their inputs and are not safe to write in place when an expanded axis has stride 0."
+  - "Different dtypes are allowed, so downstream ops must apply their own promotion rules."
+
+open_questions: []

@@ -1,0 +1,79 @@
+operation: stack
+namespace: torch
+group: Indexing, Slicing, Joining, Mutating Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.stack.html
+status: forward_operation
+verified_against: torch 2.12.0+cpu CPU runtime probe; PyTorch 2.12 docs
+forms:
+- id: torch.stack/default
+  description: Concatenates a sequence of equally shaped tensors along a new dimension.
+  inputs:
+  - name: tensors
+    kind: tensor_sequence
+    dtype: same dtype after promotion
+    rank: same rank
+    shape: '[...]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: promoted dtype of all inputs
+    rank: input rank + 1
+    shape: '[... with a new axis of extent K at dim]'
+  settings:
+    dim:
+      type: int
+      default: 0
+      domain: '[0, rank(input)] after normalization from [-rank-1, rank]'
+  shape_rules:
+  - 'all inputs must have exactly the same shape (probe: mismatch raises)'
+  - 'the sequence must be non-empty (probe: empty raises)'
+  - the new axis extent equals the number of inputs K
+  - dim is the insertion position in the output rank; negative dims are normalized
+  - 0-D inputs stack into a 1-D output (probe)
+  dtype_rules:
+  - output dtype is the joint promotion of all inputs
+  layout_rules:
+  - fresh contiguous output; out= is supported
+  effects:
+    alias: fresh
+    mutation: none by default; out= destination when supplied
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: false
+    token_mixing: none
+    role_axis_change: a new 'stack' axis is inserted at dim; axes at and after dim shift up by one
+  needs:
+    producers:
+    - all input shapes must be identical
+    - dim must be a legal insertion index
+    consumers:
+    - consumers must treat the new axis as a stack axis, not silently relabel it batch/sequence
+  representation:
+    rule_ids:
+    - shape_axis_roles
+    - shape_multi_output
+    - shape_alias_effect
+    notes: 'Registry entry: stack. New-axis insertion at dim; output extent K equals the input count; joints are fresh.'
+  witness:
+    inputs:
+    - 'tensors: two float32[2, 3] tensors'
+    - dim=1
+    checks:
+    - output shape is [2, 2, 3]
+    - dim=-1 inserts last
+    - scalars with dim=0 give [2]
+    - mismatched shapes raise
+combination_notes:
+- stack after unbind can restore the original tensor only if the order is preserved; storage is fresh.
+- The new axis role is stack, not batch; relabeling requires an explicit graph decision.
+- Dtype promotion is joint; a downstream consumer must use the promoted dtype.
+- The output is fresh; inputs are not aliased.
+open_questions:
+- CUDA, sparse, quantized, and compile behavior were not tested.
+- The exact promotion table was not enumerated.
+- The behavior for empty tensors in the input sequence was not exhaustively tested.
+- Higher-order gradients were not tested.

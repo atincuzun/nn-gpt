@@ -1,0 +1,97 @@
+operation: torch.cumulative_trapezoid
+namespace: torch
+group: BLAS and LAPACK Operations
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.cumulative_trapezoid.html
+status: forward_operation
+
+forms:
+  - id: torch.cumulative_trapezoid/default
+    description: "Cumulative trapezoidal integration along one axis: each output position integrates all adjacent pairs up to that position."
+    inputs:
+      - name: y
+        kind: tensor
+        dtype: "any numeric dtype"
+        rank: ">= 1"
+        shape: "any; the integrated axis has length n >= 1"
+        required: true
+      - name: x
+        kind: "tensor or None"
+        dtype: "numeric"
+        rank: "same as y"
+        shape: "same shape as y along dim"
+        required: false
+      - name: dx
+        kind: "number or None"
+        dtype: "numeric scalar"
+        rank: "0"
+        shape: "scalar spacing"
+        required: false
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "float32 for integer y; otherwise same as y"
+        rank: "same as y"
+        shape: "same as y except the integrated axis becomes n - 1"
+    settings:
+      dim:
+        type: int
+        default: -1
+        domain: "valid axis of y"
+      dx:
+        type: number
+        default: "None"
+      x:
+        type: tensor
+        default: "None"
+    shape_rules:
+      - "y must have rank at least 1; a 0-D y raises an index error (verified)"
+      - "the integrated axis must have length n >= 1; n = 1 produces an empty axis of length 0 (verified)"
+      - "output has the same shape as y except axis dim becomes n - 1"
+      - "x must have the same shape as y and provide one value per sample along dim; a shorter x raises (verified)"
+      - "x and dx are mutually exclusive; passing both raises a TypeError (verified)"
+    dtype_rules:
+      - "integer y is promoted to the default float dtype, float32 on CPU (verified)"
+      - "float16, bfloat16, float32, float64, complex64 and complex128 are preserved (verified)"
+      - "x may have a different numeric dtype; the result follows the computation's promotion"
+    layout_rules:
+      - "the integrated axis is dim, defaulting to the last axis"
+      - "all other axes, including leading batch axes, are preserved as independent integration lanes"
+      - "any strided layout is accepted; output is fresh"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: sequence-wide
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - cumulative_trapezoid_shape
+        - cumulative_trapezoid_dtype
+        - cumulative_trapezoid_axis
+      notes: "Encode as a cumulative adjacent-pair average multiplied by spacing; the integrated axis shrinks by one. Mark sequence-wide only when dim is the token axis."
+    witness:
+      inputs:
+        - "y: float32[2, 5]"
+        - "dx: 1.0"
+      checks:
+        - "output shape [2, 4]"
+        - "output[..., 0] equals 0.5 * (y[..., 0] + y[..., 1])"
+        - "output[..., i] equals the cumulative sum of adjacent-pair averages up to i"
+        - "gradient reaches y"
+
+combination_notes:
+  - "The output loses one element along dim, so a consumer expecting the input length must pad or resample."
+  - "With x supplied, x must match y's full shape, not just the integrated axis."
+  - "If dim is a token axis, the cumulative prefix depends on all earlier tokens; that is not a token-local operation."
+  - "Integer y changes dtype to float32, so downstream integer-only consumers need an explicit cast."
+
+open_questions:
+  - "The exact promotion rule when x and y have differing floating dtypes was not characterized beyond the verified integer-to-float32 case."
+  - "The numerical error of the cumulative accumulation for long axes was not measured."

@@ -1,0 +1,81 @@
+operation: torch.nn.functional.upsample_bilinear
+namespace: torch.nn.functional
+group: Vision functions
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.functional.upsample_bilinear.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.functional.upsample_bilinear/default
+    description: "Deprecated bilinear upsampling for 4D inputs; equivalent to interpolate(mode='bilinear', align_corners=True)."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "4"
+        shape: "(N, C, H_in, W_in)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "4"
+        shape: "(N, C, H_out, W_out)"
+    settings:
+      size:
+        type: "int or tuple[int, int]"
+        default: null
+        domain: "exactly one of size or scale_factor"
+      scale_factor:
+        type: "int or tuple[int, int]"
+        default: null
+        domain: "docs say integer, but 2.12.0+cpu accepted 2.5 (verified)"
+    shape_rules:
+      - "input must be 4D; a 3D input raises NotImplementedError (verified)"
+      - "size int applies to both H and W; a tuple must have length 2"
+      - "size and scale_factor are mutually exclusive"
+      - "the effective interpolation is mode='bilinear' with align_corners=True (verified by exact value equality)"
+      - "output H and W must be positive"
+    dtype_rules:
+      - "floating dtypes; float32 verified"
+      - "integer and bool inputs were not probed"
+    layout_rules:
+      - "layout follows interpolate; strided and non-contiguous 4D inputs are accepted"
+      - "output is a fresh tensor"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "4D image tensor"
+      consumers:
+        - "4D conv/pool or flatten"
+    representation:
+      rule_ids:
+        - upsample_bilinear_alias
+        - upsample_bilinear_align_true
+      notes: "The align_corners=True convention is baked in. Do not model it as the same form as interpolate's default bilinear."
+    witness:
+      inputs:
+        - "input: float32[1, 2, 4, 4]"
+        - "size=(7, 7)"
+      checks:
+        - "output shape [1, 2, 7, 7]"
+        - "output equals F.interpolate(input, size=(7,7), mode='bilinear', align_corners=True)"
+        - "a 3D input raises"
+        - "a deprecation warning is emitted"
+
+combination_notes:
+  - "Prefer interpolate with an explicit align_corners=True; this wrapper is legacy."
+  - "The scale_factor docs say int but the installed build accepted a float; treat non-integer scales as unverified."
+  - "Using the default interpolate bilinear (align_corners=False) instead of this wrapper is a different geometric transform."
+
+open_questions:
+  - "Non-integer scale-factor rounding was not characterized."
+  - "CUDA/MPS behavior and determinism were not tested."

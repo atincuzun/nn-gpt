@@ -1,0 +1,70 @@
+operation: torch.nn.ReplicationPad3d
+namespace: torch.nn
+group: Padding Layers
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.nn.ReplicationPad3d.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.ReplicationPad3d/default
+    description: Pads the last three axes by repeating their edge values.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "floating point, integer, or complex64"
+        rank: "4 or 5"
+        shape: "(C, D_in, H_in, W_in) or (N, C, D_in, H_in, W_in)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "D_out, H_out, W_out from the 6-tuple offsets"
+    settings:
+      padding:
+        type: "int or tuple[int]"
+        domain: "documented form is int or 6-tuple; positive padding has no upper bound; negative padding crops"
+    shape_rules:
+      - "the 6-tuple is (left, right, top, bottom, front, back); an int applies to all six sides"
+      - "edges are repeated; interior values are untouched"
+      - "positive padding may exceed the corresponding input size"
+      - "negative padding crops; the net length must stay positive"
+    dtype_rules:
+      - "float16, bfloat16, float32, float64, int32, int64, complex64 verified"
+    layout_rules:
+      - "any strided layout accepted; the result is a fresh dense copy"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "a tensor whose last three axes are the intended spatial axes"
+      consumers:
+        - "3-D conv/pool layers expecting the new sizes"
+    representation:
+      rule_ids:
+        - replicationpad3d_shape
+        - pad_tuple_axis_map
+      notes: "Pads within one token only. No size-dependent upper bound; edge values repeat independently per axis."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 8, 8, 8]"
+      checks:
+        - "ReplicationPad3d((1, 1, 2, 2, 3, 3)) -> float32[2, 3, 14, 12, 10]"
+        - "border slices repeat the edge values"
+        - "gradient reaches the input with repeated edges accumulating gradient"
+
+combination_notes:
+  - "All three spatial axes change; update downstream shape checks."
+  - "Safe after upstream shrink, unlike reflection and circular padding."
+  - "Repeated edges can bias border statistics in 3-D convolutions."
+
+open_questions:
+  - "The exact net-length rule for combined positive and negative padding is not documented."

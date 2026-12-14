@@ -13,6 +13,7 @@ from .candidates import (
     _prepare_gate_candidate,
     _prepare_rematch_candidate,
     _prepare_catalog_candidate,
+    _prepare_confirm_candidate,
     _select_author_gate_id,
 )
 from .context import (
@@ -26,6 +27,9 @@ from .gate_store import find_reusable_gate, protocol_metadata, structural_hash
 from .morphism import _model_logits
 from .phase_b_runner import _run_sft_batch_under_best_gate
 from .records import _record_failed_candidate, _write_gate_record
+from .gate_lemur import scorer_version, scoring_context
+from .gate_persist import persisted_gate_id as _persisted_gate_id
+from .phase_b_runner import _after_sft_checks
 
 
 def _propose_gate(ctx: RunContext, gate_id: int, seen_hashes: set[str],
@@ -51,16 +55,63 @@ def _propose_gate(ctx: RunContext, gate_id: int, seen_hashes: set[str],
     reference_accuracy = None
     goal_accuracy = None
     ctx.reference_gate_id = None
+    # With LEMUR as the data source the reference comes from the database too,
+    # except when the successor inherits a local gate's trained weights
+    # (carry-forward): then the shown reference must be that local gate.
+    from_lemur = (getattr(ctx.args, "gate_pairs_source", "store") == "lemur"
+                  and getattr(ctx.args, "gate_carry_forward", None) is None)
+    persisted_reference = getattr(ctx.args, "gate_carry_forward", None) == "persisted"
     if getattr(ctx.args, "gate_prompt_key", "reference_best") == "pair":
         from .gate_pairs import build_gate_pairs
 
-        pairs = build_gate_pairs(ctx.gate_root)
+        if from_lemur:
+            from .gate_lemur import lemur_gate_pairs
+
+            pairs = lemur_gate_pairs(ctx)
+        else:
+            pairs = build_gate_pairs(ctx.gate_root)
         if pairs:
             pair = pairs[0]
             reference_source = pair["lower_source"]
             reference_accuracy = pair["lower_accuracy"]
             goal_accuracy = pair["higher_accuracy"]
             ctx.reference_gate_id = pair["lower_gate_id"]
+    elif persisted_reference:
+        # --gate-persist stack: the new gate inherits the persisted gate, so the
+        # prompt shows exactly that gate (or the original router) and its mean.
+        from .gate_persist import baseline_gate_source, load_state
+
+        state = load_state(ctx.gate_root) or {}
+        if state.get("gate_id") is not None:
+            from .gate_store import gate_dir
+
+            reference_source = (gate_dir(ctx.gate_root, state["gate_id"]) / "gate.py").read_text(encoding="utf-8")
+            ctx.reference_gate_id = state["gate_id"]
+        else:
+            reference_source = baseline_gate_source()
+        if isinstance(state.get("mean"), float):
+            reference_accuracy = goal_accuracy = state["mean"]
+    elif from_lemur:
+        from .gate_lemur import lemur_best_gate
+
+        try:
+            reference = lemur_best_gate(ctx)
+        except Exception as exc:  # the database must not fail every proposal
+            print(f"[GATE LEMUR] best-gate query failed ({type(exc).__name__}: {exc}); "
+                  "using this run's best gate as the reference")
+            reference = None
+            fallback = best_gate(ctx.gate_root)
+            if fallback is not None:
+                reference_source = fallback.get("gate_code") or ""
+                ctx.reference_gate_id = fallback.get("gate_id")
+                fallback_score = (fallback.get("score") or {}).get("accuracy")
+                if isinstance(fallback_score, float):
+                    reference_accuracy = goal_accuracy = fallback_score
+        if reference is not None:
+            reference_source = reference["code"]
+            ctx.reference_gate_id = reference["name"]
+            reference_accuracy = reference["accuracy"]
+            goal_accuracy = reference["accuracy"]
     else:
         reference = best_gate(ctx.gate_root)
         if reference is not None:
@@ -94,9 +145,43 @@ def _propose_gate(ctx: RunContext, gate_id: int, seen_hashes: set[str],
     )
 
 
+def _measure_candidate(ctx: RunContext, gate_id: int, seed: bool) -> list[Path]:
+    """Install check, then reuse a measured seed or run the inner loop."""
+    args = ctx.args
+    _install_and_verify(ctx)
+    epoch_paths: list[Path] = []
+    reusable = None
+    if seed and getattr(args, "gate_reuse_policy", "reuse") == "reuse":
+        reusable = find_reusable_gate(
+            ctx.gate_root, ctx.gate_source,
+            llm_version=scorer_version(ctx),
+            protocol=protocol_metadata(args),
+        )
+    if reusable is not None:
+        cached, cached_path = reusable
+        weights = cached_path / "weights"
+        ctx.session.load_weights(weights)
+        ctx.gate_epoch_metrics = [
+            dict(epoch) for epoch in cached.get("epochs") or []
+        ]
+        ctx.reused_from = cached.get("gate_id")
+        if ctx.candidate_root != cached_path:
+            shutil.copytree(weights, ctx.candidate_root / "weights", dirs_exist_ok=True)
+        print(
+            f"[GATE SEARCH] gate {gate_id:03d} reuses measured seed "
+            f"gate_{ctx.reused_from:03d} ({cached_path.name})"
+        )
+    else:
+        epoch_paths = _run_epochs(ctx)
+    return epoch_paths
+
+
 def _run_candidate_once(
     ctx: RunContext, gate_id: int, seen_hashes: set[str], *,
     rematch_for: int | None = None, seed: bool = False,
+    seed_entry: tuple[str, str] | None = None,
+    confirm_of: int | None = None, confirm_repeat: int | None = None,
+    baseline: bool = False,
 ) -> list[Path]:
     """One outer candidate: author selection, proposal, install, inner loop.
 
@@ -107,6 +192,9 @@ def _run_candidate_once(
     """
     args = ctx.args
     ctx.rematch_for = rematch_for
+    ctx.confirm_of = confirm_of
+    ctx.confirm_repeat = confirm_repeat
+    measure_only = confirm_of is not None or baseline
     # Reset per-candidate state: a failed proposal must not leave the previous
     # candidate's code/id in the failed record.
     ctx.gate_source = None
@@ -128,14 +216,14 @@ def _run_candidate_once(
     carry_mode = getattr(args, "gate_carry_forward", None)
     author_mode = carry_mode or args.gate_author
     author_gate_id = (
-        None if rematch_for is not None
+        None if rematch_for is not None or measure_only or seed
         else _select_author_gate_id(author_mode, gate_id, ctx.gate_root)
     )
     ctx.author_gate_id = author_gate_id
     if author_mode == "best" and gate_id > 0 and author_gate_id is None:
         print("[GATE AUTHOR] no eligible best gate yet; proposing under native routing")
     pooled_source = None
-    if not seed and rematch_for is None and ctx.gate_pool:
+    if not seed and not measure_only and rematch_for is None and ctx.gate_pool:
         pooled_source = ctx.gate_pool.pop(0)
         print(
             f"[GATE SEARCH] gate {gate_id:03d} taken from proposal pool "
@@ -155,14 +243,35 @@ def _run_candidate_once(
                         pass
                     else:
                         _prepare_model_for_generation(ctx)
-                        ctx.parent_logits = _model_logits(
-                            ctx.session.model, ctx.sample_input
-                        )
+                        with scoring_context(ctx):
+                            ctx.parent_logits = _model_logits(
+                                ctx.session.model, ctx.sample_input
+                            )
                         ctx.session.restore()
+            elif confirm_of is not None:
+                # Re-measure of a gate with new seeds (promotion confirmation).
+                _prepare_confirm_candidate(ctx, gate_id, confirm_of, confirm_repeat)
+                persisted_id = _persisted_gate_id(ctx.gate_root)
+                if carry_mode == "persisted" and persisted_id is not None:
+                    # Same start as the gate's first measurement: the persisted
+                    # gate's trained weights; capture its logits for the carry check.
+                    _install_author_gate(ctx, persisted_id, mode=carry_mode, purpose="carry check")
+                    _prepare_model_for_generation(ctx)
+                    with scoring_context(ctx):
+                        ctx.parent_logits = _model_logits(ctx.session.model, ctx.sample_input)
+                    ctx.session.restore()
+            elif baseline:
+                from .gate_persist import BASELINE_NAME, baseline_gate_source
+
+                _prepare_catalog_candidate(ctx, gate_id, name=BASELINE_NAME,
+                                           source=baseline_gate_source(), kind="baseline")
             elif seed:
                 # Cold-start bootstrap: built-in compliant gates fill the store
                 # with scored references before the proposer is trusted.
-                _prepare_catalog_candidate(ctx, gate_id)
+                if seed_entry is not None:
+                    _prepare_catalog_candidate(ctx, gate_id, name=seed_entry[0], source=seed_entry[1])
+                else:
+                    _prepare_catalog_candidate(ctx, gate_id)
             else:
                 if author_gate_id is not None:
                     try:
@@ -176,9 +285,10 @@ def _run_candidate_once(
                         ctx.author_gate_id = None
                     else:
                         _prepare_model_for_generation(ctx)
-                        ctx.parent_logits = _model_logits(
-                            ctx.session.model, ctx.sample_input
-                        )
+                        with scoring_context(ctx):
+                            ctx.parent_logits = _model_logits(
+                                ctx.session.model, ctx.sample_input
+                            )
                         _propose_gate(ctx, gate_id, seen_hashes, source=pooled_source)
                         ctx.session.restore()
                 if author_gate_id is None:
@@ -191,13 +301,19 @@ def _run_candidate_once(
                 # native copy like every first-generation gate.
                 if rematch_for is not None:
                     ctx.carry_source_id = rematch_for
-                elif not seed:
+                elif confirm_of is not None:
+                    ctx.carry_source_id = (
+                        _persisted_gate_id(ctx.gate_root) if carry_mode == "persisted" else None
+                    )
+                elif not seed and not baseline:
                     ctx.carry_source_id = author_gate_id
             # One consolidated header per candidate: kind, routing it was
             # authored under, weight-carry source, and the proposer version —
             # everything a post-run log analysis needs on a single line.
             candidate_kind = (
                 f"rematch of gate_{rematch_for:03d}" if rematch_for is not None
+                else f"confirm {confirm_repeat} of gate_{confirm_of:03d}" if confirm_of is not None
+                else "baseline (original router)" if baseline
                 else "seed" if seed
                 else "pool" if pooled_source is not None
                 else "llm-proposal"
@@ -208,32 +324,12 @@ def _run_candidate_once(
                 f"carry={'none' if ctx.carry_source_id is None else f'gate_{ctx.carry_source_id:03d}'}, "
                 f"proposer={ctx.llm_version}"
             )
-            _install_and_verify(ctx)
-            epoch_paths = []
-            reusable = None
-            if seed and getattr(args, "gate_reuse_policy", "reuse") == "reuse":
-                reusable = find_reusable_gate(
-                    ctx.gate_root, ctx.gate_source,
-                    llm_version=ctx.llm_version,
-                    protocol=protocol_metadata(args),
-                )
-            if reusable is not None:
-                cached, cached_path = reusable
-                weights = cached_path / "weights"
-                ctx.session.load_weights(weights)
-                ctx.gate_epoch_metrics = [
-                    dict(epoch) for epoch in cached.get("epochs") or []
-                ]
-                ctx.reused_from = cached.get("gate_id")
-                if ctx.candidate_root != cached_path:
-                    shutil.copytree(weights, ctx.candidate_root / "weights", dirs_exist_ok=True)
-                print(
-                    f"[GATE SEARCH] gate {gate_id:03d} reuses measured seed "
-                    f"gate_{ctx.reused_from:03d} ({cached_path.name})"
-                )
-            else:
-                epoch_paths = _run_epochs(ctx)
+            # Everything below measures the gate: under --gate-scoring-adapters
+            # off the proposer adapter is disabled, so the scorer is the base LLM.
+            with scoring_context(ctx):
+                epoch_paths = _measure_candidate(ctx, gate_id, seed)
         record = _write_gate_record(ctx)
+
         score = record["score"]
         accuracy = score.get("accuracy")
         print(
@@ -281,59 +377,130 @@ def _run_outer_search(ctx: RunContext, args: Namespace) -> list[list[Path]]:
 
     for index in range(len(GATE_CATALOG)):
         seen_hashes.add(structural_hash(catalog_gate_source(index)))
-    sft_batch = 0
-    candidates_run = 0
+    from .gate_persist import (
+        apply_state, ensure_incumbent, load_progress, promote_after_cycle,
+        resolve_seed_entries, resume_counts, save_progress,
+    )
 
+    every = max(1, int(getattr(args, "gate_sft_every", 10)))
+    persist = getattr(args, "gate_persist", "none") != "none"
+    seed_entries = resolve_seed_entries(args)
+    # Resume: a restarted run (gatex retries crashed arms on the same store)
+    # continues where the store says it stopped instead of starting over.
+    counts = resume_counts(ctx.gate_root)
+    progress = load_progress(ctx.gate_root)
+    candidates_run = counts["candidates"]
+    seeds_done = set(counts["seed_names"])
+    sft_batch = int(progress.get("sft_batches", 0))
+    if candidates_run or sft_batch:
+        print(f"[GATE SEARCH] resuming: {candidates_run} candidate(s), {len(seeds_done)} seed(s), "
+              f"{sft_batch} proposer SFT batch(es) and boundaries {progress.get('boundaries_done')} "
+              "already in the store", flush=True)
+
+    def run_sft_batch() -> None:
+        nonlocal sft_batch
+        sft_batch += 1
+        try:
+            new_version = _run_sft_batch_under_best_gate(ctx, sft_batch)
+        except Exception as exc:
+            # A broken batch must not take the whole search down with it.
+            _release_cuda_memory()
+            print(
+                f"[GATE SEARCH] proposer SFT batch {sft_batch} failed "
+                f"({type(exc).__name__}: {exc}); continuing with proposer "
+                f"{ctx.llm_version}"
+            )
+            new_version = None
+        # Native routers are restored here (the SFT session has exited): remove
+        # the trainer's forward wrapper and check the scorer is unchanged. A
+        # ScorerChangedError stops the run: later scores would be invalid.
+        _after_sft_checks(ctx, sft_batch)
+        progress["sft_batches"] = sft_batch
+        save_progress(ctx.gate_root, progress)
+        if new_version is None:
+            return
+        ctx.llm_version = new_version
+        if getattr(args, "gate_scoring_adapters", "off") == "off":
+            print("[GATE SEARCH] proposer updated; gates are scored by the base LLM "
+                  "(--gate-scoring-adapters off), so earlier scores stay comparable "
+                  "and no incumbent re-match is needed")
+        elif not getattr(args, "gate_no_rematch", False) and not persist:
+            incumbent = best_gate(ctx.gate_root)
+            if incumbent is not None:
+                candidate_epochs.append(
+                    _run_candidate_once(
+                        ctx, next_gate_id(ctx.gate_root),
+                        seen_hashes, rematch_for=incumbent["gate_id"],
+                    )
+                )
+
+    def boundary(after: int) -> None:
+        """End of an outer cycle: promotion (persist modes), then proposer SFT."""
+        if after in progress.get("boundaries_done", []):
+            return
+        if persist:
+            try:
+                promote_after_cycle(ctx, _run_candidate_once, seen_hashes, cycle=after // every - 1)
+            except Exception as exc:
+                _release_cuda_memory()
+                print(f"[GATE PERSIST] promotion after cycle {after // every - 1} failed "
+                      f"({type(exc).__name__}: {exc}); persisted gate unchanged")
+        if getattr(args, "gate_outer_sft", False):
+            run_sft_batch()
+        progress.setdefault("boundaries_done", []).append(after)
+        save_progress(ctx.gate_root, progress)
+
+    candidate_epochs = []
+    if persist:
+        apply_state(ctx)
+        ensure_incumbent(ctx, _run_candidate_once, seen_hashes)
+    if (getattr(args, "gate_outer_sft", False) and getattr(args, "gate_sft_at_start", False)
+            and sft_batch == 0):
+        # Existing gate data (e.g. a LEMUR gate bank) trains the proposer before
+        # its first proposal instead of after --gate-sft-every of them.
+        run_sft_batch()
+    if candidates_run and candidates_run % every == 0:
+        boundary(candidates_run)  # a crash may have interrupted the last boundary
+
+    pending_seeds = [entry for entry in seed_entries if entry[0] not in seeds_done]
     while candidates_run < args.gate_candidates:
-        # Fresh id each iteration: rematch candidates also consume store ids,
-        # so a precomputed counter would collide with them.
+        is_seed = candidates_run < getattr(args, "gate_catalog_candidates", 0)
+        seed_entry = None
+        if is_seed:
+            if not pending_seeds:
+                print("[GATE SEARCH] every requested seed gate is already measured; "
+                      "no seed candidates left", flush=True)
+                break
+            seed_entry = pending_seeds.pop(0)
+        ctx.outer_cycle = candidates_run // every
+        # Fresh id each iteration: rematch/confirm candidates also consume ids.
         candidate_epochs.append(
             _run_candidate_once(
                 ctx, next_gate_id(ctx.gate_root), seen_hashes,
-                seed=candidates_run < getattr(args, "gate_catalog_candidates", 0),
+                seed=is_seed, seed_entry=seed_entry,
             )
         )
         candidates_run += 1
         # Fire after the batch completes, not before the next one starts:
         # with candidates == sft_every the "before" placement never triggers.
-        if (
-            getattr(args, "gate_outer_sft", False)
-            and candidates_run % getattr(args, "gate_sft_every", 10) == 0
-        ):
-            sft_batch += 1
-            try:
-                new_version = _run_sft_batch_under_best_gate(ctx, sft_batch)
-            except Exception as exc:
-                # The proposer SFT has never run end-to-end on this hardware;
-                # a broken batch must not take the whole search down with it.
-                _release_cuda_memory()
-                print(
-                    f"[GATE SEARCH] proposer SFT batch {sft_batch} failed "
-                    f"({type(exc).__name__}: {exc}); continuing with proposer "
-                    f"{ctx.llm_version}"
-                )
-                new_version = None
-            if new_version is not None:
-                ctx.llm_version = new_version
-                if not getattr(args, "gate_no_rematch", False):
-                    incumbent = best_gate(ctx.gate_root)
-                    if incumbent is not None:
-                        candidate_epochs.append(
-                            _run_candidate_once(
-                                ctx, next_gate_id(ctx.gate_root),
-                                seen_hashes, rematch_for=incumbent["gate_id"],
-                            )
-                        )
-
-        record_probe = best_gate(ctx.gate_root)
-        ctx.outer_summary = {
-            "gate_root": str(ctx.gate_root),
-            "gate_candidates": args.gate_candidates,
-            "llm_version": ctx.llm_version,
-            "best": (summarize_gate(record_probe) if record_probe else None),
-            "phase_b_ready": _phase_b_status(ctx.gate_root),
-        }
+        if candidates_run % every == 0:
+            boundary(candidates_run)
+        _update_outer_summary(ctx, args)
+    _update_outer_summary(ctx, args)
     return candidate_epochs
+
+
+def _update_outer_summary(ctx: RunContext, args: Namespace) -> None:
+    from .gate_store import best_gate, summarize_gate
+
+    record_probe = best_gate(ctx.gate_root)
+    ctx.outer_summary = {
+        "gate_root": str(ctx.gate_root),
+        "gate_candidates": args.gate_candidates,
+        "llm_version": ctx.llm_version,
+        "best": (summarize_gate(record_probe) if record_probe else None),
+        "phase_b_ready": _phase_b_status(ctx.gate_root),
+    }
 
 
 def _phase_b_status(gate_root: Path) -> str:

@@ -1,0 +1,143 @@
+operation: torch.bernoulli
+namespace: torch
+group: Random sampling
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.bernoulli.html
+status: forward_operation
+
+forms:
+  - id: torch.bernoulli/default
+    description: "Draws independent Bernoulli samples with per-element probabilities from a floating input tensor."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "floating; not integer, bool, or complex"
+        rank: "any"
+        shape: "any"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "same as input"
+    settings:
+      generator:
+        type: torch.Generator
+        default: "None (global default generator)"
+        requirement: "use an explicitly seeded generator; otherwise the global RNG state is consumed"
+      in_place_form:
+        value: torch.Tensor.bernoulli_
+      like_form:
+        value: none
+    shape_rules:
+      - "output shape equals input shape"
+    dtype_rules:
+      - "input must be float16, bfloat16, float32, or float64"
+      - "integer, bool, and complex input are rejected"
+      - "all input values must lie in [0, 1]"
+    layout_rules:
+      - "strided CPU tensor verified; other layouts and devices unverified on the installed CPU-only build"
+    effects:
+      alias: fresh
+      mutation: none
+      state: "generator state"
+      randomness: "seeded random"
+      mode: invariant
+      value_semantics: mask
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "floating probability tensor with values in [0, 1]"
+      consumers:
+        - "downstream consumers of the binary mask"
+    representation:
+      rule_ids:
+        - random_seeded_factory
+        - bernoulli_mask
+      notes: "Records BernoulliBackward0 when input requires grad, but the observed backward returns zero for all inputs, so this is not a training path. Record the seeded generator; the docs list this under In-place random sampling only for bernoulli_."
+    witness:
+      inputs:
+        - "input: float32[2, 3] filled with 0.5"
+        - "generator: manual_seed(0)"
+      checks:
+        - "output shape and dtype equal input"
+        - "values are only 0 or 1"
+        - "same generator seed reproduces identical values"
+        - "p=0 gives all zeros and p=1 gives all ones"
+        - "input outside [0, 1] raises"
+        - "backward through input produces zero grads"
+
+  - id: torch.bernoulli/out
+    description: "Draws Bernoulli samples into a caller-provided output tensor."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "floating; not integer, bool, or complex"
+        rank: "any"
+        shape: "any"
+        required: true
+      - name: out
+        kind: tensor
+        dtype: "floating, integer, or bool"
+        rank: "same as input"
+        shape: "same as input"
+        required: true
+    outputs:
+      - name: out
+        kind: tensor
+        dtype: "same as out"
+        rank: "same as out"
+        shape: "same as out"
+    settings:
+      generator:
+        type: torch.Generator
+        default: "None (global default generator)"
+        requirement: "use an explicitly seeded generator; otherwise the global RNG state is consumed"
+    shape_rules:
+      - "out shape must equal input shape"
+    dtype_rules:
+      - "input must be floating; out may be floating, integer, or bool"
+      - "input values must lie in [0, 1]"
+    layout_rules:
+      - "strided CPU tensors verified; other layouts and devices unverified on the installed CPU-only build"
+    effects:
+      alias: "alias of an input"
+      mutation: "out= destination"
+      state: "generator state"
+      randomness: "seeded random"
+      mode: invariant
+      value_semantics: mask
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "floating probability tensor with values in [0, 1]"
+        - "distinct out tensor with no overlapping storage with input"
+      consumers:
+        - "consumers of out must be ordered after the write"
+    representation:
+      rule_ids:
+        - random_seeded_out
+        - bernoulli_mask
+      notes: "Out-destination form. Reject if out aliases input. The backward graph is attached to input, not to out."
+    witness:
+      inputs:
+        - "input: float32[3] filled with 0.5"
+        - "out: int64[3] zeros"
+        - "generator: manual_seed(0)"
+      checks:
+        - "returns the supplied out object"
+        - "out dtype and shape are preserved"
+        - "same generator seed reproduces identical values"
+
+combination_notes:
+  - "Use an explicit generator; do not rely on global RNG consumption order."
+  - "Reject out aliasing input or any live view of input."
+  - "The zero-valued backward makes this unsuitable as the only stochastic training path."
+
+open_questions:
+  - "Why BernoulliBackward0 exists with zero gradients is not documented; it is verified only by probe on torch 2.12.0+cpu."
+  - "Exact CUDA and non-strided behavior is unverified on the installed CPU-only build."

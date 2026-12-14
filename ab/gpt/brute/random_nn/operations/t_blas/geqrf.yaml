@@ -1,0 +1,149 @@
+operation: torch.geqrf
+namespace: torch
+group: BLAS and LAPACK Operations
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.geqrf.html
+status: forward_operation
+
+forms:
+  - id: torch.geqrf/default
+    description: "Low-level LAPACK geqrf: returns the packed Householder QR representation (a, tau)."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "[..., m, n]"
+        required: true
+    outputs:
+      - name: a
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "[..., m, n] packed QR data"
+      - name: tau
+        kind: tensor
+        dtype: "same as input"
+        rank: "one less than input"
+        shape: "[..., min(m, n)] Householder scalars"
+    settings: {}
+    shape_rules:
+      - "input may be rectangular; no square requirement"
+      - "all leading axes are batch axes and are preserved"
+      - "tau has shape [..., min(m, n)]"
+      - "zero-size dimensions are accepted; e.g. [0, 3], [3, 0], and [0, 0] produce tau with an empty last axis (verified)"
+      - "R is stored on and above the diagonal of a; the Householder vectors are stored below the diagonal"
+    dtype_rules:
+      - "float32, float64, complex64 and complex128 are supported"
+      - "integer, float16 and bfloat16 are rejected by the CPU geqrf kernel (verified)"
+      - "complex a and tau follow the unitary Householder convention"
+    layout_rules:
+      - "the last two axes are the matrix; leading axes are batch"
+      - "the packed output is not a triangular matrix: it deliberately mixes R and reflector data"
+      - "any input strided layout is accepted"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: non-differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers:
+        - "torch.linalg.householder_product"
+        - "torch.orgqr"
+        - "torch.ormqr"
+    representation:
+      rule_ids:
+        - geqrf_shape
+        - geqrf_packed
+        - geqrf_no_autograd
+      notes: "Encode as a two-output packed representation. The outputs are not Q and R and must not be consumed as ordinary matrices."
+    witness:
+      inputs:
+        - "input: float32[5, 3]"
+      checks:
+        - "a shape [5, 3] and tau shape [3]"
+        - "torch.linalg.householder_product(a, tau) reproduces the Q factor"
+        - "backward raises NotImplementedError because geqrf has no derivative (verified)"
+
+  - id: torch.geqrf/out
+    description: "Same packed factorization with caller-provided output tensors."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "[..., m, n]"
+        required: true
+      - name: out_a
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "[..., m, n]"
+        required: true
+      - name: out_tau
+        kind: tensor
+        dtype: "same as input"
+        rank: "one less than input"
+        shape: "[..., min(m, n)]"
+        required: true
+    outputs:
+      - name: out_a
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "[..., m, n]"
+      - name: out_tau
+        kind: tensor
+        dtype: "same as input"
+        rank: "one less than input"
+        shape: "[..., min(m, n)]"
+    settings: {}
+    shape_rules:
+      - "same as torch.geqrf/default; out_a and out_tau must match the two result shapes"
+    dtype_rules:
+      - "both out dtypes must equal the input dtype"
+    layout_rules:
+      - "both outputs may be any strided tensors of the exact shapes; their storage is written in place"
+    effects:
+      alias: "alias of an input"
+      mutation: "out= destination"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: non-differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers:
+        - "torch.linalg.householder_product"
+        - "torch.orgqr"
+        - "torch.ormqr"
+    representation:
+      rule_ids:
+        - geqrf_out
+      notes: "Model both outputs as destination ports; the returned tuple aliases them."
+    witness:
+      inputs:
+        - "input: float64[2, 4, 3]"
+        - "out_a: float64[2, 4, 3]"
+        - "out_tau: float64[2, 3]"
+      checks:
+        - "returned tensors are the provided out tensors"
+        - "householder_product(out_a, out_tau) reconstructs Q"
+
+combination_notes:
+  - "geqrf is not differentiable; inserting it into a trainable path breaks gradient flow even if householder_product is differentiable."
+  - "The packed a output must be passed together with tau to householder_product, orgqr, or ormqr; using a alone as R is wrong."
+  - "torch.qr returns ordinary Q and R and is the higher-level alternative when packed storage is not needed."
+  - "Because tau length is min(m, n), consumers must not assume it equals m or n for rectangular inputs."
+
+open_questions:
+  - "The exact LAPACK workspace blocking and packed layout across platforms were not characterized."
+  - "Whether a partial tau of length k < min(m, n) is officially supported by geqrf consumers is covered under householder_product."

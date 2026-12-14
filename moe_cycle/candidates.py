@@ -112,6 +112,10 @@ def _select_author_gate_id(mode: str, gate_id: int, gate_root) -> int | None:
     """
     if mode == "native" or gate_id == 0:
         return None
+    if mode == "persisted":
+        from .gate_persist import persisted_gate_id
+
+        return persisted_gate_id(gate_root)
     if mode == "last":
         return gate_id - 1
     if mode == "best":
@@ -308,7 +312,8 @@ def _install_and_verify(ctx: RunContext) -> None:
     session.freeze_except_gates()
 
 
-def _prepare_catalog_candidate(ctx: RunContext, gate_id: int) -> None:
+def _prepare_catalog_candidate(ctx: RunContext, gate_id: int, *, name: str | None = None,
+                               source: str | None = None, kind: str = "seed") -> None:
     """Cold-start bootstrap: install a built-in compliant seed gate.
 
     Seeds bypass the LLM proposal entirely so the store accumulates scored,
@@ -317,28 +322,51 @@ def _prepare_catalog_candidate(ctx: RunContext, gate_id: int) -> None:
     if they ever stop complying.
     """
     ctx.candidate_index = gate_id
-    source = catalog_gate_source(gate_id)
-    _validate_gate_source(source, ctx.shapes)
+    if source is None:
+        source, name = catalog_gate_source(gate_id), catalog_gate_name(gate_id)
+    from .gate_persist import BASELINE_NAME
+
+    # The baseline gate is the original router architecture on purpose: the
+    # "must add capacity" rule for new designs does not apply to it.
+    _validate_gate_source(source, ctx.shapes,
+                          require_new_capacity=not (kind == "baseline" or name == BASELINE_NAME))
     ctx.candidate_root = create_gate_entry(
-        ctx.gate_root, gate_id, source,
-        seed_name=catalog_gate_name(gate_id), kind="seed",
+        ctx.gate_root, gate_id, source, seed_name=name, kind=kind,
     )
     ctx.gate_dir = ctx.candidate_root
     ctx.proposal_prompt = (
-        f"[cold-start bootstrap] built-in seed gate '{catalog_gate_name(gate_id)}' "
+        f"[cold-start bootstrap] built-in seed gate '{name}' "
         "installed without an LLM proposal"
     )
     ctx.proposal_attempts = []
     ctx.gate_source = source
     ctx.seeded = True
-    ctx.seed_name = catalog_gate_name(gate_id)
-    ctx.gate_kind = "seed"
+    ctx.seed_name = name
+    ctx.gate_kind = kind
     ctx.previous_feedback_summary = _initial_feedback_summary(source)
     ctx.used_prompts.clear()
     print(
         f"[GATE SEARCH] gate {gate_id:03d} seeded (cold-start bootstrap): "
-        f"{catalog_gate_name(gate_id)}"
+        f"{name}"
     )
+
+
+def _prepare_confirm_candidate(ctx: RunContext, gate_id: int, source_gate_id: int,
+                               repeat: int | None) -> None:
+    """Re-install a measured gate's code verbatim for a confirmation re-measure."""
+    ctx.candidate_index = gate_id
+    source = (gate_dir(ctx.gate_root, source_gate_id) / "gate.py").read_text(encoding="utf-8")
+    ctx.candidate_root = create_gate_entry(ctx.gate_root, gate_id, source, kind="confirm")
+    ctx.gate_dir = ctx.candidate_root
+    ctx.proposal_prompt = f"[confirm] repeat {repeat} of gate {source_gate_id:03d} with new seeds"
+    ctx.proposal_attempts = []
+    ctx.gate_source = source
+    ctx.seed_name = None
+    ctx.gate_kind = "confirm"
+    ctx.reference_gate_id = source_gate_id
+    ctx.previous_feedback_summary = _initial_feedback_summary(source)
+    ctx.used_prompts.clear()
+    print(f"[GATE SEARCH] confirm: re-measuring gate {source_gate_id:03d} (repeat {repeat}) as gate {gate_id:03d}")
 
 
 def _prepare_rematch_candidate(ctx: RunContext, gate_id: int, source_gate_id: int) -> None:

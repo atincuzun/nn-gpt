@@ -1,0 +1,62 @@
+operation: isreal
+namespace: torch
+group: Comparison Ops
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.isreal.html
+status: forward_operation
+forms:
+- id: torch.isreal/elementwise
+  description: Returns a bool tensor indicating whether each element has zero imaginary part.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: any dtype
+    rank: '>= 0'
+    shape: '[*]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: bool
+    rank: same as input
+    shape: '[*]'
+  settings: {}
+  shape_rules:
+  - The output has the same shape as the input
+  dtype_rules:
+  - Real inputs return True for every element, including NaN
+  - Complex inputs return True only where the imaginary part is zero
+  layout_rules:
+  - any strided layout accepted
+  effects:
+    alias: fresh
+    mutation: none
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: mask
+    gradient: non-differentiable
+    data_dependent: mask values depend on the input values
+    token_mixing: none
+  needs:
+    producers:
+    - any tensor
+    consumers:
+    - bool mask; non-differentiable
+  representation:
+    rule_ids:
+    - comparison_isreal
+    notes: For real dtypes this is an all-True mask; the interesting case is complex.
+  witness:
+    inputs:
+    - 'input: complex64[2] = [1+0j, 1+2j]'
+    - 'input: float32[1] = [nan]'
+    checks:
+    - complex input returns [True, False]
+    - real NaN returns True
+combination_notes:
+- Bool output is non-differentiable
+- Real NaN is considered real because its imaginary part is zero
+- No axis or keepdim settings
+open_questions:
+- Complex NaN edge cases were only spot-checked
+- out= support was not verified

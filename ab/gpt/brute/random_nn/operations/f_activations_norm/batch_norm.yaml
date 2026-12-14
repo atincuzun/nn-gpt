@@ -1,0 +1,125 @@
+operation: batch_norm
+namespace: torch.nn.functional
+group: Non-linear activation functions
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.functional.batch_norm.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.functional.batch_norm/training
+    description: "Per-channel normalization using batch statistics over all non-channel axes; optionally updates running statistics in place."
+    inputs:
+      - {name: input, kind: tensor, dtype: "float16, bfloat16, float32, float64", rank: ">= 2", shape: "[N, C, ...]", required: true}
+      - {name: running_mean, kind: tensor, dtype: "same as input", rank: "1", shape: "[C]", required: false}
+      - {name: running_var, kind: tensor, dtype: "same as input", rank: "1", shape: "[C]", required: false}
+      - {name: weight, kind: tensor, dtype: "same as input", rank: "1", shape: "[C]", required: false}
+      - {name: bias, kind: tensor, dtype: "same as input", rank: "1", shape: "[C]", required: false}
+    outputs:
+      - {name: output, kind: tensor, dtype: "same as input", rank: "same as input", shape: "[N, C, ...]"}
+    settings:
+      training: {type: bool, required: true, domain: "true for this form"}
+      momentum: {type: float, default: 0.1}
+      eps: {type: float, default: 0.00001}
+    shape_rules:
+      - "rank >= 2; channel axis is 1; non-channel axes are (0, 2, 3, ...)"
+      - "running_mean, running_var, weight, and bias each have length C"
+      - "running_mean and running_var must be both present or both absent"
+      - "batch statistics are computed independently per channel over all other axes"
+      - "with running statistics absent, batch statistics are used and no running-stat update occurs"
+      - "rank 2 through at least rank 7 are accepted in 2.12"
+    dtype_rules:
+      - "CPU 2.12.0 supports float16, bfloat16, float32, float64"
+      - "integer and complex inputs are rejected; optional tensors must match input dtype"
+    layout_rules:
+      - "any strided layout accepted; channels-last 4D input is accepted and returns channels-last output"
+    effects:
+      alias: fresh
+      mutation: none
+      state:
+        - running statistics
+      randomness: none
+      mode: train-only
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: "output and running-stat updates depend on all elements of each (N, spatial) slice"
+      token_mixing: "sequence-wide when the spatial axes include the token axis; the batch axis also contributes to batch statistics"
+    needs:
+      producers:
+        - "optional running_mean and running_var buffers of shape [C]"
+        - "optional weight and bias tensors of shape [C]"
+      consumers:
+        - "consumer must accept [N, C, ...]"
+    representation:
+      rule_ids: [f_activations_norm.batch_norm.channel_axis_1, f_activations_norm.batch_norm.running_stats_update]
+      notes: "Normalization uses the biased batch variance (correction=0); the running variance update uses the unbiased variance (correction=1). Update is x_new=(1-momentum)*x+momentum*x_batch. Functional momentum must be a float in 2.12; momentum=None is rejected even though module docs allow it."
+    witness:
+      inputs:
+        - "input: float32[4, 2, 3]"
+        - "running_mean: float32[2] = zeros"
+        - "running_var: float32[2] = ones"
+      checks:
+        - "output shape [4, 2, 3]"
+        - "per-channel mean over axes (0,2) is approximately 0 and biased variance approximately 1"
+        - "running_mean and running_var change in place"
+        - "gradient reaches input, weight, and bias"
+
+  - id: torch.nn.functional.batch_norm/eval
+    description: "Per-channel normalization using supplied running statistics; no input-derived statistics and no running-stat update."
+    inputs:
+      - {name: input, kind: tensor, dtype: "float16, bfloat16, float32, float64", rank: ">= 2", shape: "[N, C, ...]", required: true}
+      - {name: running_mean, kind: tensor, dtype: "same as input", rank: "1", shape: "[C]", required: true}
+      - {name: running_var, kind: tensor, dtype: "same as input", rank: "1", shape: "[C]", required: true}
+      - {name: weight, kind: tensor, dtype: "same as input", rank: "1", shape: "[C]", required: false}
+      - {name: bias, kind: tensor, dtype: "same as input", rank: "1", shape: "[C]", required: false}
+    outputs:
+      - {name: output, kind: tensor, dtype: "same as input", rank: "same as input", shape: "[N, C, ...]"}
+    settings:
+      training: {type: bool, required: true, domain: "false for this form"}
+      momentum: {type: float, default: 0.1, domain: "ignored when training=false"}
+      eps: {type: float, default: 0.00001}
+    shape_rules:
+      - "rank >= 2; channel axis is 1"
+      - "running_mean, running_var, weight, and bias each have length C"
+      - "running_mean and running_var are required"
+      - "normalization uses the supplied running statistics only"
+    dtype_rules:
+      - "CPU 2.12.0 supports float16, bfloat16, float32, float64"
+      - "integer and complex inputs are rejected; optional tensors must match input dtype"
+    layout_rules:
+      - "any strided layout accepted; channels-last 4D input is accepted and returns channels-last output"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: eval-only
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "running_mean and running_var buffers of shape [C]"
+        - "optional weight and bias tensors of shape [C]"
+      consumers:
+        - "consumer must accept [N, C, ...]"
+    representation:
+      rule_ids: [f_activations_norm.batch_norm.eval_running_stats]
+      notes: "Eval form uses y=(x-running_mean)/sqrt(running_var+eps)*weight+bias element-wise; input values are not pooled. Missing either running statistic raises an error."
+    witness:
+      inputs:
+        - "input: float32[4, 2, 3]"
+        - "running_mean: float32[2] = zeros"
+        - "running_var: float32[2] = ones"
+      checks:
+        - "output shape [4, 2, 3]"
+        - "running_mean and running_var are unchanged"
+        - "output equals (input - running_mean)/sqrt(running_var+eps) with weight=1 and bias=0"
+        - "gradient reaches input"
+
+combination_notes:
+  - "The channel axis is fixed at 1; a transpose that moves channels changes the statistic grouping."
+  - "Training and eval forms must not be mixed in one graph without an explicit state transition: training mutates buffers that eval reads."
+  - "Functional momentum=None is rejected; only the module wrapper accepts None for a cumulative average."
+open_questions:
+  - "CUDA and other device support was not verified in this CPU-only build."
+  - "Rank support above 7 dimensions was not probed."

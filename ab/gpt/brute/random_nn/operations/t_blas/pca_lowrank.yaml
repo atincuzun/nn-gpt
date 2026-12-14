@@ -1,0 +1,99 @@
+operation: torch.pca_lowrank
+namespace: torch
+group: BLAS and LAPACK Operations
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.pca_lowrank.html
+status: forward_operation
+
+forms:
+  - id: torch.pca_lowrank/default
+    description: "Randomized low-rank SVD of a centered data matrix, returning principal directions and scores."
+    inputs:
+      - name: A
+        kind: "dense or sparse tensor"
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "[..., m, n] with m samples and n features"
+        required: true
+    outputs:
+      - name: U
+        kind: tensor
+        dtype: "same as A"
+        rank: "same as A"
+        shape: "[..., m, q] left singular vectors"
+      - name: S
+        kind: tensor
+        dtype: "real dtype corresponding to A"
+        rank: "rank(A) - 1"
+        shape: "[..., q] singular values"
+      - name: V
+        kind: tensor
+        dtype: "same as A"
+        rank: "same as A"
+        shape: "[..., n, q] principal directions"
+    settings:
+      q:
+        type: "int or None"
+        default: "min(6, m, n) (verified for 10 x 7 and 4 x 3)"
+      center:
+        type: bool
+        default: true
+      niter:
+        type: int
+        default: 2
+    shape_rules:
+      - "the last two axes are m x n; they need not be square"
+      - "q must be a non-negative integer not greater than min(m, n); q > min raises ValueError (verified)"
+      - "q = 0 is accepted and returns empty factor axes (verified)"
+      - "q defaults to min(6, m, n)"
+      - "the batch shape is A's leading axes; output factors carry the same batch shape"
+      - "with center=True the sample mean over the m axis is subtracted before factorization"
+    dtype_rules:
+      - "float32, float64, complex64 and complex128 are supported (verified)"
+      - "integer input fails in the centering mean because mean() cannot infer an integer output dtype (verified)"
+      - "complex input returns complex factors with real singular values"
+    layout_rules:
+      - "matrices occupy the last two axes; A may be dense or sparse"
+      - "sparse A is supported with center=True and center=False on CPU (verified)"
+      - "U is [..., m, q], S is [..., q], V is [..., n, q]; V is not transposed"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: "seeded random"
+      mode: invariant
+      value_semantics: other
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - pca_lowrank_shape
+        - pca_lowrank_q
+        - pca_lowrank_rng
+      notes: "Encode the q bound and the centered data semantics. The result is approximate; it is not an exact SVD."
+    witness:
+      inputs:
+        - "A: float32[10, 7]"
+        - "q: 3"
+      checks:
+        - "U shape [10, 3], S shape [3], V shape [7, 3]"
+        - "V columns are orthonormal (verified)"
+        - "gradient reaches A"
+      failure_checks:
+        - "q = 9 with min(m, n) = 7 raises ValueError (verified)"
+        - "integer input fails during centering (verified)"
+
+combination_notes:
+  - "pca_lowrank centers by subtracting the sample mean; svd_lowrank does not, so the two are not interchangeable."
+  - "The randomized algorithm consumes the global torch RNG and has no generator argument; reproducibility requires manual_seed."
+  - "q affects both cost and accuracy; q > min(m, n) is a hard error, unlike svd_lowrank which clamps."
+  - "S is real while U and V follow A's dtype; complex factors retain a phase ambiguity."
+  - "Sparse input is accepted, but the result is approximate and dense."
+
+open_questions:
+  - "The precise default rtol/tolerance controlling the randomized range finder was not characterized."
+  - "Whether the sparse path supports autograd was not tested."
+  - "The accuracy of the returned singular triplets relative to q and niter was not measured."

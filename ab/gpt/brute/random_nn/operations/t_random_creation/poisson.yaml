@@ -1,0 +1,80 @@
+operation: torch.poisson
+namespace: torch
+group: Random sampling
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.poisson.html
+status: forward_operation
+
+forms:
+  - id: torch.poisson/default
+    description: "Draws independent Poisson counts with rates given by the input tensor."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "floating; not integer or complex"
+        rank: "any"
+        shape: "any"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "same as input"
+    settings:
+      generator:
+        type: torch.Generator
+        default: "None (global default generator)"
+        requirement: "use an explicitly seeded generator; otherwise the global RNG state is consumed"
+      in_place_form:
+        value: none
+      like_form:
+        value: none
+    shape_rules:
+      - "output shape equals input shape"
+    dtype_rules:
+      - "input must be float16, bfloat16, float32, or float64"
+      - "integer and complex input are rejected"
+      - "input rates must be finite and non-negative"
+      - "outputs are non-negative integer-valued counts stored in the input dtype"
+    layout_rules:
+      - "strided CPU tensor verified; other layouts and devices unverified on the installed CPU-only build"
+    effects:
+      alias: fresh
+      mutation: none
+      state: "generator state"
+      randomness: "seeded random"
+      mode: invariant
+      value_semantics: count
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "floating rate tensor with finite non-negative entries"
+      consumers:
+        - "downstream consumers of count values"
+    representation:
+      rule_ids:
+        - random_seeded_factory
+        - poisson_count
+      notes: "Records PoissonBackward0 when input requires grad, but the observed backward returns zero. Not a training path despite the grad_fn. Record the seeded generator."
+    witness:
+      inputs:
+        - "input: float32[2, 3] filled with 2.0"
+        - "generator: manual_seed(0)"
+      checks:
+        - "output shape and dtype equal input"
+        - "all outputs are non-negative integer-valued"
+        - "same generator seed reproduces identical values"
+        - "negative rate raises"
+        - "NaN rate raises"
+        - "backward through input produces zero grads"
+
+combination_notes:
+  - "Use an explicit generator; do not rely on global RNG consumption order."
+  - "The zero-valued backward means this is not a training path."
+  - "Clamp or reject non-finite rates before this node; +inf produced an invalid large negative value in a probe."
+
+open_questions:
+  - "The docs require non-negative rates but do not define +inf behavior; torch 2.12.0+cpu returned -9.223372e18 for +inf, so finite-rate validation is required."
+  - "Exact CUDA and non-strided behavior is unverified on the installed CPU-only build."

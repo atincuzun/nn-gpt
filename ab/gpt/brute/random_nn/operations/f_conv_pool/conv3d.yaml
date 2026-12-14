@@ -1,0 +1,117 @@
+operation: torch.nn.functional.conv3d
+namespace: torch.nn.functional
+group: Convolution functions
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.functional.conv3d.html
+status: forward_operation
+forms:
+  - id: torch.nn.functional.conv3d/default
+    description: Cross-correlates a 3-D input with an explicit weight and optional bias using stride, padding, dilation and groups.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: same as weight and bias
+        rank: 4 or 5
+        shape: (N, C_in, D_in, H_in, W_in) or (C_in, D_in, H_in, W_in)
+        required: true
+      - name: weight
+        kind: tensor
+        dtype: same as input
+        rank: '5'
+        shape: (C_out, C_in/groups, kD, kH, kW)
+        required: true
+      - name: bias
+        kind: tensor or None
+        dtype: same as input
+        rank: '1'
+        shape: (C_out,)
+        required: false
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: same as input
+        shape: (N, C_out, D_out, H_out, W_out) or (C_out, D_out, H_out, W_out)
+    settings:
+      stride:
+        type: int or tuple of 3 ints
+        default: 1
+        domain: each entry >= 1
+      padding:
+        type: int, tuple of 3 ints, or str
+        default: 0
+        domain: each entry >= 0; 'valid' equals 0; 'same' requires stride=1 and preserves the input spatial extents
+      dilation:
+        type: int or tuple of 3 ints
+        default: 1
+        domain: each entry >= 1
+      groups:
+        type: int
+        default: 1
+        domain: '>= 1; C_in and C_out must both be divisible by groups'
+    shape_rules:
+      - D_out = floor((D_in + 2*padding[0] - dilation[0]*(weight.shape[2] - 1) - 1)/stride[0] + 1)
+      - H_out = floor((H_in + 2*padding[1] - dilation[1]*(weight.shape[3] - 1) - 1)/stride[1] + 1)
+      - W_out = floor((W_in + 2*padding[2] - dilation[2]*(weight.shape[4] - 1) - 1)/stride[2] + 1)
+      - rank 4 is unbatched (C_in, D_in, H_in, W_in); rank 5 is batched (N, C_in, D_in, H_in, W_in)
+      - C_in must equal weight.shape[1]*groups and C_out must equal weight.shape[0]
+      - weight spatial shape is (C_out, C_in/groups, kD, kH, kW); the kernel size is inferred from the weight, not from a setting
+      - bias must be None or shape (C_out,)
+      - padding='same' sets every output spatial extent equal to the input extent and is rejected when any stride entry is not 1 (verified)
+    dtype_rules:
+      - float16, bfloat16, float32 and float64 verified on CPU
+      - complex64 verified on CPU; complex32 and complex128 are documented but not probed
+      - int64 input, weight and bias accepted on CPU (verified, undocumented); bool input or weight rejected
+      - input, weight and bias must share a dtype; a float input with an integer weight raises RuntimeError (verified)
+    layout_rules:
+      - channels-first shape; axis 1 is the channel axis
+      - dense strided tensors accepted; channels_last was not probed for this rank
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real; complex when input, weight and bias are complex
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: fixed-window
+    needs:
+      producers:
+        - 'input: any tensor producer with C_in channels on axis 1 and rank 4 or 5 (or rank 4 unbatched)'
+        - 'weight: graph-owned parameter or constant of shape (C_out, C_in/groups, kD, kH, kW); creation ops such as torch.randn, torch.zeros, torch.ones or torch.full followed by optional reshape/permute'
+        - 'bias: optional graph-owned parameter or constant of shape (C_out,)'
+      consumers:
+        - activation, normalization, dropout, pooling, another convolution, or reshape/flatten consumers that accept the output rank
+        - the weight and bias ports are consumed only by this operation; they are not value outputs
+    representation:
+      rule_ids:
+        - conv3d_shape
+        - conv3d_channel_groups
+        - conv3d_explicit_weight_bias
+      notes: Bind the explicit weight and bias ports, the groups divisibility constraint, and the per-axis output formula. Weight and bias are inputs, never hidden module state. padding='same' is a setting value, not a separate shape rule.
+    witness:
+      inputs:
+        - float32[2, 4, 8, 10, 12]
+        - float32[6, 2, 3, 3, 3] with groups=2
+        - 'bias: float32[6]'
+      checks:
+        - output shape [2, 6, 6, 8, 10]
+        - output equals a direct cross-correlation for a small case
+        - gradient reaches input, weight and bias
+        - omitting bias is accepted and equals bias=0
+        - padding='same' with stride=2 raises RuntimeError
+        - C_in not divisible by groups raises RuntimeError
+combination_notes:
+  - A convolution consumes a weight produced by a graph-owned parameter or constant node; chaining two convolutions requires the first C_out to equal the second weight.shape[1]*groups.
+  - torch.nn.functional.conv3d applies only zero padding; padding_mode='reflect', 'replicate' or 'circular' must be a separate F.pad producer.
+  - padding='same' with stride != 1 is rejected (verified); use an explicit F.pad plus padding=0 if a strided same-size output is required.
+  - An unseeded random weight or bias producer makes the layer non-reproducible; record the seed or use a parameter.
+  - Complex input, weight and bias must all be complex; mixing real and complex operands is rejected.
+  - The output channel count C_out is the input channel requirement for the next convolution; the spatial extent change is governed by the formula above.
+  - Length-1 tuples are accepted as an undocumented broadcast for stride, padding and dilation on the probed ranks; the type field records the documented int-or-D-tuple form.
+open_questions:
+  - CUDA, MPS, float8, quantized dtypes, torch.compile, functorch/vmap, and second-order gradients were not tested; only a 2.12.0+cpu build was available.
+  - Non-contiguous input was probed only for the 2-D forms; other stride and memory-format combinations were not exhaustively tested.
+  - Integer convolution is accepted on CPU but is undocumented; integer bias and integer autograd were not probed.
+  - Complex32 and complex128 are documented but not probed; complex autograd conventions were not checked.
+  - The docs describe the kernel by kernel_size; the functional form has no kernel_size argument and infers it from weight.shape, which is the encoding used here.

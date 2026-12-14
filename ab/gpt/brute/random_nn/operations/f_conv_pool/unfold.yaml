@@ -1,0 +1,99 @@
+operation: torch.nn.functional.unfold
+namespace: torch.nn.functional
+group: Convolution functions
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.functional.unfold.html
+status: forward_operation
+forms:
+  - id: torch.nn.functional.unfold/default
+    description: Extracts sliding local blocks from an image-like tensor and lays each block out as one column of a 3-D tensor.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: floating point, complex, or bool
+        rank: 3 or 4
+        shape: (N, C, H, W) or (C, H, W)
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: 3 if the input is unbatched, otherwise 4
+        shape: (N, C*prod(kernel_size), L) or (C*prod(kernel_size), L)
+    settings:
+      kernel_size:
+        type: int or tuple of 2 ints
+        domain: each entry >= 1
+      dilation:
+        type: int or tuple of 2 ints
+        default: 1
+        domain: each entry >= 1
+      padding:
+        type: int or tuple of 2 ints
+        default: 0
+        domain: each entry >= 0
+      stride:
+        type: int or tuple of 2 ints
+        default: 1
+        domain: each entry >= 1
+    shape_rules:
+      - L = prod_d floor((spatial_in[d] + 2*padding[d] - dilation[d]*(kernel_size[d]-1) - 1)/stride[d] + 1)
+      - output axis 1 equals C*prod(kernel_size); the ordering is channel-major, then kernel position (verified with a small C=2 case)
+      - rank 3 input is unbatched (C, H, W); rank 4 input is batched (N, C, H, W) (3-D accepted, verified)
+      - only two spatial dimensions are supported by the implementation; the docs warning says 4-D input only, but 3-D unbatched input is accepted in 2.12.0 (verified)
+      - a kernel larger than the padded input extent raises RuntimeError
+    dtype_rules:
+      - float16, bfloat16, float32, float64 and complex64 verified on CPU
+      - int64 input rejected on CPU (im2col not implemented for Long); bool input accepted (verified)
+      - complex input produces a complex output
+    layout_rules:
+      - dense strided input accepted
+      - output elements may share internal storage according to the docs warning, so do not write in place to the output without cloning; the returned tensor is not an alias of the input on 2.12.0+cpu (verified)
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real; complex when the input is complex; bool when the input is bool
+      gradient: differentiable for floating and complex inputs; bool inputs are non-differentiable
+      data_dependent: false
+      token_mixing: fixed-window
+    needs:
+      producers:
+        - 'input: any image-like tensor producer with two spatial axes, such as convolution, pooling, reshape or permute'
+      consumers:
+        - fold with matching kernel_size, dilation, padding and stride
+        - linear or 1x1 convolution applied to the column axis, reductions over L, or reshape/permute consumers that reconstruct (N, C, kH, kW, L)
+        - the output is a fixed-window view of the input; downstream consumers see all positions in each window
+    representation:
+      rule_ids:
+        - unfold_shape
+        - unfold_block_count
+        - unfold_channel_major_order
+      notes: Encode unfold as the producer of sliding-block columns. The parameter tuple is matched to a later fold by a pair rule. The block-column ordering is channel-major and must be recorded for consumers that reshape the column axis.
+    witness:
+      inputs:
+        - 'input: float32[2, 3, 8, 8]'
+        - 'kernel_size: 3'
+        - 'padding: 1'
+        - 'stride: 1'
+        - 'dilation: 1'
+      checks:
+        - output shape [2, 27, 64]
+        - output column j equals the flattened patch at spatial block j
+        - 'channel-major ordering: rows 0..prod(k)-1 are channel 0, then channel 1, and so on'
+        - gradient reaches the input
+        - kernel_size=4 on a length-3 input raises RuntimeError
+combination_notes:
+  - Unfold produces columns that only a matching fold, a column-wise linear map, or an explicit reshape can consume; the column axis is not a feature axis until reshaped.
+  - Unfold followed by Fold is not the identity when windows overlap; when stride >= effective kernel size and the fold output_size matches, the pair reconstructs the input.
+  - 'The output has a fixed-window receptive field: every column contains all positions of one kernel window, so it mixes adjacent spatial positions.'
+  - The channel-major ordering means a consumer that reshapes to (N, C, kH, kW, L) must use the documented C-outer order, not the reverse.
+  - The docs warning says only 4-D input is supported, but 3-D unbatched input is accepted in 2.12.0+cpu (verified).
+  - The module docs say a length-1 tuple is replicated across spatial dimensions, but 2.12.0 rejects length-1 tuples for unfold (verified); only int or length-2 tuples are accepted.
+open_questions:
+  - CUDA, MPS, float8, quantized dtypes, torch.compile, functorch/vmap, and second-order gradients were not tested; only a 2.12.0+cpu build was available.
+  - Non-contiguous input and other spatial ranks were not exhaustively probed.
+  - The docs warning about overlapping internal storage was not reproduced on CPU; in-place writing to the output remains unsafe by contract.
+  - Boolean fold/unfold arithmetic is undocumented; an overlapping all-True case saturated, not counted.
+  - Integer input is rejected; boolean input is accepted but its arithmetic semantics were only probed on all-True cases.

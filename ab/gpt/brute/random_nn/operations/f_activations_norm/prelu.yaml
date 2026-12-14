@@ -1,0 +1,61 @@
+operation: prelu
+namespace: torch.nn.functional
+group: Non-linear activation functions
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.functional.prelu.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.functional.prelu/default
+    description: "Parametric ReLU: max(0, x) + weight * min(0, x), with a scalar or channel-wise learnable negative slope."
+    inputs:
+      - {name: input, kind: tensor, dtype: "float16, bfloat16, float32, float64", rank: ">= 0", shape: "[...]", required: true}
+      - {name: weight, kind: tensor, dtype: "same as input", rank: "0 or 1", shape: "scalar, [1], or [C]", required: true}
+    outputs:
+      - {name: output, kind: tensor, dtype: "same as input", rank: "same as input", shape: "[...]"}
+    settings: {}
+    shape_rules:
+      - "weight may be 0-dim, a length-1 vector, or a length-C vector"
+      - "C is input.size(1) when input rank >= 2, otherwise C = 1"
+      - "for rank >= 2, a length-C weight is applied per channel along axis 1"
+      - "for rank > 2, a 1-D weight expands to the input shape in a non-broadcasting way"
+      - "output shape equals input shape"
+    dtype_rules:
+      - "CPU 2.12.0 supports float16, bfloat16, float32, float64"
+      - "integer, bool, and complex inputs are rejected"
+      - "weight dtype must exactly match input dtype; type promotion is not supported"
+    layout_rules:
+      - "any strided layout accepted; the channel-wise expansion follows input strides"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "weight tensor of shape [], [1], or [C], same dtype as input"
+      consumers:
+        - "consumer must accept the same input shape"
+    representation:
+      rule_ids: [f_activations_norm.prelu.channel_slope, f_activations_norm.prelu.weight_shape]
+      notes: "The negative slope is the weight input, not a scalar setting. A length-1 weight is shared across all channels; a length-C weight selects a different slope per channel along axis 1. No in-place argument exists in 2.12."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 2]"
+        - "weight: float32[3] = [0.1, 0.2, 0.3]"
+      checks:
+        - "output shape [2, 3, 2]"
+        - "negative values in channel c are multiplied by weight[c]"
+        - "gradient reaches input and weight"
+        - "weight length 2 with C=3 raises RuntimeError"
+
+combination_notes:
+  - "The channel axis is fixed at 1; a transpose that moves channels changes the meaning of a length-C weight."
+  - "No normal broadcasting is used for the weight; do not substitute an arbitrary broadcastable tensor."
+open_questions:
+  - "The exact expansion order for rank > 2 and length-1 weights is implementation-specific; only the documented scalar/1-D contract is encoded."
+  - "Device support beyond CPU was not verified."

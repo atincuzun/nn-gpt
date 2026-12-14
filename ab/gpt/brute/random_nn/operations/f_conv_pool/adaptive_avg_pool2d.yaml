@@ -1,0 +1,76 @@
+operation: torch.nn.functional.adaptive_avg_pool2d
+namespace: torch.nn.functional
+group: Pooling functions
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.functional.adaptive_avg_pool2d.html
+status: forward_operation
+forms:
+  - id: torch.nn.functional.adaptive_avg_pool2d/default
+    description: Pools each channel to the requested 2-D output size by averaging over adaptive windows derived from the input and output extents.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: floating point
+        rank: 3 or 4
+        shape: (N, C, H_in, W_in) or (C, H_in, W_in)
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: same as input
+        shape: (N, C, H_out, W_out) or (C, H_out, W_out)
+    settings:
+      output_size:
+        type: int or tuple of 2 entries
+        domain: each entry is an int or None; None copies the corresponding input extent (verified)
+    shape_rules:
+      - output spatial shape equals output_size; None entries copy the corresponding input extent
+      - channels and rank are preserved
+      - output_size entries may exceed the corresponding input extents (verified for 1-D; the adaptive-window assignment then overlaps or repeats values)
+      - there is no kernel_size, stride, padding, dilation, ceil_mode or count_include_pad setting
+      - the adaptive window boundaries follow start = floor(i*in/out), end = ceil((i+1)*in/out); only the output extent is encoded as a hard equality
+      - a single int output_size means (o, o) (documented)
+    dtype_rules:
+      - float16, bfloat16, float32 and float64 verified on CPU
+      - int64, complex and bool inputs are rejected on CPU (verified)
+    layout_rules:
+      - dense strided input accepted; axis 1 is the channel axis
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: fixed-window
+    needs:
+      producers:
+        - 'input: any tensor producer with rank 3 or 4 whose axis 1 is the channel axis'
+      consumers:
+        - activation, normalization, dropout, convolution, or reshape/flatten consumers of the requested output size
+    representation:
+      rule_ids:
+        - adaptive_avg_pool2d_shape
+        - adaptive_pool_none_extent
+      notes: 'Store output_size, including None entries, and derive adaptive windows at runtime. Do not store a kernel size: the window depends on the input extent and the output index.'
+    witness:
+      inputs:
+        - float32[2, 3, 8, 9]
+        - output_size=(4, None)
+      checks:
+        - output shape [2, 3, 4, 9]
+        - output equals the mean of the adaptive window for a small case
+        - gradient reaches the input
+        - None entries copy the input extent
+combination_notes:
+  - Adaptive pooling has no kernel, stride or padding; downstream code cannot recover a fixed kernel from the settings.
+  - When output_size is 1 on every spatial axis, the whole spatial extent is pooled and the operation is sequence-wide.
+  - None entries copy the input extent, so the output shape depends on the input shape and must stay symbolic in the registry.
+  - A consumer that needs a fixed spatial size must set output_size explicitly; a None entry defers the size to the producer.
+open_questions:
+  - CUDA, MPS, float8, quantized dtypes, torch.compile, functorch/vmap, and second-order gradients were not tested; only a 2.12.0+cpu build was available.
+  - The exact adaptive-window assignment when output_size exceeds the input extent is not documented in detail; only the output shape was probed.
+  - Non-contiguous and channels_last layouts were not exhaustively probed.
+  - The functional documentation omits None entries, but the module documentation defines them and 2.12.0 accepts them (verified).

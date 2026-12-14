@@ -1,0 +1,124 @@
+operation: instance_norm
+namespace: torch.nn.functional
+group: Non-linear activation functions
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.functional.instance_norm.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.functional.instance_norm/input_stats
+    description: "Normalize each (sample, channel) plane using statistics computed from its own spatial elements; optionally update running statistics."
+    inputs:
+      - {name: input, kind: tensor, dtype: "float16, bfloat16, float32, float64", rank: ">= 3", shape: "[N, C, ...]", required: true}
+      - {name: running_mean, kind: tensor, dtype: "same as input", rank: "1", shape: "[C]", required: false}
+      - {name: running_var, kind: tensor, dtype: "same as input", rank: "1", shape: "[C]", required: false}
+      - {name: weight, kind: tensor, dtype: "same as input", rank: "1", shape: "[C]", required: false}
+      - {name: bias, kind: tensor, dtype: "same as input", rank: "1", shape: "[C]", required: false}
+    outputs:
+      - {name: output, kind: tensor, dtype: "same as input", rank: "same as input", shape: "[N, C, ...]"}
+    settings:
+      use_input_stats: {type: bool, required: true, domain: "true for this form"}
+      momentum: {type: float, default: 0.1}
+      eps: {type: float, default: 0.00001}
+    shape_rules:
+      - "rank >= 3; channel axis is 1; remaining axes are spatial"
+      - "at least one spatial axis is required; rank 2 is rejected"
+      - "statistics are computed per (N, C) over all spatial axes"
+      - "running_mean, running_var, weight, and bias each have length C"
+      - "running_mean and running_var must be both present or both absent"
+      - "with running statistics present, each is updated in place"
+    dtype_rules:
+      - "CPU 2.12.0 supports float16, bfloat16, float32, float64"
+      - "integer and complex inputs are rejected; optional tensors must match input dtype"
+    layout_rules:
+      - "any strided layout accepted; output may be contiguous even when input is channels-last"
+    effects:
+      alias: fresh
+      mutation: none
+      state:
+        - running statistics
+      randomness: none
+      mode: train-only
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: "each output depends on all spatial elements of its (sample, channel) plane"
+      token_mixing: "sequence-wide when spatial axes include the token axis"
+    needs:
+      producers:
+        - "optional running_mean and running_var buffers of shape [C]"
+        - "optional weight and bias tensors of shape [C]"
+      consumers:
+        - "consumer must accept [N, C, ...]"
+    representation:
+      rule_ids: [f_activations_norm.instance_norm.per_instance_channel_stats]
+      notes: "Equivalent normalization grouping to GroupNorm with num_groups=C, but with optional running statistics. use_input_stats is a plain function argument; it is independent of module.train()/eval()."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 4]"
+        - "running_mean: float32[3] = zeros"
+        - "running_var: float32[3] = ones"
+      checks:
+        - "output shape [2, 3, 4]"
+        - "per-(sample, channel) mean over the spatial axis is approximately 0 and biased variance approximately 1"
+        - "running statistics change in place when supplied"
+        - "gradient reaches input, weight, and bias"
+
+  - id: torch.nn.functional.instance_norm/running_stats
+    description: "Normalize each (sample, channel) plane using supplied running statistics; no input-derived statistics and no running-stat update."
+    inputs:
+      - {name: input, kind: tensor, dtype: "float16, bfloat16, float32, float64", rank: ">= 3", shape: "[N, C, ...]", required: true}
+      - {name: running_mean, kind: tensor, dtype: "same as input", rank: "1", shape: "[C]", required: true}
+      - {name: running_var, kind: tensor, dtype: "same as input", rank: "1", shape: "[C]", required: true}
+      - {name: weight, kind: tensor, dtype: "same as input", rank: "1", shape: "[C]", required: false}
+      - {name: bias, kind: tensor, dtype: "same as input", rank: "1", shape: "[C]", required: false}
+    outputs:
+      - {name: output, kind: tensor, dtype: "same as input", rank: "same as input", shape: "[N, C, ...]"}
+    settings:
+      use_input_stats: {type: bool, required: true, domain: "false for this form"}
+      momentum: {type: float, default: 0.1, domain: "ignored when use_input_stats=false"}
+      eps: {type: float, default: 0.00001}
+    shape_rules:
+      - "rank >= 3; channel axis is 1"
+      - "running_mean and running_var are required"
+      - "normalization is per element using the supplied running statistics"
+    dtype_rules:
+      - "CPU 2.12.0 supports float16, bfloat16, float32, float64"
+      - "integer and complex inputs are rejected; optional tensors must match input dtype"
+    layout_rules:
+      - "any strided layout accepted"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: eval-only
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "running_mean and running_var buffers of shape [C]"
+        - "optional weight and bias tensors of shape [C]"
+      consumers:
+        - "consumer must accept [N, C, ...]"
+    representation:
+      rule_ids: [f_activations_norm.instance_norm.eval_running_stats]
+      notes: "Same element-wise formula as eval batch_norm. Missing running statistics raise an error."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 4]"
+        - "running_mean: float32[3] = zeros"
+        - "running_var: float32[3] = ones"
+      checks:
+        - "output shape [2, 3, 4]"
+        - "running statistics are unchanged"
+        - "output equals (input - running_mean)/sqrt(running_var+eps) with weight=1 and bias=0"
+        - "use_input_stats=False with missing statistics raises an error"
+
+combination_notes:
+  - "The channel axis is fixed at 1; a transpose that moves channels changes the per-plane grouping."
+  - "Do not confuse use_input_stats with module mode; it directly selects the statistics source."
+  - "input_stats updates buffers that running_stats reads."
+open_questions:
+  - "CUDA and other device support was not verified in this CPU-only build."
+  - "The module docs mention (C, H, W) support, but the functional form requires a batch-like rank and at least one spatial axis; only the verified functional behavior is encoded."

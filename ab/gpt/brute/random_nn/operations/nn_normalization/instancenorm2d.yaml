@@ -1,0 +1,424 @@
+operation: torch.nn.InstanceNorm2d
+namespace: torch.nn
+group: Normalization Layers
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.InstanceNorm2d.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.InstanceNorm2d/no_running_stats
+    description: "Normalizes each sample and channel over the trailing spatial axes with that instance's biased statistics; train and eval behave identically when track_running_stats is false."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "3 or 4"
+        shape: "(C, H, W) unbatched or (N, C, H, W)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "same as input"
+        shape: "(C, H, W) or (N, C, H, W)"
+    settings:
+      num_features:
+        type: int
+        domain: ">= 1"
+      eps:
+        type: float
+        default: 1.0e-05
+      momentum:
+        type: float
+        default: 0.1
+        domain: "not used when track_running_stats is false"
+      affine:
+        type: bool
+        default: false
+      track_running_stats:
+        type: bool
+        default: false
+        domain: "false in this form"
+      bias:
+        type: bool
+        default: true
+        domain: "used only when affine is true"
+    shape_rules:
+      - "rank 4 is batched (N, C, H, W); rank 3 is treated as unbatched (C, H, W)"
+      - "axis 1 must equal num_features for rank 4"
+      - "output shape equals input shape"
+    dtype_rules:
+      - "float16, bfloat16, float32 and float64 accepted on CPU"
+      - "with affine=true the parameters must match the input dtype"
+      - "integer and complex inputs rejected"
+    layout_rules:
+      - "dense strided input; channels are axis 1 for rank 4 and axis 0 for rank 3"
+    effects:
+      alias: fresh
+      mutation: none
+      state:
+        - "weight if affine"
+        - "bias if affine and bias"
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: "none for a standard spatial layout inside one token; sequence-wide if H or W represents a sequence axis"
+    needs:
+      producers:
+        - "tensor with a spatial extent large enough to compute a variance"
+      consumers:
+        - "any consumer accepting the same shape and dtype"
+    representation:
+      rule_ids:
+        - instance_norm2d_no_stats
+      notes: "Statistics are per (sample, channel) over H and W. Unbatched rank-3 input is reshaped internally."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 4, 5]"
+      checks:
+        - "output shape [2, 3, 4, 5]"
+        - "each (sample, channel) slice has mean approximately 0 and biased variance approximately 1 before affine"
+        - "gradient reaches input, and weight and bias when affine=true"
+
+  - id: torch.nn.InstanceNorm2d/running_stats_train
+    description: "Training form with track_running_stats=true; normalizes with instance statistics and updates running_mean and running_var."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "4"
+        shape: "(N, C, H, W)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "4"
+        shape: "(N, C, H, W)"
+    settings:
+      num_features:
+        type: int
+        domain: ">= 1"
+      eps:
+        type: float
+        default: 1.0e-05
+      momentum:
+        type: float
+        default: 0.1
+      affine:
+        type: bool
+        default: false
+      track_running_stats:
+        type: bool
+        default: false
+        domain: "true in this form"
+      bias:
+        type: bool
+        default: true
+        domain: "used only when affine is true"
+    shape_rules:
+      - "rank 4 (N, C, H, W); axis 1 must equal num_features"
+      - "output shape equals input shape"
+    dtype_rules:
+      - "same dtype rules as the no-running-stats form"
+    layout_rules:
+      - "dense strided input"
+    effects:
+      alias: fresh
+      mutation: none
+      state:
+        - "weight if affine"
+        - "bias if affine and bias"
+        - "running_mean"
+        - "running_var"
+        - "num_batches_tracked (allocated but not incremented in 2.12.0+cpu)"
+      randomness: none
+      mode: train-only
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: "none for a standard spatial layout inside one token; sequence-wide if H or W represents a sequence axis"
+    needs:
+      producers:
+        - "tensor with axis 1 equal to num_features"
+      consumers:
+        - "the eval form that reads the updated running statistics"
+    representation:
+      rule_ids:
+        - instance_norm2d_running_train
+      notes: "Running statistics are updated from per-instance spatial statistics. num_batches_tracked stays at 0 after forward in this build."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 4, 5]"
+      checks:
+        - "output shape [2, 3, 4, 5]"
+        - "running_mean and running_var change"
+        - "num_batches_tracked stays 0"
+
+  - id: torch.nn.InstanceNorm2d/running_stats_eval
+    description: "Evaluation form with track_running_stats=true; normalizes each channel with the stored running statistics instead of the instance statistics."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "4"
+        shape: "(N, C, H, W)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "4"
+        shape: "(N, C, H, W)"
+    settings:
+      num_features:
+        type: int
+        domain: ">= 1"
+      eps:
+        type: float
+        default: 1.0e-05
+      momentum:
+        type: float
+        default: 0.1
+        domain: "not used in this form"
+      affine:
+        type: bool
+        default: false
+      track_running_stats:
+        type: bool
+        default: false
+        domain: "true in this form"
+      bias:
+        type: bool
+        default: true
+    shape_rules:
+      - "rank 4 (N, C, H, W); axis 1 must equal num_features"
+      - "output shape equals input shape"
+    dtype_rules:
+      - "same dtype rules as the no-running-stats form"
+    layout_rules:
+      - "dense strided input"
+    effects:
+      alias: fresh
+      mutation: none
+      state:
+        - "weight if affine (read)"
+        - "bias if affine and bias (read)"
+        - "running_mean (read)"
+        - "running_var (read)"
+      randomness: none
+      mode: eval-only
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: "none: uses only the stored per-channel statistics"
+    needs:
+      producers:
+        - "tensor with axis 1 equal to num_features"
+      consumers:
+        - "inference consumers that expect fixed per-channel normalization"
+    representation:
+      rule_ids:
+        - instance_norm2d_running_eval
+      notes: "Select only when module.training is false and track_running_stats is true; the running buffers must exist."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 4, 5]"
+        - "running_mean: float32[3] from a prior training pass"
+        - "running_var: float32[3] from a prior training pass"
+      checks:
+        - "output shape [2, 3, 4, 5]"
+        - "output matches manual normalization with running_mean and running_var"
+        - "running statistics are unchanged"
+
+  - id: torch.nn.functional.instance_norm/input_stats
+    description: "Functional instance normalization with use_input_stats=true; computes per-instance spatial statistics and updates supplied running statistics."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: ">= 3"
+        shape: "(N, C, *)"
+        required: true
+      - name: running_mean
+        kind: "tensor or None"
+        dtype: same as input
+        rank: "1"
+        shape: "(C,)"
+        required: false
+      - name: running_var
+        kind: "tensor or None"
+        dtype: same as input
+        rank: "1"
+        shape: "(C,)"
+        required: false
+      - name: weight
+        kind: "tensor or None"
+        dtype: same as input
+        rank: "1"
+        shape: "(C,)"
+        required: false
+      - name: bias
+        kind: "tensor or None"
+        dtype: same as input
+        rank: "1"
+        shape: "(C,)"
+        required: false
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "same as input"
+        shape: "(N, C, *)"
+    settings:
+      use_input_stats:
+        type: bool
+        default: true
+      momentum:
+        type: float
+        default: 0.1
+      eps:
+        type: float
+        default: 1.0e-05
+    shape_rules:
+      - "the functional requires rank >= 3"
+      - "statistics are per (sample, channel) over all trailing axes"
+      - "running tensors, weight and bias must have length equal to the channel count"
+    dtype_rules:
+      - "floating point input; all tensor arguments must share the input dtype"
+    layout_rules:
+      - "dense strided input; channel axis is axis 1"
+    effects:
+      alias: fresh
+      mutation: "in-place update of supplied running_mean and running_var"
+      state:
+        - "running_mean if supplied"
+        - "running_var if supplied"
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: "none for spatial axes inside one token; sequence-wide if the trailing axes span a sequence"
+    needs:
+      producers:
+        - "tensor with channel axis 1"
+      consumers:
+        - "ops that accept the same shape"
+    representation:
+      rule_ids:
+        - instance_norm_functional_input_stats
+      notes: "The module reshapes rank-3 unbatched input before calling the functional."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 4, 5]"
+        - "running_mean: float32[3] zeros"
+        - "running_var: float32[3] ones"
+      checks:
+        - "output shape [2, 3, 4, 5]"
+        - "running statistics are modified in place"
+        - "gradient reaches input and affine tensors"
+
+  - id: torch.nn.functional.instance_norm/running_stats
+    description: "Functional instance normalization with use_input_stats=false; normalizes with the supplied running statistics and does not update them."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: ">= 3"
+        shape: "(N, C, *)"
+        required: true
+      - name: running_mean
+        kind: tensor
+        dtype: same as input
+        rank: "1"
+        shape: "(C,)"
+        required: true
+      - name: running_var
+        kind: tensor
+        dtype: same as input
+        rank: "1"
+        shape: "(C,)"
+        required: true
+      - name: weight
+        kind: "tensor or None"
+        dtype: same as input
+        rank: "1"
+        shape: "(C,)"
+        required: false
+      - name: bias
+        kind: "tensor or None"
+        dtype: same as input
+        rank: "1"
+        shape: "(C,)"
+        required: false
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "same as input"
+        shape: "(N, C, *)"
+    settings:
+      use_input_stats:
+        type: bool
+        default: true
+        domain: "false in this form"
+      momentum:
+        type: float
+        default: 0.1
+        domain: "not used in this form"
+      eps:
+        type: float
+        default: 1.0e-05
+    shape_rules:
+      - "the functional requires rank >= 3"
+      - "running_mean and running_var are required"
+    dtype_rules:
+      - "floating point input; all tensor arguments must share the input dtype"
+    layout_rules:
+      - "dense strided input; channel axis is axis 1"
+    effects:
+      alias: fresh
+      mutation: none
+      state:
+        - "running_mean (read)"
+        - "running_var (read)"
+        - "weight if supplied (read)"
+        - "bias if supplied (read)"
+      randomness: none
+      mode: eval-only
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: "none: uses only the supplied per-channel statistics"
+    needs:
+      producers:
+        - "tensor with channel axis 1 matching the supplied statistics"
+      consumers:
+        - "inference consumers that expect fixed per-channel normalization"
+    representation:
+      rule_ids:
+        - instance_norm_functional_running_stats
+      notes: "Equivalent to the module eval form with track_running_stats=true."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 4, 5]"
+        - "running_mean: float32[3] from a prior training pass"
+        - "running_var: float32[3] from a prior training pass"
+      checks:
+        - "output shape [2, 3, 4, 5]"
+        - "output equals the module eval form with the same buffers"
+        - "running statistics are unchanged"
+
+combination_notes:
+  - "The module accepts rank-3 input as unbatched (C, H, W); the functional requires rank >= 3 and expects the channel axis at 1."
+  - "track_running_stats=true changes the eval behavior from instance statistics to stored statistics."
+  - "H and W are reduced under one statistic per channel; if they encode sequence positions, tokens are mixed."
+  - "InstanceNorm2d and GroupNorm with num_groups=num_channels agree over (C, H, W) but differ in parameter shape conventions."
+  - "num_batches_tracked is created but not incremented by this module in 2.12.0+cpu."
+
+open_questions:
+  - "CUDA, fused-kernel selection, float8, and quantized behavior not tested; only a CPU build was available."
+  - "Second-order gradients and functorch/vmap/torch.compile behavior not tested."
+  - "Whether any layout-specific kernel treats the unbatched rank-3 path differently was not checked."

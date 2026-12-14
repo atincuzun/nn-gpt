@@ -1,0 +1,66 @@
+operation: torch.diagflat
+namespace: torch
+group: Other Operations
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.diagflat.html
+status: forward_operation
+
+forms:
+  - id: torch.diagflat/default
+    description: "Flattens the input and places it on the diagonal of a square matrix."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "any"
+        rank: ">= 0"
+        shape: "[...]"
+        required: true
+    outputs:
+      - name: matrix
+        kind: tensor
+        dtype: "same as input"
+        rank: "2"
+        shape: "[numel + |offset|, numel + |offset|]"
+    settings:
+      offset:
+        type: int
+        default: 0
+    shape_rules:
+      - "input is flattened in row-major order before embedding"
+      - "output is square with size numel(input) + |offset|"
+      - "0-D input yields a 1x1 matrix for offset=0"
+    dtype_rules:
+      - "dtype is preserved, including integer and complex dtypes"
+    layout_rules:
+      - "fresh strided matrix; off-diagonal entries are zero"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers:
+        - "matrix consumers"
+    representation:
+      rule_ids:
+        - diagflat_shape
+      notes: "Equivalent to torch.diag(input.reshape(-1), offset). All input dimensions are collapsed, so the original layout is not preserved."
+    witness:
+      inputs:
+        - "input: float32[2, 2] = [[1, 2], [3, 4]], offset: 0"
+      checks:
+        - "output shape [4, 4]"
+        - "diagonal is [1, 2, 3, 4]"
+        - "offset=1 gives shape [5, 5]"
+        - "a 3-D input is flattened to numel entries"
+
+combination_notes:
+  - "Flattening loses axis structure; use diag_embed when the last axis is the intended diagonal."
+  - "No out= overload is exposed."
+
+open_questions: []

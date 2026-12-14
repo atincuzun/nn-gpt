@@ -1,0 +1,82 @@
+operation: aminmax
+namespace: torch
+group: Reduction Ops
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.aminmax.html
+status: forward_operation
+forms:
+- id: torch.aminmax/dim
+  description: Returns a named tuple (min, max) over the selected dimension or over all elements.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: floating point, integer, or bool
+    rank: '>= 0'
+    shape: '[*]'
+    required: true
+  outputs:
+  - name: min
+    kind: tensor
+    dtype: same as input
+    rank: same as input with reduced dims removed or size 1
+    shape: '[*]'
+  - name: max
+    kind: tensor
+    dtype: same as input
+    rank: same as input with reduced dims removed or size 1
+    shape: '[*]'
+  settings:
+    dim:
+      type: int or null
+      default: null
+      keyword_only: true
+    keepdim:
+      type: bool
+      default: false
+    out:
+      type: tensor or tuple of tensors or null
+      default: null
+  shape_rules:
+  - dim=None reduces all dimensions and keepdim=True returns shape [1]*input.rank
+  - dim is keyword-only; passing it positionally raises TypeError
+  - Both outputs have the same shape
+  dtype_rules:
+  - NaN propagates to both outputs if any reduced element is NaN
+  - Empty reduced slices raise; the operation has no identity
+  - Complex input is not implemented on CPU 2.12; bool, integer, float16 and bfloat16 are preserved
+  layout_rules:
+  - any strided layout accepted
+  effects:
+    alias: fresh
+    mutation: out= destination (optional)
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: selected values depend on data; output shapes are fixed
+    token_mixing: sequence-wide
+  needs:
+    producers:
+    - input must have at least one element in every reduced slice
+    consumers:
+    - two real outputs; no index output is produced
+  representation:
+    rule_ids:
+    - reduction_aminmax
+    notes: Encode one tuple output with ordered fields min then max. Both outputs are differentiable.
+  witness:
+    inputs:
+    - 'input: float32[2,3] = [[1,2,3],[4,5,6]]'
+    checks:
+    - dim=1 returns min [1, 4] and max [3, 6]
+    - dim=1, keepdim=True returns shapes [2,1]
+    - dim=None returns 0-D min 1.0 and max 6.0
+combination_notes:
+- Both outputs are real tensors and can feed separate downstream paths
+- Empty reduced slices raise
+- dim is keyword-only and must be an int, not a tuple
+- keepdim=True with dim=None keeps the full rank with all dims set to 1
+open_questions:
+- Gradient distribution among tied minima or maxima is not documented
+- Complex inputs are rejected on CPU 2.12
+- Behavior for dim=() is rejected because dim must be an int

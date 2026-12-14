@@ -1,0 +1,102 @@
+operation: torch.linalg.vector_norm
+namespace: torch.linalg
+group: torch.linalg
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.linalg.vector_norm.html
+status: forward_operation
+
+forms:
+  - id: torch.linalg.vector_norm/default
+    description: "Vector norm over one axis or a tuple of axes, or over all axes when dim is None."
+    inputs:
+      - name: x
+        kind: tensor
+        dtype: "float16, bfloat16, float32, float64, complex64, or complex128"
+        rank: "any, including 0"
+        shape: "any"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "real dtype; if dtype= is given, that real dtype"
+        rank: "reduced rank"
+        shape: "remaining axes, or a scalar when all axes are reduced"
+    settings:
+      ord:
+        type: "int or float"
+        default: 2
+        domain: "2, inf, -inf, 0, or any finite numeric value; strings are rejected"
+      dim:
+        type: "int, tuple of ints, or None"
+        default: null
+        domain: "None flattens all axes; an int or tuple selects the reduced axes"
+      keepdim:
+        type: bool
+        default: false
+        domain: "true keeps each reduced axis as size 1"
+      dtype:
+        type: "torch.dtype or None"
+        default: null
+        domain: "cast before computing; real for real input, real or complex for complex input"
+      out:
+        type: "tensor or None"
+        default: null
+        domain: "optional destination matching the output"
+    shape_rules:
+      - "dim=None flattens the whole tensor before taking the norm"
+      - "an int dim removes that axis; a tuple removes all named axes"
+      - "keepdim=true replaces each reduced axis with size 1"
+      - "a 0-D input with dim=None returns a scalar"
+      - "cost is O(number of reduced elements)"
+    dtype_rules:
+      - "float16, bfloat16, float32, float64, complex64 and complex128 verified on CPU"
+      - "integer and bool inputs are rejected"
+      - "complex input returns a real output"
+      - "dtype= must be real for real input; complex dtype is accepted only for complex input and returns its real counterpart"
+    layout_rules:
+      - "dense strided input; flattening includes all elements and memory order does not affect the result"
+    effects:
+      alias: fresh
+      mutation: "out= destination when out is provided; otherwise none"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: "differentiable for nonzero ord; ord=0 returned no gradient path in the probe"
+      data_dependent: false
+      token_mixing: "none when the reduced axes lie inside one token; sequence-wide if the reduced axes include the token or sequence axis"
+    needs:
+      producers:
+        - "tensor of a supported floating or complex dtype"
+      consumers:
+        - "consumers of a real scalar or reduced-shape tensor"
+    representation:
+      rule_ids:
+        - vector_norm_flatten_default
+        - vector_norm_ord_numeric
+        - vector_norm_dtype_cast
+      notes: "Unlike linalg.norm, this op always treats the selected axes as one vector, even when two axes are given. ord must be numeric; 'fro' and 'nuc' raise TypeError."
+    witness:
+      inputs:
+        - "a: float32[9]"
+        - "B: float32[3, 3]"
+        - "C: complex64[2, 3, 4]"
+      checks:
+        - "vector_norm(a) returns a scalar 2-norm"
+        - "vector_norm(B) flattens all nine entries and returns a scalar"
+        - "vector_norm(B, dim=(1, 2)) on a 3-D input reduces both axes"
+        - "ord=0 returns the count of nonzero entries as a float"
+        - "ord='fro' raises TypeError"
+        - "int input raises"
+        - "complex input with dtype=complex128 returns float64"
+        - "gradient reaches the input"
+
+combination_notes:
+  - "The all-axes flatten default can mix tokens; use an explicit feature-only dim in a per-token gate."
+  - "The output is real even for complex input."
+  - "ord=0 is a count, not a smooth norm; the probe produced a floating output with no gradient path."
+  - "dim and keepdim are part of the shape contract."
+
+open_questions:
+  - "The docs list a 'fro'/'nuc' ord in the signature description but the build rejects strings; only numeric ord was probed."
+  - "Mixed real/complex dtype casting rules for every combination were not exhaustively tested."
+  - "Only torch 2.12.0+cpu was probed; CUDA, MPS, float8 and sparse behavior were not tested."

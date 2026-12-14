@@ -1,0 +1,85 @@
+operation: torch.nn.RNNBase
+namespace: torch.nn
+group: Recurrent Layers
+docs: https://github.com/pytorch/pytorch/blob/v2.9.1/torch/nn/modules/rnn.py
+status: support
+
+forms:
+  - id: torch.nn.RNNBase/base-class
+    description: "Shared base class that builds RNN, LSTM, or GRU parameter sets and weight/bias tensors; it defines no forward computation of its own."
+    inputs: []
+    outputs: []
+    settings:
+      mode:
+        type: str
+        domain: "'RNN_TANH', 'RNN_RELU', 'LSTM', or 'GRU'"
+      input_size:
+        type: int
+        domain: ">= 1"
+      hidden_size:
+        type: int
+        domain: ">= 1"
+      num_layers:
+        type: int
+        domain: ">= 1"
+        default: 1
+      bias:
+        type: bool
+        default: true
+      batch_first:
+        type: bool
+        default: false
+      dropout:
+        type: float
+        domain: "[0, 1)"
+        default: 0.0
+      bidirectional:
+        type: bool
+        default: false
+      proj_size:
+        type: int
+        domain: "0 or 1 <= proj_size < hidden_size"
+        default: 0
+    shape_rules:
+      - "No forward shape rules; the constructor creates parameter tensors only"
+      - "weight_ih_l[k] and weight_hh_l[k] shapes follow the selected mode and direction count"
+      - "proj_size is accepted by the constructor but only LSTM subclasses forward with projections"
+    dtype_rules:
+      - "Parameters use the dtype and device passed through factory_kwargs"
+      - "float and non-float dtypes are accepted at construction; forward validation belongs to subclasses"
+    layout_rules:
+      - "Not applicable: no tensor input or output is accepted"
+    effects:
+      alias: fresh
+      mutation: none
+      state:
+        - "parameters: weight_ih_l[k], weight_hh_l[k], bias_ih_l[k], bias_hh_l[k], plus weight_hr_l[k] when proj_size > 0"
+      randomness: none
+      mode: invariant
+      value_semantics: other
+      gradient: non-differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers:
+        - "RNN, LSTM, and GRU subclass this class and provide forward"
+    representation:
+      rule_ids:
+        - rnn_base_support
+      notes: "Registry support entry only; never offer it as a forward candidate. Use it to share constructor schema and parameter naming with subclasses."
+    witness:
+      inputs:
+        - "construct nn.RNNBase(mode='LSTM', input_size=4, hidden_size=5)"
+      checks:
+        - "construction succeeds"
+        - "parameters named weight_ih_l0, weight_hh_l0, bias_ih_l0, bias_hh_l0 exist"
+        - "calling forward raises NotImplementedError ('missing the required forward function')"
+
+combination_notes:
+  - "Subclasses RNN, LSTM, and GRU define forward; RNNBase must not be composed as an operation itself."
+  - "Mode selects parameter packing (RNN, LSTM, or GRU), so a parameter set built for one mode is incompatible with another."
+
+open_questions:
+  - "No forward-able mode was found in torch 2.12.0+cpu; whether any build overrides RNNBase.forward was not checked."
+  - "The docs have no generated RNNBase page; the source link is used as the documentation reference."

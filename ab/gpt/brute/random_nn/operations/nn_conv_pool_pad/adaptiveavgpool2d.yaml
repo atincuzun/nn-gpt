@@ -1,0 +1,71 @@
+operation: torch.nn.AdaptiveAvgPool2d
+namespace: torch.nn
+group: Pooling layers
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.nn.AdaptiveAvgPool2d.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.AdaptiveAvgPool2d/default
+    description: Averages each adaptive 2-D window so that the last two axes become the requested size.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "floating point or complex64"
+        rank: ">= 3 (last two axes are spatial)"
+        shape: "(C, H_in, W_in) or (N, C, H_in, W_in); higher leading ranks are also accepted"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input; complex64 only when both spatial outputs are 1"
+        rank: "same as input"
+        shape: "leading axes preserved, last two axes equal (S0, S1)"
+    settings:
+      output_size:
+        type: "int, tuple[int, int], or tuple with None entries"
+        domain: "int >= 1 applies to both axes; None keeps that input size; 0 produces an empty axis"
+    shape_rules:
+      - "output spatial axes are exactly the requested values; None copies the corresponding input size"
+      - "leading axes, including any extra batch-like axes, are preserved"
+      - "adaptive windows partition each input axis; output may be larger than input"
+    dtype_rules:
+      - "float16, bfloat16, float32, float64 verified on CPU"
+      - "complex64 is accepted only when every spatial output size is 1 (global mean); larger outputs reject complex input in 2.12"
+      - "integer input is rejected because the internal mean cannot infer an integer output dtype"
+    layout_rules:
+      - "any strided layout accepted; result is dense and fresh"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: fixed-window
+    needs:
+      producers:
+        - "a reshape of one token into (C, H_in, W_in) or a compatible channel-first map"
+      consumers:
+        - "flatten/reshape back to one vector per token, or a later layer expecting fixed spatial sizes"
+    representation:
+      rule_ids:
+        - adaptiveavgpool2d_shape
+      notes: "Catalog tag F: keep both spatial axes inside one token. None entries mean 'keep input size' and must be resolved from the producer shape at build time."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 8, 8]"
+      checks:
+        - "AdaptiveAvgPool2d(4) -> float32[2, 3, 4, 4]"
+        - "AdaptiveAvgPool2d((None, 4)) -> float32[2, 3, 8, 4]"
+        - "output is finite and gradient reaches the input"
+
+combination_notes:
+  - "Because leading axes are preserved, a 5-D input silently works and yields a 5-D output; the generator should not rely on this undocumented rank."
+  - "A None entry couples the output shape to the producer's current spatial size, so it must be resolved before shape checking downstream."
+  - "The 2-D adaptive maximum pool is stricter about rank than this average pool."
+
+open_questions:
+  - "Ranks above 4 are accepted in 2.12 but are not documented; stability is unknown."
+  - "output_size=0 returns an empty axis; registry policy is undecided."

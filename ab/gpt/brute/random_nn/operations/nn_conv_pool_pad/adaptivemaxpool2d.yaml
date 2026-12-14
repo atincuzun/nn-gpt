@@ -1,0 +1,131 @@
+operation: torch.nn.AdaptiveMaxPool2d
+namespace: torch.nn
+group: Pooling layers
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.nn.AdaptiveMaxPool2d.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.AdaptiveMaxPool2d/default
+    description: Takes the maximum over each adaptive 2-D window so that the last two axes become the requested size.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "floating point"
+        rank: "3 or 4"
+        shape: "(C, H_in, W_in) or (N, C, H_in, W_in)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "(C, S0, S1) or (N, C, S0, S1)"
+    settings:
+      output_size:
+        type: "int, tuple[int, int], or tuple with None entries"
+        domain: "int >= 1 applies to both axes; None keeps that input size; 0 returns an empty axis"
+    shape_rules:
+      - "output spatial axes are exactly the requested values; None copies the corresponding input size"
+      - "leading axes are preserved; output may be larger than input"
+      - "exactly 3-D or 4-D input is accepted"
+    dtype_rules:
+      - "float16, bfloat16, float32, float64 verified on CPU"
+      - "integer and complex inputs are rejected by adaptive_max_pool2d"
+    layout_rules:
+      - "any strided layout accepted; result is dense and fresh"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: fixed-window
+    needs:
+      producers:
+        - "a reshape of one token into (C, H_in, W_in)"
+      consumers:
+        - "flatten/reshape back to one vector per token"
+    representation:
+      rule_ids:
+        - adaptivemaxpool2d_shape
+      notes: "Catalog tag F: keep both spatial axes inside one token. Unlike the adaptive average pool, this form rejects rank > 4."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 8, 8]"
+      checks:
+        - "AdaptiveMaxPool2d(1) -> float32[2, 3, 1, 1]"
+        - "AdaptiveMaxPool2d((None, 4)) -> float32[2, 3, 8, 4]"
+        - "output is finite and gradient reaches the input"
+
+  - id: torch.nn.AdaptiveMaxPool2d/return_indices
+    description: Adaptive 2-D max pooling that also returns the flat input position of each maximum.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "floating point"
+        rank: "3 or 4"
+        shape: "(C, H_in, W_in) or (N, C, H_in, W_in)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "(C, S0, S1) or (N, C, S0, S1)"
+      - name: indices
+        kind: tensor
+        dtype: int64
+        rank: "same as output"
+        shape: "same shape as output; values are flat positions in [0, H_in*W_in)"
+    settings:
+      output_size:
+        type: "int, tuple[int, int], or tuple with None entries"
+        domain: "int >= 1 applies to both axes; None keeps that input size"
+      return_indices:
+        type: bool
+        default: true
+        domain: "fixed true for this form"
+    shape_rules:
+      - "same geometry as the default form"
+      - "indices index the flattened spatial input inside each (N, C) slice"
+    dtype_rules:
+      - "values float16, bfloat16, float32, or float64; indices int64"
+    layout_rules:
+      - "any strided layout accepted; both outputs are fresh"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: "index values depend on the input values (argmax)"
+      token_mixing: fixed-window
+    needs:
+      producers:
+        - "a reshape of one token into (C, H_in, W_in)"
+      consumers:
+        - "index-consuming branches; MaxUnpool compatibility is not documented for adaptive indices"
+    representation:
+      rule_ids:
+        - adaptivemaxpool2d_indices
+      notes: "Indices are an index output with no gradient and are not a substitute for MaxPool indices when feeding MaxUnpool2d."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 8, 8]"
+      checks:
+        - "AdaptiveMaxPool2d(1, return_indices=True) returns values [2, 3, 1, 1] and int64 indices of the same shape"
+        - "gathering the input by indices reproduces the values"
+        - "gradient reaches the input through the values"
+
+combination_notes:
+  - "Adaptive windows differ from MaxPool windows, so these indices are not documented as MaxUnpool2d-compatible."
+  - "None output entries couple the result to the producer size."
+
+open_questions:
+  - "MaxUnpool compatibility of adaptive max-pool indices is undocumented."
+  - "output_size=0 returns an empty axis; registry policy is undecided."

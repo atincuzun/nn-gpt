@@ -1,0 +1,138 @@
+operation: torch.repeat_interleave
+namespace: torch
+group: Other Operations
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.repeat_interleave.html
+status: forward_operation
+
+forms:
+  - id: torch.repeat_interleave/int_repeats
+    description: "Repeats every element a fixed number of times along a dimension."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "any"
+        rank: ">= 0"
+        shape: "[...]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input, or 1 when dim is None"
+        shape: "same as input except dim size becomes sum(repeats)"
+    settings:
+      repeats:
+        type: int
+        domain: ">= 0"
+      dim:
+        type: "int or None"
+        default: null
+      output_size:
+        type: "int or None"
+        default: null
+    shape_rules:
+      - "dim=None flattens the input and returns a 1-D output"
+      - "otherwise only the selected dim changes size to size(input, dim) * repeats"
+      - "output_size, when given, must equal the exact output size or RuntimeError is raised"
+    dtype_rules:
+      - "dtype is preserved; complex is supported"
+    layout_rules:
+      - "fresh strided output"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - repeat_interleave_int
+      notes: "Output shape is static for an integer repeat count."
+    witness:
+      inputs:
+        - "input: float32[2, 3], repeats: 2, dim: 0"
+      checks:
+        - "output shape [4, 3]"
+        - "each row appears twice consecutively"
+        - "dim=None on [2, 3] gives shape [12]"
+        - "output_size=20 with 9 expected elements raises RuntimeError"
+
+  - id: torch.repeat_interleave/tensor_repeats
+    description: "Repeats each element by a per-element count, producing a data-dependent output size."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "any"
+        rank: ">= 0"
+        shape: "[...]"
+        required: true
+      - name: repeats
+        kind: tensor
+        dtype: "integral"
+        rank: "0 or 1"
+        shape: "[] or [size(input, dim)]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input, or 1 when dim is None"
+        shape: "dim size becomes sum(repeats)"
+    settings:
+      dim:
+        type: "int or None"
+        default: null
+      output_size:
+        type: "int or None"
+        default: null
+    shape_rules:
+      - "a 0-D repeats tensor broadcasts one count to every element"
+      - "a 1-D repeats tensor must have exactly size(input, dim) entries"
+      - "2-D and higher repeats raise RuntimeError"
+      - "the output size is sum(repeats), which depends on the repeat values"
+      - "negative repeats raise RuntimeError"
+    dtype_rules:
+      - "repeats must be integral; input dtype is preserved"
+    layout_rules:
+      - "fresh strided output"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: "output size equals sum(repeats) and therefore depends on repeat values"
+      token_mixing: none
+    needs:
+      producers:
+        - "integral repeat-count tensor"
+      consumers: []
+    representation:
+      rule_ids:
+        - repeat_interleave_tensor
+      notes: "This form needs value-dependent shape machinery. output_size avoids a synchronization when it matches the true total."
+    witness:
+      inputs:
+        - "input: float32[2, 3], repeats: int64[3] = [1, 2, 0], dim: 1"
+      checks:
+        - "output shape [2, 3]"
+        - "sum of repeats determines the new dim size"
+        - "0-D repeats=2 on a length-3 input gives [6]"
+        - "repeats of shape [2, 2] raises RuntimeError"
+        - "a negative repeat raises RuntimeError"
+
+combination_notes:
+  - "A tensor repeats argument makes the downstream shape dynamic; downstream ops must accept a value-dependent axis size."
+  - "The tensor form is differentiable with respect to the input values, not the repeat counts."
+
+open_questions:
+  - "The docs say repeats is broadcast to the given axis, but in 2.12.0+cpu only a 0-D repeats tensor and a 1-D repeats tensor matching the axis size were accepted; a 2-D repeats tensor raised RuntimeError. The documented broadcast behavior is therefore unverified."

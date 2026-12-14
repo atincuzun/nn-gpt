@@ -1,0 +1,165 @@
+operation: torch.addr
+namespace: torch
+group: BLAS and LAPACK Operations
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.addr.html
+status: forward_operation
+
+forms:
+  - id: torch.addr/default
+    description: "Affine outer product: out = beta * input + alpha * (vec1 outer vec2)."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "same as vec1"
+        rank: "0 to 2"
+        shape: "broadcastable to [n, m]"
+        required: true
+      - name: vec1
+        kind: tensor
+        dtype: "float, double, complex, or integer"
+        rank: "1"
+        shape: "[n]"
+        required: true
+      - name: vec2
+        kind: tensor
+        dtype: "same as vec1"
+        rank: "1"
+        shape: "[m]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as vec1"
+        rank: "2"
+        shape: "[n, m]"
+    settings:
+      beta:
+        type: number
+        default: 1
+      alpha:
+        type: number
+        default: 1
+    shape_rules:
+      - "vec1 and vec2 must both be exactly 1-D"
+      - "input must broadcast to [n, m]; scalar, 1-D, and 2-D inputs are accepted, a 3-D input is rejected (verified)"
+      - "output is [n, m]"
+    dtype_rules:
+      - "all operands must have the same dtype; no implicit promotion"
+      - "float16, bfloat16, float32, float64, complex64, complex128 and int64 are accepted on CPU (verified)"
+      - "complex inputs form the ordinary outer product vec1 * vec2^T, without conjugation"
+    layout_rules:
+      - "no batch axis; vec1 and vec2 are 1-D"
+      - "any strided layout is accepted; inputs need not be contiguous"
+      - "output is a fresh 2-D tensor"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - addr_shape
+        - addr_dtype
+        - addr_outer
+      notes: "Encode as an outer product followed by the broadcast affine add."
+    witness:
+      inputs:
+        - "vec1: float32[2]"
+        - "vec2: float32[3]"
+        - "input: float32[2, 3]"
+      checks:
+        - "output shape [2, 3]"
+        - "output equals input + vec1[:, None] * vec2[None, :]"
+        - "gradient reaches input, vec1, and vec2"
+      failure_checks:
+        - "a 3-D input, or a non-broadcastable input, raises (verified for the 3-D case)"
+        - "NaN and Inf values propagate through the product; there is no numerical failure signal"
+
+  - id: torch.addr/out
+    description: "Same computation with a caller-provided output tensor."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "same as vec1"
+        rank: "0 to 2"
+        shape: "broadcastable to [n, m]"
+        required: true
+      - name: vec1
+        kind: tensor
+        dtype: "same as vec2"
+        rank: "1"
+        shape: "[n]"
+        required: true
+      - name: vec2
+        kind: tensor
+        dtype: "same as vec1"
+        rank: "1"
+        shape: "[m]"
+        required: true
+      - name: out
+        kind: tensor
+        dtype: "same as vec1"
+        rank: "2"
+        shape: "[n, m]"
+        required: true
+    outputs:
+      - name: out
+        kind: tensor
+        dtype: "same as vec1"
+        rank: "2"
+        shape: "[n, m]"
+    settings:
+      beta:
+        type: number
+        default: 1
+      alpha:
+        type: number
+        default: 1
+    shape_rules:
+      - "same as torch.addr/default; out must have exactly [n, m]"
+    dtype_rules:
+      - "out dtype must equal the operand dtype"
+    layout_rules:
+      - "out may be any strided tensor of shape [n, m]; its storage is written in place"
+    effects:
+      alias: "alias of an input"
+      mutation: "out= destination"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - addr_out
+      notes: "Model out as a destination port; the returned tensor aliases out."
+    witness:
+      inputs:
+        - "vec1: float64[3]"
+        - "vec2: float64[2]"
+        - "input: float64[3, 2]"
+        - "out: float64[3, 2]"
+      checks:
+        - "returned tensor is out"
+        - "out storage contains input + vec1[:, None] * vec2[None, :]"
+
+combination_notes:
+  - "addr is the affine outer-product form; use outer for the pure outer product without an input or scaling factors."
+  - "No batch axis exists; batched outer products require explicit reshaping and matmul."
+  - "dtype must match exactly across input, vec1, vec2, and out."
+
+open_questions:
+  - "The complex alpha/beta scalar path was not exercised."

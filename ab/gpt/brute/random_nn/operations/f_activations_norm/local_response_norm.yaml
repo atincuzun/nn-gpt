@@ -1,0 +1,60 @@
+operation: local_response_norm
+namespace: torch.nn.functional
+group: Non-linear activation functions
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.functional.local_response_norm.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.functional.local_response_norm/default
+    description: "Local response normalization across the channel axis using a fixed-size neighboring-channel window."
+    inputs:
+      - {name: input, kind: tensor, dtype: "int64, float16, bfloat16, float32, float64", rank: ">= 3", shape: "[N, C, ...]", required: true}
+    outputs:
+      - {name: output, kind: tensor, dtype: "same as input", rank: "same as input", shape: "[N, C, ...]"}
+    settings:
+      size: {type: int, required: true, domain: ">= 1"}
+      alpha: {type: float, default: 0.0001}
+      beta: {type: float, default: 0.75}
+      k: {type: float, default: 1.0}
+    shape_rules:
+      - "rank must be at least 3"
+      - "channel axis is 1; remaining axes are spatial and are normalized independently"
+      - "normalization window covers size neighboring channels centered at c, clipped to [0, C-1]; even-size offset details follow the implementation"
+      - "output shape equals input shape"
+    dtype_rules:
+      - "CPU 2.12.0 accepts int64, float16, bfloat16, float32, float64"
+      - "bool, uint8, int8, int32, and complex inputs are rejected"
+    layout_rules:
+      - "any strided layout accepted; output may be contiguous or match channels-last (verified both accepted)"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: "each output value depends on the squared values of neighboring channels within the window"
+      token_mixing: "none when the token axis is a spatial axis; fixed-window when the token axis is the channel axis"
+    needs:
+      producers: []
+      consumers:
+        - "consumer must accept the same [N, C, ...] shape"
+    representation:
+      rule_ids: [f_activations_norm.local_response_norm.channel_window]
+      notes: "Formula: b_c = a_c * (k + (alpha/size) * sum_{c' in window} a_{c'}^2)^(-beta). The channel axis is fixed at 1; size is a required scalar. No in-place argument exists."
+    witness:
+      inputs: ["input: float32[2, 4, 5]"]
+      checks:
+        - "output shape [2, 4, 5] and dtype float32"
+        - "output is finite and differs from input for alpha>0"
+        - "size=0 raises an error"
+        - "gradient reaches input"
+
+combination_notes:
+  - "The channel axis is fixed at 1; a transpose that moves channels changes which axis is normalized."
+  - "size is measured in channels, not tokens; do not reuse a token-window setting here."
+open_questions:
+  - "Boundary handling for even size values is described by the formula but was not separately verified against a hand calculation."
+  - "Integer int64 execution is accepted on CPU but has no autograd graph."
+  - "Device support beyond CPU was not verified."

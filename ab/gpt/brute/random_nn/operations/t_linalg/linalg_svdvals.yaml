@@ -1,0 +1,84 @@
+operation: torch.linalg.svdvals
+namespace: torch.linalg
+group: torch.linalg
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.linalg.svdvals.html
+status: forward_operation
+
+forms:
+  - id: torch.linalg.svdvals/default
+    description: "Singular values of each matrix in descending order, without singular vectors."
+    inputs:
+      - name: A
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "(*, m, n)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "real dtype corresponding to A"
+        rank: "same as A's batch dimensions plus 1"
+        shape: "(*, k) with k = min(m, n); descending"
+    settings:
+      driver:
+        type: "str or None"
+        default: null
+        domain: "None on CPU; non-None drivers are CUDA/cuSOLVER only and raise on CPU"
+      out:
+        type: "tensor or None"
+        default: null
+        domain: "optional destination with shape (*, k)"
+    shape_rules:
+      - "k = min(m, n)"
+      - "output shape equals A.shape[:-2] + (k,)"
+      - "values are sorted descending"
+      - "no documented maximum size; cost is O(m n k) per matrix"
+    dtype_rules:
+      - "float32, float64, complex64 and complex128 verified on CPU"
+      - "output is always real"
+      - "float16 and bfloat16 rejected on CPU"
+    layout_rules:
+      - "dense strided input"
+    effects:
+      alias: fresh
+      mutation: "out= destination when out is provided; otherwise none"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: "differentiable; the docs state svdvals gradients are always numerically stable"
+      data_dependent: "values depend on A; output shapes depend only on m and n"
+      token_mixing: none
+    needs:
+      producers:
+        - "any matrix of a supported floating or complex dtype"
+      consumers:
+        - "consumers of a real spectrum or rank thresholding"
+    representation:
+      rule_ids:
+        - svdvals_shape
+        - svdvals_real_descending
+      notes: "This is the compute_uv=False equivalent. The output is real even for complex input and has one fewer axis than the input."
+    witness:
+      inputs:
+        - "A: float32[5, 3]"
+        - "C: complex64[2, 3, 4]"
+      checks:
+        - "output shape [3] for A"
+        - "output shape [2, 3] for C"
+        - "output is descending and real"
+        - "output equals svd(A).S"
+        - "driver='gesvd' raises on CPU"
+        - "gradient reaches A"
+
+combination_notes:
+  - "The output has no matrix axes; consumers needing reconstruction must call svd instead."
+  - "Output is real even when A is complex."
+  - "The driver keyword is CUDA-only and raises on CPU when non-None."
+  - "Matrix axes must lie inside one token; a sequence-axis matrix is token mixing."
+
+open_questions:
+  - "The docs' claim of always-stable svdvals gradients was checked only on a random well-conditioned matrix."
+  - "CUDA driver behavior was not tested."
+  - "Only torch 2.12.0+cpu was probed; MPS, float8 and sparse behavior were not tested."

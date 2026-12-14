@@ -1,0 +1,159 @@
+operation: torch.range
+namespace: torch
+group: Creation Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.range.html
+status: forward_operation
+
+forms:
+  - id: torch.range/default
+    description: "Deprecated inclusive-range constructor; returns values from start to end with the given step, including end when it lands on the sequence."
+    inputs: []
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "global default float dtype by default even for integral arguments; or the dtype override"
+        rank: "1"
+        shape: "[floor((end - start) / step) + 1]"
+    settings:
+      start:
+        type: "number"
+        default: 0
+      end:
+        type: "number"
+        required: true
+      step:
+        type: "number"
+        default: 1
+        domain: "nonzero"
+      dtype:
+        type: torch.dtype
+        default: "None (observed float32 even for integral arguments)"
+      layout:
+        type: torch.layout
+        default: torch.strided
+      device:
+        type: torch.device
+        default: "None (current default device)"
+      requires_grad:
+        type: bool
+        default: false
+      in_place_form:
+        value: none
+      like_form:
+        value: none
+    shape_rules:
+      - "output length is floor((end - start) / step) + 1"
+      - "the endpoint end is included when it lies on the sequence"
+      - "start == end gives a single-element tensor [start]"
+      - "a positive step with start > end raises; a negative step with start < end raises"
+    dtype_rules:
+      - "the observed default dtype is float32 even for integral arguments"
+      - "the docs claim integer arguments infer int64, which does not match torch 2.12.0+cpu"
+      - "explicit integer and floating dtypes are accepted"
+      - "bool and complex dtypes are rejected"
+    layout_rules:
+      - "strided CPU tensor verified; other layouts and devices unverified"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: non-differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers:
+        - "downstream consumers of the generated sequence"
+    representation:
+      rule_ids:
+        - creation_size_arguments
+        - inclusive_range
+        - deprecated_operation
+      notes: "Deprecated legacy op. The installed default dtype contradicts the docs and must be recorded explicitly. Prefer torch.arange; keep this form only if the catalog requires it."
+    witness:
+      inputs:
+        - "start: 5"
+        - "end: 1"
+        - "step: -1"
+      checks:
+        - "output is [5, 4, 3, 2, 1] with dtype float32"
+        - "range(3, 3) gives [3.0]"
+        - "range(1, 4) gives float32 [1, 2, 3, 4]"
+        - "dtype=int64 gives integer values"
+        - "step=0 raises"
+        - "start > end with a positive step raises"
+
+  - id: torch.range/out
+    description: "Writes a deprecated inclusive range into a caller-provided output tensor."
+    inputs:
+      - name: out
+        kind: tensor
+        dtype: "integer or floating"
+        rank: "1"
+        shape: "[floor((end - start) / step) + 1]"
+        required: true
+    outputs:
+      - name: out
+        kind: tensor
+        dtype: "same as out"
+        rank: "same as out"
+        shape: "same as out"
+    settings:
+      start:
+        type: "number"
+        default: 0
+      end:
+        type: "number"
+        required: true
+      step:
+        type: "number"
+        default: 1
+        domain: "nonzero"
+    shape_rules:
+      - "out length must equal floor((end - start) / step) + 1"
+    dtype_rules:
+      - "out dtype is preserved"
+    layout_rules:
+      - "strided CPU tensor verified; other layouts and devices unverified"
+    effects:
+      alias: "alias of an input"
+      mutation: "out= destination"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: non-differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "distinct out tensor"
+      consumers:
+        - "consumers of out must be ordered after the write"
+    representation:
+      rule_ids:
+        - creation_size_arguments_out
+        - inclusive_range
+        - deprecated_operation
+      notes: "Out-destination form. Reject out aliasing any live tensor."
+    witness:
+      inputs:
+        - "out: float64[4] zeros"
+        - "start: 1"
+        - "end: 4"
+      checks:
+        - "returns the supplied out object with dtype float64"
+        - "out values are [1, 2, 3, 4]"
+
+combination_notes:
+  - "Reject out aliasing any live tensor."
+  - "Prefer torch.arange for new graphs; torch.range is deprecated for removal."
+  - "Validate the step sign against the start/end ordering before accepting the node."
+
+open_questions:
+  - "The docs say integer arguments infer int64, but torch 2.12.0+cpu returned float32; the docs and implementation disagree."
+  - "Deprecation removal timing is not specified in the 2.12 docs."
+  - "Exact CUDA and non-strided behavior is unverified on the installed CPU-only build."

@@ -1,0 +1,102 @@
+operation: torch.nn.functional.fold
+namespace: torch.nn.functional
+group: Convolution functions
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.functional.fold.html
+status: forward_operation
+forms:
+  - id: torch.nn.functional.fold/default
+    description: Combines overlapping columns of sliding local blocks into an image-like tensor by summing the values that land on the same output position.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: floating point, complex, or bool
+        rank: 3 or 4
+        shape: (N, C*prod(kernel_size), L) or (C*prod(kernel_size), L)
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: same as input
+        shape: (N, C, H_out, W_out) or (C, H_out, W_out)
+    settings:
+      output_size:
+        type: int or tuple of 2 ints
+        domain: spatial size of the output; every entry must be a concrete positive int (None entries rejected, verified)
+      kernel_size:
+        type: int or tuple of 2 ints
+        domain: each entry >= 1
+      dilation:
+        type: int or tuple of 2 ints
+        default: 1
+        domain: each entry >= 1
+      padding:
+        type: int or tuple of 2 ints
+        default: 0
+        domain: each entry >= 0
+      stride:
+        type: int or tuple of 2 ints
+        default: 1
+        domain: each entry >= 1
+    shape_rules:
+      - L must equal prod_d floor((output_size[d] + 2*padding[d] - dilation[d]*(kernel_size[d]-1) - 1)/stride[d] + 1)
+      - input axis 1 must equal C*prod(kernel_size)
+      - rank 3 is unbatched (C*prod(k), L); rank 4 is batched (N, C*prod(k), L) (3-D accepted, verified)
+      - output spatial shape equals output_size; the functional and module forms require concrete integers (None entries rejected, verified)
+      - only two spatial dimensions are supported by the implementation, despite the module docstring describing arbitrary spatial ranks
+      - a block count that does not match the computed L raises RuntimeError
+    dtype_rules:
+      - float16, bfloat16, float32, float64 and complex64 verified on CPU
+      - int64 input rejected on CPU (col2im not implemented for Long); bool input accepted (verified; overlapping boolean values saturate rather than count)
+      - complex input produces a complex output
+    layout_rules:
+      - dense strided input accepted
+      - the input channel axis is the flattened block axis C*prod(kernel_size), not the image channel axis
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real; complex when the input is complex; bool when the input is bool
+      gradient: differentiable for floating and complex inputs; bool inputs are non-differentiable
+      data_dependent: false
+      token_mixing: fixed-window
+    needs:
+      producers:
+        - 'input: unfold with matching kernel_size, dilation, padding and stride, or a reshape/permute/linear output whose axis 1 equals C*prod(kernel_size) and whose L equals the computed block count'
+      consumers:
+        - reshape/permute to an image-like layout, convolution, pooling, or reductions over the spatial axes
+        - the input column axis is consumed only by fold; it is not a value output
+    representation:
+      rule_ids:
+        - fold_shape
+        - fold_block_count
+        - fold_overlap_sum
+      notes: Encode fold as the accumulator paired with unfold. Store the block-count equation as a hard constraint; the input column count and L must both match. Fold sums overlapping blocks, so it is not the arithmetic inverse of unfold when windows overlap.
+    witness:
+      inputs:
+        - 'input: float32[2, 27, 64]'
+        - 'output_size: (8, 8)'
+        - 'kernel_size: 3'
+        - 'padding: 1'
+        - 'stride: 1'
+      checks:
+        - output shape [2, 3, 8, 8]
+        - output equals the sum of all unfolded columns that map to each position
+        - gradient reaches the input
+        - an L that does not match the block count raises RuntimeError
+        - output_size=(None, 8) raises TypeError (verified)
+combination_notes:
+  - Fold and Unfold are a producer/consumer pair only when kernel_size, dilation, padding, stride and the block count agree exactly; a mismatch raises RuntimeError.
+  - Fold(Unfold(x)) is the identity only when blocks do not overlap (stride >= effective kernel size) and output_size equals the input spatial shape; when blocks overlap, every output value is multiplied by the number of blocks covering it.
+  - Fold sums adjacent spatial positions, so in a per-token path it is fixed-window and does not preserve per-token separation.
+  - output_size is a shape input, not a value input; changing it changes the required input L.
+  - The implementation supports two spatial dimensions only; the module docstring's arbitrary-rank description is not matched by the functional implementation.
+  - The module docs say a length-1 tuple is replicated across spatial dimensions, but 2.12.0 rejects length-1 tuples for fold (verified); only int or length-2 tuples are accepted.
+open_questions:
+  - CUDA, MPS, float8, quantized dtypes, torch.compile, functorch/vmap, and second-order gradients were not tested; only a 2.12.0+cpu build was available.
+  - None entries in output_size are rejected by the functional and module forms (verified), although some adaptive-pooling forms accept None.
+  - Other spatial ranks and non-contiguous input layouts were not exhaustively probed.
+  - Overlap-count arithmetic for large kernels was not stress-tested for numerical differences.
+  - Boolean fold arithmetic is undocumented; only an all-True overlapping case was probed, and it saturated.

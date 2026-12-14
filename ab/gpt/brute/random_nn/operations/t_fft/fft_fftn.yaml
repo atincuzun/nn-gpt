@@ -1,0 +1,95 @@
+operation: torch.fft.fftn
+namespace: torch.fft
+group: torch.fft
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.fft.fftn.html
+status: forward_operation
+
+forms:
+  - id: torch.fft.fftn/default
+    description: "Complex discrete Fourier transform over an arbitrary set of axes; all axes by default."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "bool, integer, float32, float64, complex64, complex128"
+        rank: "any, including 0"
+        shape: "[*]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "complex64 or complex128"
+        rank: "same as input"
+        shape: "[*] with transformed axes resized"
+    settings:
+      s:
+        type: "tuple[int]?"
+        domain: "len(s) == len(dim) when dim is given; each entry >= 1, or -1 for no padding"
+        default: "input sizes along dim"
+      dim:
+        type: "int | tuple[int]?"
+        default: "all axes, or the last len(s) axes when s is given"
+        domain: "unique axes in [-rank, rank - 1]"
+      norm:
+        type: "str?"
+        domain: "None | backward | forward | ortho"
+        default: backward
+      out:
+        type: "Tensor?"
+        domain: "complex tensor with the expected output dtype"
+    shape_rules:
+      - "D = dim; if dim is None and s is None, D is every axis; if dim is None and s is given, D is the last len(s) axes"
+      - "if s is given and dim is given, len(s) must equal len(dim); otherwise RuntimeError"
+      - "len(s) cannot exceed the input rank; a longer shape raises RuntimeError"
+      - "E[i] = input.size(D[i]) when s is None or s[i] == -1, else s[i]"
+      - "input is trimmed or zero-padded to E[i] along D[i] when s is given"
+      - "output shape equals input shape with D[i] replaced by E[i]"
+      - "D=() is a no-op that still promotes real input to complex (verified); a 0-dim input with dim=None returns a 0-dim complex tensor"
+      - "normalization length is product(E)"
+    dtype_rules:
+      - "real input is treated as complex with zero imaginary part; output is always complex"
+      - "float32 and complex64 -> complex64; float64 and complex128 -> complex128"
+      - "bool and integer input follow the default floating dtype and produce complex64/complex128"
+      - "CPU backend rejects float16, bfloat16, and complex32"
+    layout_rules:
+      - "dense strided input; non-contiguous input is accepted"
+      - "fresh output unless out= is supplied"
+    effects:
+      alias: fresh
+      mutation: "none; out= destination when out is supplied"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: complex
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: sequence-wide
+    needs:
+      producers:
+        - "any real or complex tensor producer"
+      consumers:
+        - "real-only consumers require torch.abs, torch.real, or torch.view_as_real"
+    representation:
+      rule_ids:
+        - fft_nd_complex
+        - fft_norm_forward
+      notes: "General N-axis complex DFT. Store s and dim if explicit; when only s is stored, the transformed axes are the trailing len(s) axes. norm='forward' scales by 1/prod(E); norm='ortho' by 1/sqrt(prod(E))."
+    witness:
+      inputs:
+        - "input: complex64[3, 4, 5]"
+      checks:
+        - "fftn(input) has shape [3, 4, 5]"
+        - "fftn(input, s=(2, 3)) has shape [3, 2, 3]"
+        - "fftn(input, s=(6, 7), dim=(0, 2)) has shape [6, 4, 7]"
+        - "ifftn(fftn(input)) is close to input"
+        - "fftn(0-dim complex) has shape []"
+
+combination_notes:
+  - "Every transformed axis mixes all positions along that axis, so any token axis in dim makes the form sequence-wide."
+  - "s without dim transforms the trailing len(s) axes; this implicit axis selection must be recorded in the descriptor."
+  - "s and dim lengths must match exactly; a mismatch is a construction error, not a runtime fallback."
+  - "The output is complex; a real-only consumer needs an explicit projection."
+
+open_questions:
+  - "CUDA half/chalf support is documented for SM53+ with power-of-two transformed lengths; only the CPU build was verified."
+  - "Empty dim=() and 0-dim acceptance are runtime-verified but not described in the docs."
+  - "Sparse and other non-strided layouts were not tested."

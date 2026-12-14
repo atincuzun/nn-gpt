@@ -1,0 +1,61 @@
+operation: isposinf
+namespace: torch
+group: Comparison Ops
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.isposinf.html
+status: forward_operation
+forms:
+- id: torch.isposinf/elementwise
+  description: Returns a bool tensor indicating whether each element is +inf.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: floating point or integer
+    rank: '>= 0'
+    shape: '[*]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: bool
+    rank: same as input
+    shape: '[*]'
+  settings: {}
+  shape_rules:
+  - The output has the same shape as the input
+  dtype_rules:
+  - Integer and bool inputs are always False
+  - Complex input is rejected on CPU 2.12
+  layout_rules:
+  - any strided layout accepted
+  effects:
+    alias: fresh
+    mutation: none
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: mask
+    gradient: non-differentiable
+    data_dependent: mask values depend on the input values
+    token_mixing: none
+  needs:
+    producers:
+    - real-valued tensor
+    consumers:
+    - bool mask; non-differentiable
+  representation:
+    rule_ids:
+    - comparison_isposinf
+    notes: Real-only predicate; unlike isinf it has no complex overload.
+  witness:
+    inputs:
+    - 'input: float32[2] = [1, inf]'
+    checks:
+    - returns [False, True]
+    - complex input raises on CPU 2.12
+combination_notes:
+- Bool output is non-differentiable
+- Complex input is rejected on CPU 2.12
+- Integer and bool inputs return all False
+open_questions:
+- The docs do not state the complex restriction; 2.12 CPU rejects complex
+- out= support was not verified

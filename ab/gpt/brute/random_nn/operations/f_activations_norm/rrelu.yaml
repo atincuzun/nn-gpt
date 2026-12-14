@@ -1,0 +1,181 @@
+operation: rrelu
+namespace: torch.nn.functional
+group: Non-linear activation functions
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.functional.rrelu.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.functional.rrelu/eval
+    description: "Randomized leaky ReLU in evaluation mode: negative values use the fixed mean slope (lower+upper)/2."
+    inputs:
+      - {name: input, kind: tensor, dtype: "float16, bfloat16, float32, float64", rank: ">= 0", shape: "[...]", required: true}
+    outputs:
+      - {name: output, kind: tensor, dtype: "same as input", rank: "same as input", shape: "[...]"}
+    settings:
+      lower: {type: float, default: 0.125}
+      upper: {type: float, default: 0.3333333333333333, domain: ">= lower"}
+      training: {type: bool, required: true, domain: "false for this form"}
+      inplace: {type: bool, default: false}
+    shape_rules:
+      - "no shape constraint; any rank, including 0-dim"
+      - "output shape equals input shape"
+    dtype_rules:
+      - "CPU 2.12.0 supports float16, bfloat16, float32, float64 in eval mode"
+      - "integer, bool, and complex inputs are rejected"
+    layout_rules:
+      - "any strided layout accepted; element-wise output preserves input strides"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: eval-only
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids: [f_activations_norm.rrelu.mean_slope_eval]
+      notes: "Eval slope is exactly (lower+upper)/2, applied to negative values; positive values pass through. lower <= upper is enforced with a RuntimeError."
+    witness:
+      inputs: ["input: float32[3] = [-2.0, 0.0, 2.0]"]
+      checks:
+        - "negative output equals -2*(lower+upper)/2"
+        - "repeated calls with the same input are identical"
+        - "output shape [3] and dtype float32"
+        - "gradient reaches input"
+
+  - id: torch.nn.functional.rrelu/train
+    description: "Randomized leaky ReLU in training mode: each negative element uses its own slope drawn uniformly from [lower, upper]."
+    inputs:
+      - {name: input, kind: tensor, dtype: "bfloat16, float32, float64", rank: ">= 0", shape: "[...]", required: true}
+    outputs:
+      - {name: output, kind: tensor, dtype: "same as input", rank: "same as input", shape: "[...]"}
+    settings:
+      lower: {type: float, default: 0.125}
+      upper: {type: float, default: 0.3333333333333333, domain: ">= lower"}
+      training: {type: bool, required: true, domain: "true for this form"}
+      inplace: {type: bool, default: false}
+    shape_rules:
+      - "no shape constraint; any rank, including 0-dim"
+      - "output shape equals input shape"
+    dtype_rules:
+      - "CPU 2.12.0 training mode supports bfloat16, float32, float64; float16 raises a not-implemented error"
+      - "integer, bool, and complex inputs are rejected"
+    layout_rules:
+      - "any strided layout accepted"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: unseeded random
+      mode: train-only
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids: [f_activations_norm.rrelu.random_slope_train]
+      notes: "Each negative element y = x * u with u ~ Uniform(lower, upper); positive elements pass through. torch.manual_seed controls the stream. lower <= upper is enforced with a RuntimeError."
+    witness:
+      inputs: ["input: float32[4] = [-1.0, -1.0, -1.0, -1.0]"]
+      checks:
+        - "each output lies in [-upper, -lower]"
+        - "two calls on the same input generally differ"
+        - "float16 input raises a not-implemented error in training mode"
+        - "gradient reaches input"
+
+  - id: torch.nn.functional.rrelu/eval_inplace
+    description: "In-place randomized leaky ReLU in evaluation mode, using the fixed mean slope."
+    inputs:
+      - {name: input, kind: tensor, dtype: "float16, bfloat16, float32, float64", rank: ">= 0", shape: "[...]", required: true}
+    outputs:
+      - {name: output, kind: tensor, dtype: "same as input", rank: "same as input", shape: "[...]"}
+    settings:
+      lower: {type: float, default: 0.125}
+      upper: {type: float, default: 0.3333333333333333}
+      training: {type: bool, required: true, domain: "false"}
+      inplace: {type: bool, required: true, domain: "true"}
+    shape_rules:
+      - "output shape equals input shape"
+    dtype_rules:
+      - "CPU 2.12.0 supports float16, bfloat16, float32, float64 in eval mode"
+      - "integer, bool, and complex inputs are rejected"
+    layout_rules:
+      - "input storage must be writable; overlapping views are unsafe"
+    effects:
+      alias: alias of an input
+      mutation: "in-place on owned storage"
+      state: none
+      randomness: none
+      mode: eval-only
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids: [f_activations_norm.rrelu.inplace_alias, f_activations_norm.rrelu.mean_slope_eval]
+      notes: "Equivalent to torch.nn.functional.rrelu_(input, lower, upper, training=False)."
+    witness:
+      inputs: ["input: float32[3] = [-2.0, 0.0, 2.0]"]
+      checks:
+        - "output.data_ptr() equals input.data_ptr()"
+        - "input is overwritten with the mean-slope result"
+        - "repeated calls are deterministic"
+
+  - id: torch.nn.functional.rrelu/train_inplace
+    description: "In-place randomized leaky ReLU in training mode, with one random slope per negative element."
+    inputs:
+      - {name: input, kind: tensor, dtype: "bfloat16, float32, float64", rank: ">= 0", shape: "[...]", required: true}
+    outputs:
+      - {name: output, kind: tensor, dtype: "same as input", rank: "same as input", shape: "[...]"}
+    settings:
+      lower: {type: float, default: 0.125}
+      upper: {type: float, default: 0.3333333333333333}
+      training: {type: bool, required: true, domain: "true"}
+      inplace: {type: bool, required: true, domain: "true"}
+    shape_rules:
+      - "output shape equals input shape"
+    dtype_rules:
+      - "CPU 2.12.0 training mode supports bfloat16, float32, float64; float16 raises a not-implemented error"
+      - "integer, bool, and complex inputs are rejected"
+    layout_rules:
+      - "input storage must be writable; overlapping views are unsafe"
+    effects:
+      alias: alias of an input
+      mutation: "in-place on owned storage"
+      state: none
+      randomness: unseeded random
+      mode: train-only
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids: [f_activations_norm.rrelu.inplace_alias, f_activations_norm.rrelu.random_slope_train]
+      notes: "Equivalent to torch.nn.functional.rrelu_(input, lower, upper, training=True)."
+    witness:
+      inputs: ["input: float32[4] = [-1.0, -1.0, -1.0, -1.0]"]
+      checks:
+        - "output.data_ptr() equals input.data_ptr()"
+        - "input is overwritten with random-slope results"
+        - "two calls generally differ"
+
+combination_notes:
+  - "The training argument is a plain function flag, independent of module.train()/eval(); pass it explicitly."
+  - "Training randomness is not seedable through a function argument; use torch.manual_seed around the call for reproducibility."
+open_questions:
+  - "The exact RNG draw order is not part of the documented contract and may change across releases."
+  - "Device support beyond CPU was not verified."

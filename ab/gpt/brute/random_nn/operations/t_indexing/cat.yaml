@@ -1,0 +1,81 @@
+operation: cat
+namespace: torch
+group: Indexing, Slicing, Joining, Mutating Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.cat.html
+status: forward_operation
+verified_against: torch 2.12.0+cpu CPU runtime probe; PyTorch 2.12 docs
+forms:
+- id: torch.cat/default
+  description: Concatenates a non-empty sequence of tensors along an existing dimension.
+  inputs:
+  - name: tensors
+    kind: tensor_sequence
+    dtype: same dtype after promotion
+    rank: same rank
+    shape: '[...]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: promoted dtype of all inputs
+    rank: same as inputs
+    shape: '[... with dim extent summed]'
+  settings:
+    dim:
+      type: int
+      default: 0
+      domain: '[-rank, rank-1] for equal-rank inputs'
+  shape_rules:
+  - 'the sequence must be non-empty (probe: empty list raises)'
+  - all inputs must have the same rank; all extents except dim must match
+  - a 1-D empty tensor of shape (0,) is allowed in addition to matching-rank inputs (docs; probe)
+  - 0-D inputs cannot be concatenated (probe)
+  - output dim extent is the sum of input dim extents; other extents are unchanged
+  dtype_rules:
+  - 'output dtype is the joint type promotion of all inputs, not the first dtype (probe: float32+float64 -> float64; float32+int64 -> float32)'
+  - cat uint8 and bool promoted to uint8 (probe)
+  layout_rules:
+  - 'fresh contiguous output; out= writes to the destination and must have a compatible dtype (probe: mismatched out dtype raises)'
+  effects:
+    alias: fresh
+    mutation: none by default; out= destination when supplied
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: false
+    token_mixing: none
+    role_axis_change: cat axis keeps its role and is summed; all other axis roles align positionally
+  needs:
+    producers:
+    - all inputs must have equal rank and equal non-cat extents
+    - the cat axis role must match across inputs
+    consumers:
+    - consumers see a single tensor with the summed axis; provenance of each segment is lost unless partition sizes are retained
+  representation:
+    rule_ids:
+    - shape_axis_roles
+    - shape_broadcast_join
+    - shape_alias_effect
+    notes: 'Registry entry: concatenation. Record dim, input count, per-segment extents, and joint dtype promotion.'
+  witness:
+    inputs:
+    - 'tensors: two float32[2, 3] tensors'
+    - dim=0
+    checks:
+    - output shape is [4, 3]
+    - float32+float64 gives float64
+    - float32+int64 gives float32
+    - 0-D input raises
+    - empty list raises
+combination_notes:
+- cat after split/chunk restores shape and order only with the matching partition; storage is fresh.
+- Dtype promotion is joint; a downstream consumer must use the promoted dtype, not the first input dtype.
+- The cat axis role must match across inputs; positional alignment of other axes is required.
+- If dim is the token axis, independent token sequences are concatenated end to end.
+open_questions:
+- Named tensors, sparse, quantized, nested, and CUDA behavior were not tested.
+- The exact promotion table for all dtype pairs was not enumerated.
+- The 1-D empty exception on non-CPU backends was not tested.
+- Higher-order gradients and compile behavior were not tested.

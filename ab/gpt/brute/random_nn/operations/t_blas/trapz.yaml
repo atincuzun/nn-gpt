@@ -1,0 +1,82 @@
+operation: torch.trapz
+namespace: torch
+group: BLAS and LAPACK Operations
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.trapz.html
+status: forward_operation
+
+forms:
+  - id: torch.trapz/default
+    description: "Alias of torch.trapezoid with the spacing x as a required positional argument."
+    inputs:
+      - name: y
+        kind: tensor
+        dtype: "any numeric dtype"
+        rank: ">= 1"
+        shape: "any; the integrated axis has length n >= 1"
+        required: true
+      - name: x
+        kind: tensor
+        dtype: "numeric"
+        rank: "same as y"
+        shape: "same shape as y"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "float32 for integer y; otherwise same as y"
+        rank: "rank(y) - 1"
+        shape: "y.shape with axis dim removed"
+    settings:
+      dim:
+        type: int
+        default: -1
+        domain: "valid axis of y"
+    shape_rules:
+      - "y must have rank at least 1"
+      - "x is a required positional argument and may not be None; x=None raises a TypeError (verified)"
+      - "x must have the same shape as y"
+      - "the output has y's shape with axis dim removed; a length-1 axis returns 0 (verified)"
+    dtype_rules:
+      - "integer y is promoted to float32 on CPU (verified)"
+      - "float16, bfloat16, float32, float64 and complex dtypes are preserved, following trapezoid"
+    layout_rules:
+      - "the integrated axis is dim, defaulting to the last axis"
+      - "all other axes, including leading batch axes, are independent integration lanes"
+      - "any strided layout is accepted; output is fresh"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: fixed-window
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - trapz_alias
+        - trapz_required_x
+      notes: "Represent as an alias of trapezoid with x required and no dx parameter."
+    witness:
+      inputs:
+        - "y: float32[3] = [0, 1, 2]"
+        - "x: float32[3] = [0, 1, 2]"
+      checks:
+        - "output is 0-D"
+        - "output equals 2"
+        - "gradient reaches y and x"
+      failure_checks:
+        - "x=None raises TypeError (verified)"
+
+combination_notes:
+  - "Unlike trapezoid, trapz has no dx argument and cannot infer unit spacing; an explicit x is mandatory."
+  - "Because x is a tensor, it participates in autograd and must match y's full shape."
+  - "The alias shares trapezoid's axis removal and dtype promotion, so downstream shape expectations must account for the lost axis."
+
+open_questions:
+  - "The complex-x path was not exercised."
+  - "The exact promotion rule for differing x and y floating dtypes was not characterized."

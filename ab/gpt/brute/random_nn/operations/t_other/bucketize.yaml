@@ -1,0 +1,82 @@
+operation: torch.bucketize
+namespace: torch
+group: Other Operations
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.bucketize.html
+status: forward_operation
+
+forms:
+  - id: torch.bucketize/default
+    description: "Returns the bucket index for each input value given a sorted boundary vector."
+    inputs:
+      - name: input
+        kind: "tensor or scalar"
+        dtype: "real numeric; complex and bool are rejected"
+        rank: ">= 0"
+        shape: "[...]"
+        required: true
+      - name: boundaries
+        kind: tensor
+        dtype: "numeric; may differ from input dtype"
+        rank: "1"
+        shape: "[num_boundaries]"
+        required: true
+    outputs:
+      - name: indices
+        kind: tensor
+        dtype: "int64, or int32 when out_int32=True"
+        rank: "same as input"
+        shape: "same as input"
+    settings:
+      out_int32:
+        type: bool
+        default: false
+      right:
+        type: bool
+        default: false
+      out:
+        type: "tensor or None"
+        default: null
+    shape_rules:
+      - "output shape always equals the input shape, including a Python scalar input which yields a 0-D output"
+      - "boundaries must be 1-D"
+    dtype_rules:
+      - "output is integer index-valued"
+      - "input and boundaries may have different real dtypes; complex and bool raise NotImplementedError"
+    layout_rules:
+      - "strided output; fresh tensor unless out= is provided"
+    effects:
+      alias: fresh
+      mutation: "none (out= destination when out is provided)"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: index
+      gradient: non-differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "monotonic boundary vector"
+      consumers:
+        - "index_select, gather, or embedding-style lookup"
+    representation:
+      rule_ids:
+        - bucketize_rule
+      notes: "right=False gives boundaries[i-1] < x <= boundaries[i]; right=True gives boundaries[i-1] <= x < boundaries[i]. The strictly increasing precondition is not validated."
+    witness:
+      inputs:
+        - "input: float32[2, 4] = [[0, 2, 4, 6], [1, 3, 5, 7]], boundaries: float32[3] = [1, 3, 5]"
+      checks:
+        - "indices shape [2, 4] and dtype int64"
+        - "values [[0, 1, 2, 3], [0, 1, 2, 3]]"
+        - "right=True gives [[1, 2, 3, 3], [1, 2, 3, 3]]"
+        - "out_int32=True yields int32"
+        - "bool input raises NotImplementedError"
+
+combination_notes:
+  - "If boundaries is not strictly increasing the result is undefined even though no error is raised."
+  - "NaN and +inf map to len(boundaries); -inf maps to 0."
+  - "out= is rejected when the input requires grad, but bucketize is non-differentiable anyway."
+
+open_questions:
+  - "Behavior for an empty boundaries vector is unverified."

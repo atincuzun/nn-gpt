@@ -1,0 +1,130 @@
+operation: squeeze
+namespace: torch
+group: Indexing, Slicing, Joining, Mutating Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.squeeze.html
+status: forward_operation
+verified_against: torch 2.12.0+cpu CPU runtime probe; PyTorch 2.12 docs
+forms:
+- id: torch.squeeze/all
+  description: Removes every size-1 dimension when dim is not given.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: any dtype
+    rank: any, including 0
+    shape: '[...]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor_view
+    dtype: same as input
+    rank: rank minus the number of removed size-1 axes
+    shape: '[... without size-1 axes]'
+  settings:
+    dim:
+      type: 'null'
+      default: null
+  shape_rules:
+  - all axes with extent 1 are removed; 0-D input stays 0-D (probe)
+  - extent-0 axes are not removed
+  - output rank is data-independent but rank-changing
+  dtype_rules:
+  - output dtype equals input dtype
+  layout_rules:
+  - view sharing input storage; strides delete the removed axes
+  effects:
+    alias: view
+    mutation: none
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: false
+    token_mixing: none
+    role_axis_change: size-1 roles are deleted; remaining roles keep their order; later axes shift down
+  needs:
+    producers:
+    - no axis may be indexed by a stale position after the squeeze
+    consumers:
+    - consumers must use the new rank and role map
+  representation:
+    rule_ids:
+    - shape_axis_roles
+    - shape_reshape_product
+    - shape_alias_effect
+    notes: 'Registry entry: squeeze-all. The output rank depends on the input extents; encode it as a conditional rank rule.'
+  witness:
+    inputs:
+    - 'input: float32[2,1,4,1]'
+    checks:
+    - output shape is [2,4]
+    - 0-D input stays 0-D
+- id: torch.squeeze/dims
+  description: Removes only the specified size-1 dimensions.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: any dtype
+    rank: any
+    shape: '[...]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor_view
+    dtype: same as input
+    rank: rank minus the number of removed axes
+    shape: '[...]'
+  settings:
+    dim:
+      type: int or tuple[int,...]
+      domain: unique, normalized against rank
+  shape_rules:
+  - only the listed dims are considered; a listed dim with extent != 1 is left unchanged
+  - a tuple/list of dims is accepted in 2.12 (probe); duplicate dims raise (probe)
+  - output rank equals input rank minus the number of listed dims with extent 1
+  - negative dims are normalized
+  dtype_rules:
+  - output dtype equals input dtype
+  layout_rules:
+  - view sharing input storage; strides delete the removed axes
+  effects:
+    alias: view
+    mutation: none
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: false
+    token_mixing: none
+    role_axis_change: only the explicitly listed roles are deleted; remaining axes keep their order and roles
+  needs:
+    producers:
+    - each listed dim must be in range and unique
+    consumers:
+    - consumers must use the new rank and role map
+  representation:
+    rule_ids:
+    - shape_axis_roles
+    - shape_axis_index
+    - shape_alias_effect
+    notes: 'Registry entry: selective squeeze. Record the dim list and the conditional removal per extent.'
+  witness:
+    inputs:
+    - 'input: float32[2,1,4,1]'
+    - dim=(1,3)
+    checks:
+    - output shape is [2,4]
+    - dim=2 (extent 4) leaves the shape unchanged
+    - duplicate dims raise
+combination_notes:
+- squeeze is conditional on extent 1; it is not a general rank reduction.
+- The output is a view; writes alias input.
+- A batch axis of size 1 can be removed accidentally when dim is omitted; use the explicit-dim form for per-token wiring.
+- After squeeze, all axis positions after a removed axis shift down; dim arguments must be remapped.
+open_questions:
+- The tuple-dim form is present in 2.12; the 2.9 docs form was not separately checked.
+- CUDA and compile behavior were not tested.
+- Sparse and quantized behavior were not tested.
+- Symbolic extent-1 proofs for conditional removal were not implemented here.

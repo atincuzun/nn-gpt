@@ -1,0 +1,199 @@
+operation: torch.nn.Dropout1d
+namespace: torch.nn
+group: Dropout Layers
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.Dropout1d.html
+status: forward_operation
+
+lazy_form:
+  status: none
+  module: null
+  reason: "No lazy variant exists; Dropout1d has no parameters or input-size state."
+
+forms:
+  - id: torch.nn.Dropout1d/train
+    description: "Training-mode channel dropout: each (sample, channel) 1D feature map is zeroed with probability p, and kept maps are scaled by 1/(1-p)."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "2 or 3"
+        shape: "(N, C, L) or (C, L)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "same as input"
+        shape: "(N, C, L) or (C, L)"
+    settings:
+      p:
+        type: float
+        default: 0.5
+        domain: "0 <= p <= 1; values outside this range raise at construction"
+      inplace:
+        type: bool
+        default: false
+        domain: "false in this form"
+    shape_rules:
+      - "rank 3 is (N, C, L) with channel axis 1 and spatial axis 2"
+      - "rank 2 is (C, L) with channel axis 0 and spatial axis 1"
+      - "output shape equals input shape"
+      - "rank 1 and rank 4 inputs are rejected"
+    dtype_rules:
+      - "float16, bfloat16, float32 and float64 verified on CPU"
+      - "integer, bool and complex inputs rejected"
+    layout_rules:
+      - "any strided layout accepted; a fresh output is returned"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: seeded random
+      mode: train-only
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "tensor with a channel axis and one trailing spatial axis"
+      consumers:
+        - "any consumer accepting the same shape and dtype"
+    representation:
+      rule_ids:
+        - dropout1d_channel_train
+        - dropout_scale_keep_prob
+      notes: "Mask one value per (sample, channel) and broadcast it over the trailing L axis. Use the global PyTorch RNG."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 4] ones"
+      checks:
+        - "output shape [2, 3, 4]"
+        - "for every (n, c), the L values are identical in training"
+        - "p=1 makes every output zero"
+        - "rank-2 input float32[3, 4] preserves shape with one mask per channel"
+        - "gradient reaches the input"
+
+  - id: torch.nn.Dropout1d/eval
+    description: "Evaluation-mode channel dropout is the identity."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "2 or 3"
+        shape: "(N, C, L) or (C, L)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "same as input"
+        shape: "(N, C, L) or (C, L)"
+    settings:
+      p:
+        type: float
+        default: 0.5
+        domain: "0 <= p <= 1; ignored in this form"
+      inplace:
+        type: bool
+        default: false
+        domain: "either value; inplace has no effect in eval"
+    shape_rules:
+      - "output shape equals input shape"
+    dtype_rules:
+      - "same as the train form"
+    layout_rules:
+      - "returns the input tensor object; storage and strides are unchanged"
+    effects:
+      alias: alias of an input
+      mutation: none
+      state: none
+      randomness: none
+      mode: eval-only
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "tensor with a channel axis and one trailing spatial axis"
+      consumers:
+        - "any consumer accepting the same shape and dtype"
+    representation:
+      rule_ids:
+        - dropout_eval_identity
+      notes: "Select only when module.training is false."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 4]"
+      checks:
+        - "output is the same object as input"
+        - "output equals input elementwise"
+        - "p=1 still returns the input unchanged"
+
+  - id: torch.nn.Dropout1d/train_inplace
+    description: "Training-mode channel dropout that writes into the caller's input storage."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "2 or 3"
+        shape: "(N, C, L) or (C, L)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "same as input"
+        shape: "(N, C, L) or (C, L)"
+    settings:
+      p:
+        type: float
+        default: 0.5
+        domain: "0 <= p <= 1"
+      inplace:
+        type: bool
+        default: true
+        domain: "true in this form"
+    shape_rules:
+      - "same rank and channel-axis rules as the train form"
+    dtype_rules:
+      - "same as the train form"
+    layout_rules:
+      - "output is the input tensor object"
+    effects:
+      alias: alias of an input
+      mutation: "in-place on owned storage"
+      state: none
+      randomness: seeded random
+      mode: train-only
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "writable non-leaf tensor when it requires grad"
+      consumers:
+        - "no other consumer may rely on the pre-dropout input values"
+    representation:
+      rule_ids:
+        - dropout1d_channel_train
+        - inplace_mutates_input
+      notes: "Fails on a leaf tensor that requires grad."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 4], requires_grad=false"
+      checks:
+        - "returned tensor is the same object as input"
+        - "input values equal the dropout result after the call"
+
+combination_notes:
+  - "The channel axis is positional: axis 1 for rank 3 and axis 0 for rank 2; a tensor with a different spatial layout is silently interpreted by position."
+  - "Only 2D and 3D inputs are accepted; a 4D per-token image tensor must use Dropout2d instead."
+  - "Training needs a recorded seed; evaluation is the identity and consumes no RNG."
+  - "The mask is constant over L, so tokens along L are not mixed but share the same channel mask within one sample."
+
+open_questions:
+  - "The docs give (N,C,L) and (C,L) only; behavior for other ranks was not accepted and was not explored further."
+  - "CUDA, MPS, float8 and torch.compile behavior not tested; only torch 2.12.0+cpu was available."

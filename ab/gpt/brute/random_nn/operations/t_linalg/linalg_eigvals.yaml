@@ -1,0 +1,77 @@
+operation: torch.linalg.eigvals
+namespace: torch.linalg
+group: torch.linalg
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.linalg.eigvals.html
+status: forward_operation
+
+forms:
+  - id: torch.linalg.eigvals/default
+    description: "Eigenvalues of a square matrix, returned as a complex batch; no eigenvectors are produced."
+    inputs:
+      - name: A
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "(*, n, n)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "complex64 for float32 or complex64 input; complex128 for float64 or complex128 input"
+        rank: "same as batch dimensions plus 1"
+        shape: "(*, n)"
+    settings:
+      out:
+        type: "tensor or None"
+        default: null
+        domain: "optional destination with shape (*, n)"
+    shape_rules:
+      - "last two axes must be equal"
+      - "output shape equals A.shape[:-1]"
+      - "no documented maximum n; cost is O(n^3) per matrix"
+    dtype_rules:
+      - "real input produces complex output; complex input keeps its complex dtype width"
+      - "float16 and bfloat16 are rejected on CPU"
+      - "integer and bool inputs rejected"
+    layout_rules:
+      - "dense strided input"
+    effects:
+      alias: fresh
+      mutation: "out= destination when out is provided; otherwise none"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: complex
+      gradient: "differentiable; the docs state eigvals gradients are always numerically stable"
+      data_dependent: "values depend on the spectrum; output shapes are static"
+      token_mixing: none
+    needs:
+      producers:
+        - "square matrix of a supported real or complex dtype"
+      consumers:
+        - "consumers that accept complex tensors even when the input was real"
+    representation:
+      rule_ids:
+        - eigvals_square_batched
+        - eigvals_complex_output
+      notes: "Use this instead of eig when eigenvectors are not needed. Eigenvalues are unordered and well-defined even when A is not diagonalizable."
+    witness:
+      inputs:
+        - "A: float32[4, 3, 3]"
+        - "C: complex128[2, 2]"
+      checks:
+        - "output shape [4, 3] and complex64 dtype"
+        - "output equals eig(A).eigenvalues up to ordering"
+        - "complex128 input returns complex128"
+        - "a non-diagonalizable matrix still returns n eigenvalues"
+        - "gradient reaches A"
+
+combination_notes:
+  - "The output is always complex; downstream real-only consumers need an explicit view_as_real or cast decision."
+  - "Ordering is unspecified, so any comparison with eig output must be order-insensitive."
+  - "Matrix axes must lie inside one token; a sequence-axis matrix is token mixing."
+
+open_questions:
+  - "Only torch 2.12.0+cpu was probed; CUDA synchronization, MPS and float8 behavior were not tested."
+  - "The stability claim for gradients was taken from the docs and checked only for a well-separated random matrix."
+  - "Second-order gradients and torch.compile/vmap behavior were not tested."

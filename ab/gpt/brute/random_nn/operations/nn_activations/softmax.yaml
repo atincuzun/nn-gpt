@@ -1,0 +1,81 @@
+operation: torch.nn.Softmax
+namespace: torch.nn
+group: Non-linear Activations (other)
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.Softmax.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.Softmax/default
+    description: "Softmax along dim: exp(x_i) / sum_j exp(x_j), computed stably."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "any, including 0"
+        shape: "[*]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "same as input"
+        shape: "[*]"
+    settings:
+      dim:
+        type: int
+        default: null
+        domain: "[-rank, rank-1] when specified; None selects the legacy default (0 for rank 0, 1, or 3; otherwise 1) and emits a deprecation warning"
+    shape_rules:
+      - "output shape equals input shape for every rank"
+      - "dim must be in range for the input rank; out-of-range dim raises IndexError"
+      - "0-dim input is accepted with dim=0 or dim=-1"
+      - "empty input is accepted; an empty normalized axis yields an empty output"
+    dtype_rules:
+      - "float16, bfloat16, float32, float64 verified on CPU"
+      - "integer, bool, and complex inputs rejected"
+      - "functional form accepts a dtype keyword that overrides the computation dtype"
+    layout_rules:
+      - "any strided layout accepted"
+      - "non-contiguous input returns a contiguous output (verified 2-D transpose)"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: "sequence-wide if dim is a token axis, otherwise none"
+    needs:
+      producers:
+        - "any tensor producer with a supported floating dtype"
+        - "the selected dim must exist and be non-empty for a meaningful normalization"
+      consumers:
+        - "consumers must expect values in [0, 1] that sum to 1 along dim"
+    representation:
+      rule_ids:
+        - softmax_axis_normalize
+        - softmax_stable
+      notes: "Axis reduction encoded with a dim setting. The implementation normalizes stably; large inputs such as [1000, 1] were verified not to overflow. The module form has no dtype override; the functional form F.softmax does. Docs note sparse inputs treat unspecified values as -inf, but sparse behavior was not tested here."
+    witness:
+      inputs:
+        - "input: float32[2, 4] with dim=1"
+      checks:
+        - "output shape equals input shape"
+        - "output sums to 1 along dim=1"
+        - "output values lie in [0, 1]"
+        - "large inputs such as [1000, 1] do not overflow"
+        - "dim out of range raises IndexError"
+
+combination_notes:
+  - "If dim is the token axis, every token's output depends on all tokens, so this form is not per-token independent."
+  - "Softmax followed by a log is less stable than LogSoftmax; use LogSoftmax when a log-probability is needed."
+  - "Using dim=None is deprecated; the fallback silently picks a different axis for different ranks, which changes composition."
+  - "NaN and +inf inputs propagate to NaN outputs; all -inf inputs also produce NaN."
+
+open_questions:
+  - "CUDA, MPS, float8, and quantized behavior not tested; only a CPU build was available."
+  - "Second-order gradients and functorch/vmap/torch.compile behavior not tested."
+  - "Sparse input behavior is mentioned in the docs but was not tested."
+  - "The docs describe dim as a required-looking parameter but the signature defaults to None; the legacy fallback is documented only by the deprecation warning."

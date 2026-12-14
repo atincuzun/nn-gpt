@@ -1,0 +1,180 @@
+operation: torch.linalg.solve_triangular
+namespace: torch.linalg
+group: torch.linalg
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.linalg.solve_triangular.html
+status: forward_operation
+
+forms:
+  - id: torch.linalg.solve_triangular/left
+    description: "Solves A X = B for a triangular square A, reading only the selected triangle and optionally assuming a unit diagonal."
+    inputs:
+      - name: A
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "(*, n, n)"
+        required: true
+      - name: B
+        kind: tensor
+        dtype: same as A
+        rank: ">= 2"
+        shape: "(*, n, k); a 1-D B is rejected"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as A
+        rank: "same as B"
+        shape: "(*, n, k)"
+    settings:
+      upper:
+        type: bool
+        required: true
+        domain: "true reads the upper triangle; false reads the lower triangle"
+      left:
+        type: bool
+        default: true
+        domain: "true in this form"
+      unitriangular:
+        type: bool
+        default: false
+        domain: "true assumes the diagonal is all ones and does not read it"
+      out:
+        type: "tensor or None"
+        default: null
+        domain: "B may be passed as out and the result is written in place on B"
+    shape_rules:
+      - "A's last two axes must be equal"
+      - "B must have at least two axes and its row axis must equal n; a 1-D B raises RuntimeError"
+      - "batch dimensions of A and B must be compatible"
+      - "output shape equals B's shape"
+      - "cost is O(n^2 k)"
+    dtype_rules:
+      - "float32, float64, complex64 and complex128 verified on CPU"
+      - "A and B must share dtype"
+      - "float16 and bfloat16 are rejected on CPU through triangular_solve"
+    layout_rules:
+      - "dense strided input; unselected triangle entries are ignored and need not be zero"
+    effects:
+      alias: fresh
+      mutation: "out= destination when out is provided; B as out writes the solution over B"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: "real for real input, complex for complex input"
+      gradient: differentiable
+      data_dependent: "values depend on the selected triangle and B; output shapes are static"
+      token_mixing: none
+    needs:
+      producers:
+        - "triangular factor or explicit triangular matrix plus a matrix B"
+      consumers:
+        - "any consumer of the solved right-hand side"
+    representation:
+      rule_ids:
+        - solve_triangular_left_shapes
+        - solve_triangular_triangle_flag
+        - solve_triangular_unit_diagonal
+      notes: "upper is mandatory and selects which half is interpreted as A. unitriangular=true ignores the stored diagonal. A zero on the effective diagonal produces inf or NaN without an error."
+    witness:
+      inputs:
+        - "A: float32[3, 3] upper triangular with nonzero diagonal"
+        - "B: float32[3, 4]"
+      checks:
+        - "output shape [3, 4]"
+        - "A @ output is close to B"
+        - "upper=false with the same values in the lower half solves the lower system"
+        - "unitriangular=true treats the diagonal as ones"
+        - "a zero diagonal produces NaN without raising"
+        - "a 1-D B raises RuntimeError"
+        - "gradient reaches A and B"
+
+  - id: torch.linalg.solve_triangular/right
+    description: "Solves X A = B for a triangular square A; the last axis of B is the contracted axis."
+    inputs:
+      - name: A
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "(*, k, k)"
+        required: true
+      - name: B
+        kind: tensor
+        dtype: same as A
+        rank: ">= 2"
+        shape: "(*, n, k)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as A
+        rank: "same as B"
+        shape: "(*, n, k)"
+    settings:
+      upper:
+        type: bool
+        required: true
+        domain: "true reads the upper triangle; false reads the lower triangle"
+      left:
+        type: bool
+        default: true
+        domain: "false in this form"
+      unitriangular:
+        type: bool
+        default: false
+        domain: "true assumes the diagonal is all ones and does not read it"
+      out:
+        type: "tensor or None"
+        default: null
+        domain: "B may be passed as out and the result is written in place on B"
+    shape_rules:
+      - "A is k x k and B's last axis must equal k"
+      - "B must have at least two axes"
+      - "output shape equals B's shape"
+      - "cost is O(n k^2)"
+    dtype_rules:
+      - "same dtype set as the left form"
+      - "A and B must share dtype"
+      - "float16 and bfloat16 rejected on CPU"
+    layout_rules:
+      - "dense strided input; unselected triangle entries are ignored"
+    effects:
+      alias: fresh
+      mutation: "out= destination when out is provided; B as out writes in place"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: "real or complex following A"
+      gradient: differentiable
+      data_dependent: "values depend on the selected triangle and B; output shapes are static"
+      token_mixing: none
+    needs:
+      producers:
+        - "triangular factor or explicit triangular matrix plus B with matching last axis"
+      consumers:
+        - "any consumer of the solved right-hand side"
+    representation:
+      rule_ids:
+        - solve_triangular_right_shapes
+        - solve_triangular_triangle_flag
+      notes: "left=false changes the contracted axis of B; the output keeps B's shape. upper and unitriangular keep the same meaning as in the left form."
+    witness:
+      inputs:
+        - "A: float32[4, 4] lower triangular"
+        - "B: float32[3, 4]"
+      checks:
+        - "output shape [3, 4]"
+        - "output @ A is close to B"
+        - "a zero effective diagonal produces NaN without raising"
+
+combination_notes:
+  - "upper must match the triangle produced by the factor; a mismatch solves a different system."
+  - "A 1-D B is not accepted even though some other solve ops accept vector right-hand sides."
+  - "unitriangular=true ignores the stored diagonal; do not use it unless the producer guarantees a unit diagonal."
+  - "The selected triangle is read only; garbage in the other triangle is harmless."
+  - "Matrix and row axes must lie inside one token; a sequence-axis system is token mixing."
+
+open_questions:
+  - "The docs state that small eigenvalues can also produce NaN; the exact threshold was not characterized."
+  - "Only torch 2.12.0+cpu was probed; CUDA, MPS, float8 and sparse behavior were not tested."
+  - "Second-order gradients and torch.compile/vmap behavior were not tested."

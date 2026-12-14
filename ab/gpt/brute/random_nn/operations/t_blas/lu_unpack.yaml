@@ -1,0 +1,194 @@
+operation: torch.lu_unpack
+namespace: torch
+group: BLAS and LAPACK Operations
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.lu_unpack.html
+status: forward_operation
+
+forms:
+  - id: torch.lu_unpack/default
+    description: "Unpacks packed LU data and pivots into permutation, unit-lower-triangular, and upper-triangular factors."
+    inputs:
+      - name: LU_data
+        kind: tensor
+        dtype: "float, double, complex, or float16"
+        rank: ">= 2"
+        shape: "[..., m, n] rectangular allowed"
+        required: true
+      - name: LU_pivots
+        kind: tensor
+        dtype: "int32"
+        rank: "one less than LU_data"
+        shape: "[..., min(m, n)] contiguous"
+        required: true
+    outputs:
+      - name: P
+        kind: tensor
+        dtype: "same as LU_data"
+        rank: "same as LU_data"
+        shape: "[..., m, m] permutation matrix; empty when unpack_pivots=False"
+      - name: L
+        kind: tensor
+        dtype: "same as LU_data"
+        rank: "same as LU_data"
+        shape: "[..., m, k] unit lower triangular with k = min(m, n); empty when unpack_data=False"
+      - name: U
+        kind: tensor
+        dtype: "same as LU_data"
+        rank: "same as LU_data"
+        shape: "[..., k, n] upper triangular; empty when unpack_data=False"
+    settings:
+      unpack_data:
+        type: bool
+        default: true
+      unpack_pivots:
+        type: bool
+        default: true
+    shape_rules:
+      - "LU_data may be rectangular; the last two axes are m x n (verified with 4 x 3)"
+      - "k = min(m, n); L is [..., m, k] and U is [..., k, n]"
+      - "P is [..., m, m]"
+      - "LU_pivots must have shape [..., min(m, n)] and be contiguous int32 (verified)"
+      - "pivot values must lie in [1, m]; out-of-range pivots raise (verified)"
+      - "with unpack_data=False, L and U are empty tensors; with unpack_pivots=False, P is an empty tensor (verified)"
+    dtype_rules:
+      - "float32, float64, complex64 and complex128 are supported"
+      - "float16 works on CPU even though the packed factorization itself does not (verified)"
+      - "integer LU_data was not tested; the CPU LU path cannot produce valid integer pivots for it"
+    layout_rules:
+      - "LU_data is packed: L below the diagonal with an implicit unit diagonal, U on and above the diagonal"
+      - "the last two axes are the matrix; all leading axes are batch axes"
+      - "P is a dense permutation matrix, not a pivot vector"
+      - "any strided LU_data layout is accepted; outputs are fresh"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: other
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "torch.lu"
+        - "torch.linalg.lu_factor"
+      consumers: []
+    representation:
+      rule_ids:
+        - lu_unpack_shape
+        - lu_unpack_pivots
+        - lu_unpack_flags
+      notes: "Encode as a three-output unpacking with conditional empty outputs; the gradient flows to LU_data, not to the integer pivots."
+    witness:
+      inputs:
+        - "LU_data: float32[4, 4] packed LU"
+        - "LU_pivots: int32[4]"
+      checks:
+        - "P shape [4, 4], L shape [4, 4], U shape [4, 4]"
+        - "P @ L @ U approximately equals the original matrix"
+        - "gradient reaches LU_data"
+      failure_checks:
+        - "an int64 pivot tensor raises because int32 is required (verified)"
+        - "pivots outside [1, m] raise (verified)"
+
+  - id: torch.lu_unpack/out
+    description: "Same unpacking with caller-provided output tensors."
+    inputs:
+      - name: LU_data
+        kind: tensor
+        dtype: "float, double, complex, or float16"
+        rank: ">= 2"
+        shape: "[..., m, n]"
+        required: true
+      - name: LU_pivots
+        kind: tensor
+        dtype: "int32"
+        rank: "one less than LU_data"
+        shape: "[..., min(m, n)]"
+        required: true
+      - name: out_P
+        kind: tensor
+        dtype: "same as LU_data"
+        rank: "same as LU_data"
+        shape: "[..., m, m]"
+        required: false
+      - name: out_L
+        kind: tensor
+        dtype: "same as LU_data"
+        rank: "same as LU_data"
+        shape: "[..., m, k]"
+        required: false
+      - name: out_U
+        kind: tensor
+        dtype: "same as LU_data"
+        rank: "same as LU_data"
+        shape: "[..., k, n]"
+        required: false
+    outputs:
+      - name: out_P
+        kind: tensor
+        dtype: "same as LU_data"
+        rank: "same as LU_data"
+        shape: "[..., m, m]"
+      - name: out_L
+        kind: tensor
+        dtype: "same as LU_data"
+        rank: "same as LU_data"
+        shape: "[..., m, k]"
+      - name: out_U
+        kind: tensor
+        dtype: "same as LU_data"
+        rank: "same as LU_data"
+        shape: "[..., k, n]"
+    settings:
+      unpack_data:
+        type: bool
+        default: true
+      unpack_pivots:
+        type: bool
+        default: true
+    shape_rules:
+      - "same as torch.lu_unpack/default; the out tensors must match the three result shapes"
+    dtype_rules:
+      - "all out dtypes must equal LU_data's dtype"
+    layout_rules:
+      - "out tensors may be any strided tensors of the exact shapes; their storage is written in place"
+    effects:
+      alias: "alias of an input"
+      mutation: "out= destination"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: other
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "torch.lu"
+        - "torch.linalg.lu_factor"
+      consumers: []
+    representation:
+      rule_ids:
+        - lu_unpack_out
+      notes: "Model the three out tensors as destination ports; the returned tuple aliases them."
+    witness:
+      inputs:
+        - "LU_data: float64[3, 3]"
+        - "LU_pivots: int32[3]"
+        - "out_P/out_L/out_U: float64[3, 3]"
+      checks:
+        - "returned tensors are the provided out tensors"
+        - "out_P @ (out_L @ out_U) approximately reconstructs the original matrix"
+
+combination_notes:
+  - "Pivots must be int32 and contiguous; an int64 pivot vector is rejected."
+  - "LU_data must come from torch.lu or torch.linalg.lu_factor; arbitrary data is unpacked without validation and yields meaningless factors."
+  - "torch.linalg.lu returns the factors directly and has a more efficient gradient than lu_factor followed by lu_unpack (documented)."
+  - "With unpack_data=False the L and U outputs are empty and must not be fed to consumers expecting factors."
+  - "For a rectangular LU_data, L is m x k and U is k x n, so neither is square in general."
+
+open_questions:
+  - "The exact gradient behavior for rectangular LU_data was not measured."
+  - "The behavior for a non-contiguous LU_pivots tensor was not tested; contiguity is documented as required."

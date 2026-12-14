@@ -1,0 +1,88 @@
+operation: torch.nn.AvgPool1d
+namespace: torch.nn
+group: Pooling layers
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.nn.AvgPool1d.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.AvgPool1d/default
+    description: Averages fixed-size 1-D windows with optional implicit zero padding.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "floating point or integer"
+        rank: "2 or 3"
+        shape: "(C, L_in) or (N, C, L_in)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "(C, L_out) or (N, C, L_out)"
+    settings:
+      kernel_size:
+        type: "int or tuple[int]"
+        domain: ">= 1"
+      stride:
+        type: "int or tuple[int]"
+        default: kernel_size
+        domain: ">= 1"
+      padding:
+        type: "int or tuple[int]"
+        default: 0
+        domain: ">= 0 and <= kernel_size/2 per dimension; implicit zero padding"
+      ceil_mode:
+        type: bool
+        default: false
+      count_include_pad:
+        type: bool
+        default: true
+        domain: "true includes implicit zeros in the divisor; false excludes them"
+    shape_rules:
+      - "L_out = floor((L_in + 2*padding - kernel_size)/stride) + 1 when ceil_mode=false"
+      - "ceil_mode=true uses ceil and skips a last window that starts in the right padded region"
+      - "padding above kernel_size/2 is rejected at run time"
+      - "no dilation and no divisor_override argument exist for the 1-D form"
+    dtype_rules:
+      - "float16, bfloat16, float32, float64 verified on CPU; int64 verified"
+      - "integer inputs are accepted but the average is truncated to an integer; prefer floating point"
+      - "complex input is rejected"
+    layout_rules:
+      - "any strided layout accepted; result is dense and fresh"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: fixed-window
+    needs:
+      producers:
+        - "a reshape of one token into (C, L_in)"
+      consumers:
+        - "flatten/reshape back to one vector per token"
+    representation:
+      rule_ids:
+        - avgpool1d_shape
+        - pool_padding_limit
+      notes: "Catalog tag F: keep the length axis inside one token. Record kernel, stride, padding, ceil_mode, and count_include_pad; the boundary divisor depends on count_include_pad."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 8]"
+      checks:
+        - "AvgPool1d(2) -> float32[2, 3, 4]"
+        - "AvgPool1d(2, stride=2, padding=1, count_include_pad=False) -> [2, 3, 4] with boundary windows divided by observed elements only"
+        - "output is finite and gradient reaches the input"
+        - "AvgPool1d(2, padding=2) raises RuntimeError"
+
+combination_notes:
+  - "The padding limit is kernel_size/2, unlike Conv1d where larger padding is allowed."
+  - "count_include_pad changes boundary values but not shapes, so it is part of value semantics for downstream layers."
+  - "The 1-D form lacks divisor_override; the same setting on AvgPool2d/3d cannot be copied."
+
+open_questions:
+  - "Integer-input truncation is verified at the dtype level and on a small case but the exact rounding rule for negative values is not documented."

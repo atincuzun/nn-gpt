@@ -1,0 +1,63 @@
+operation: torch.broadcast_shapes
+namespace: torch
+group: Other Operations
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.broadcast_shapes.html
+status: support
+
+forms:
+  - id: torch.broadcast_shapes/default
+    description: "Computes the broadcast result shape of the given shapes without creating tensors."
+    inputs:
+      - name: shapes
+        kind: "shape sequence (ints, tuples, lists, or torch.Size)"
+        dtype: "not applicable"
+        rank: "not applicable"
+        shape: "variadic shape specifications"
+        required: true
+    outputs:
+      - name: broadcast_shape
+        kind: "torch.Size"
+        dtype: "not applicable"
+        rank: "1"
+        shape: "[out_rank]"
+    settings: {}
+    shape_rules:
+      - "trailing dimensions are aligned"
+      - "each aligned pair must be equal or contain a 1; the result dimension is the non-1 size"
+      - "incompatible dimensions raise RuntimeError"
+      - "the output rank is the maximum input rank"
+    dtype_rules:
+      - "no dtype is involved; the result is shape metadata"
+    layout_rules:
+      - "not applicable"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: other
+      gradient: non-differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers:
+        - "shape inference for broadcast_to, broadcast_tensors, and elementwise combinations"
+    representation:
+      rule_ids:
+        - broadcast_shapes_rule
+      notes: "Graph-construction-time helper. It takes shapes rather than tensors and returns a torch.Size, so it is recorded as support rather than a tensor forward operation."
+    witness:
+      inputs:
+        - "shapes: (2, 1, 3), (4, 3)"
+      checks:
+        - "result torch.Size([2, 4, 3])"
+        - "torch.broadcast_shapes((2, 3), (4, 3)) raises RuntimeError"
+
+combination_notes:
+  - "Must be evaluated before tensor allocation when a downstream op needs a static broadcast shape."
+  - "It does not validate tensor values, only shape compatibility."
+
+open_questions:
+  - "Whether the registry should treat a torch.Size-returning helper as forward_operation or support is a representation choice; support is used here."

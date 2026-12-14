@@ -1,0 +1,90 @@
+operation: torch.linalg.multi_dot
+namespace: torch.linalg
+group: torch.linalg
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.linalg.multi_dot.html
+status: forward_operation
+
+forms:
+  - id: torch.linalg.multi_dot/default
+    description: "Chained product of two or more 2-D matrices, with the first and last allowed to be 1-D, using an optimal multiplication order."
+    inputs:
+      - name: tensors
+        kind: "sequence of tensors"
+        dtype: "float16, float32, float64, complex64, or complex128"
+        rank: "first and last 1 or 2; middle exactly 2"
+        shape: "chain-compatible (a0, a1), (a1, a2), ..., (ak, ak+1)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as the inputs
+        rank: "0, 1, or 2"
+        shape: "scalar if both ends are 1-D; 1-D if exactly one end is 1-D; 2-D otherwise"
+    settings:
+      out:
+        type: "tensor or None"
+        default: null
+        domain: "optional destination matching the result"
+    shape_rules:
+      - "at least two tensors are required; one tensor raises RuntimeError"
+      - "every middle tensor must be 2-D"
+      - "the first and last may be 1-D; a 1-D first is treated as a row vector and a 1-D last as a column vector"
+      - "3-D or higher input raises RuntimeError; there is no batch support"
+      - "adjacent inner extents must match; there is no broadcasting"
+      - "cost depends on the chosen parenthesization; the op computes the optimal order"
+    dtype_rules:
+      - "float32, float64, complex64 and complex128 verified on CPU"
+      - "float16 verified on CPU; bfloat16 was not verified"
+      - "all tensors must have exactly the same dtype; mixed float32/float64 raises RuntimeError"
+      - "integer inputs were not verified"
+    layout_rules:
+      - "dense strided 1-D or 2-D tensors"
+    effects:
+      alias: fresh
+      mutation: "out= destination when out is provided; otherwise none"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: "real for real input, complex for complex input"
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: "none only when every contracted axis lies inside one token; sequence-wide if an inner axis is the token or sequence axis"
+    needs:
+      producers:
+        - "two or more chain-compatible tensors of identical dtype"
+      consumers:
+        - "any consumer of a scalar, vector, or matrix result"
+    representation:
+      rule_ids:
+        - multi_dot_chain_shapes
+        - multi_dot_vector_ends
+        - multi_dot_no_batch
+        - multi_dot_same_dtype
+      notes: "The tensor list is a structural input, not a single stacked tensor. Record the number of operands and the 1-D/2-D status of the two ends because both determine the output rank. The implementation chains torch.mm calls, so middle operands must be 2-D."
+    witness:
+      inputs:
+        - "A: float32[2, 3]"
+        - "B: float32[3, 4]"
+        - "C: float32[4, 2]"
+        - "v: float32[3]"
+        - "w: float32[3]"
+      checks:
+        - "multi_dot([A, B, C]) returns [2, 2] and matches A @ B @ C"
+        - "multi_dot([v, w]) returns a 0-D scalar"
+        - "multi_dot([v, B, C]) returns [2]"
+        - "a 3-D operand raises RuntimeError"
+        - "a single-element list raises RuntimeError"
+        - "mixed float32/float64 raises RuntimeError"
+        - "gradient reaches every operand"
+
+combination_notes:
+  - "This op does not broadcast and does not accept batch axes; all operands must be one chain."
+  - "The first/last 1-D promotion is not a general nD vectorization; a 3-D producer must be reshaped or rejected."
+  - "All dtype casts must happen before the call because the op requires identical dtypes."
+  - "The optimal parenthesization is internal and does not change the mathematical result, but it changes intermediate memory."
+  - "Every contracted axis must stay inside one token; a contraction over the sequence axis mixes tokens."
+
+open_questions:
+  - "The docs list float, double, cfloat and cdouble; float16 worked on CPU but bfloat16 and integer support were not verified."
+  - "The exact parenthesization algorithm and its tie-breaking were not characterized."
+  - "Only torch 2.12.0+cpu was probed; CUDA, MPS, float8 and sparse behavior were not tested."

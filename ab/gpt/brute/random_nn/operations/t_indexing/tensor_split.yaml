@@ -1,0 +1,143 @@
+operation: tensor_split
+namespace: torch
+group: Indexing, Slicing, Joining, Mutating Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.tensor_split.html
+status: forward_operation
+verified_against: torch 2.12.0+cpu CPU runtime probe; PyTorch 2.12 docs
+forms:
+- id: torch.tensor_split/sections
+  description: Splits input into exactly n views of balanced size along dim.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: any dtype
+    rank: any
+    shape: '[...]'
+    required: true
+  outputs:
+  - name: parts
+    kind: tensor_tuple
+    dtype: same as input
+    rank: same as input
+    shape: '[... with dim partitioned]'
+    count: n
+  settings:
+    indices_or_sections:
+      type: int or 0-dim int64 tensor
+      domain: '> 0'
+    dim:
+      type: int
+      default: 0
+      domain: '[-rank(input), rank(input)-1]'
+  shape_rules:
+  - exactly n sections are returned, including zero-length sections when n > size(dim) (probe)
+  - the first size(dim) % n sections get one extra element; the rest get size(dim)//n
+  - n=0 raises (probe); n=0 with size 0 is also invalid
+  - each output is a view of input
+  dtype_rules:
+  - all outputs have the input dtype
+  layout_rules:
+  - views share input storage; writes alias input
+  effects:
+    alias: view
+    mutation: none
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: false
+    token_mixing: none
+    role_axis_change: dim becomes a partition axis; other roles are preserved
+  needs:
+    producers:
+    - n must be positive
+    - the output count is exactly n
+    consumers:
+    - consumers get n view ports; trailing zero-length ports are possible
+  representation:
+    rule_ids:
+    - shape_split_partition
+    - shape_multi_output
+    - shape_alias_effect
+    notes: 'Registry entry: balanced split. Output count is exactly the section count; extents differ by at most one with the first chunks larger.'
+  witness:
+    inputs:
+    - 'input: float32[7]'
+    - indices_or_sections=3, dim=0
+    checks:
+    - outputs are [3], [2], [2]
+    - size 7 with 8 sections gives 7 ones and one empty
+    - sections=0 raises
+- id: torch.tensor_split/indices
+  description: Splits input at the given indices into len(indices)+1 views.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: any dtype
+    rank: any
+    shape: '[...]'
+    required: true
+  outputs:
+  - name: parts
+    kind: tensor_tuple
+    dtype: same as input
+    rank: same as input
+    shape: '[... with dim partitioned]'
+    count: len(indices)+1
+  settings:
+    indices_or_sections:
+      type: sequence[int] or 1-D int64 CPU tensor
+      domain: indices are clamped to [0, size(dim)]
+    dim:
+      type: int
+      default: 0
+  shape_rules:
+  - the output count is len(indices)+1
+  - indices are treated as slice boundaries and clamped to the dimension range; indices beyond size(dim) produce empty trailing parts (probe)
+  - a 0-dim or 1-D int64 CPU tensor is accepted as the boundary spec (probe)
+  - each output is a view of input
+  dtype_rules:
+  - all outputs have the input dtype
+  layout_rules:
+  - views share input storage; writes alias input
+  effects:
+    alias: view
+    mutation: none
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: false
+    token_mixing: none
+    role_axis_change: dim becomes a partition axis; other roles are preserved
+  needs:
+    producers:
+    - indices must be a nondecreasing boundary list for the intended partition
+    consumers:
+    - consumers get len(indices)+1 view ports; zero-length ports are possible
+  representation:
+    rule_ids:
+    - shape_split_partition
+    - shape_multi_output
+    - shape_alias_effect
+    notes: 'Registry entry: boundary split. Output count is len(indices)+1; boundaries are clamped, so zero-length parts are legal.'
+  witness:
+    inputs:
+    - 'input: float32[7]'
+    - indices_or_sections=[2,3], dim=0
+    checks:
+    - outputs are [2], [1], [4]
+    - indices [5] on size 7 give [5], [2]
+    - indices [5] on size 3 give [3], [0]
+combination_notes:
+- tensor_split with an integer count is the split form that always returns exactly n outputs.
+- The outputs are views; mutating one affects input and its siblings.
+- Negative or non-monotonic index lists were not settled by the crosscut; treat them as unknown until probed.
+- cat of the parts restores input only with the same boundaries and order.
+open_questions:
+- Negative and non-monotonic index lists produce a non-obvious partition and were not fully characterized.
+- CUDA and compile behavior were not tested.
+- The exact CPU device requirement for tensor boundaries was only spot-checked.
+- Sparse and quantized behavior were not tested.

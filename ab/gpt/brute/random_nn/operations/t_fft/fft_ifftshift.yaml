@@ -1,0 +1,78 @@
+operation: torch.fft.ifftshift
+namespace: torch.fft
+group: torch.fft
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.fft.ifftshift.html
+status: forward_operation
+
+forms:
+  - id: torch.fft.ifftshift/default
+    description: "Inverse of fftshift: rolls centered data back to FFT order along each selected axis."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "any dtype, including bool, integer, float, and complex"
+        rank: ">= 1"
+        shape: "[*]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "[*]"
+    settings:
+      dim:
+        type: "int | tuple[int]?"
+        default: "all axes"
+        domain: "axes in [-rank, rank - 1]; repeated axes are applied sequentially (verified); dim=() raises"
+    shape_rules:
+      - "transformed axes are dim, defaulting to every axis"
+      - "output shape equals input shape"
+      - "along each selected axis d, shift by -(input.size(d) // 2) (torch.roll semantics)"
+      - "ifftshift(fftshift(x)) equals x; fftshift(ifftshift(x)) equals x"
+      - "0-dim input or dim=() raises RuntimeError 'shifts required' (runtime)"
+    dtype_rules:
+      - "dtype is preserved exactly; no promotion (bool and integer verified)"
+      - "complex input stays complex and real input stays real"
+    layout_rules:
+      - "any strided layout accepted, including non-contiguous input"
+      - "returns a fresh tensor; there is no out= parameter"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: other
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: sequence-wide
+    needs:
+      producers:
+        - "centered frequency- or spatial-domain tensor"
+      consumers:
+        - "fft, fft2, or fftn expecting uncentered FFT order"
+    representation:
+      rule_ids:
+        - fftshift_roll_negative
+      notes: "Pure permutation inverse to fftshift: roll each selected axis by -(size(d)//2). Store the selected dim tuple; dim=None means every axis."
+    witness:
+      inputs:
+        - "input: int64[5] = [0, 1, 2, 3, 4]"
+      checks:
+        - "ifftshift(input) equals [2, 3, 4, 0, 1]"
+        - "ifftshift(input, dim=0) equals torch.roll(input, -(input.size(0)//2), 0)"
+        - "fftshift(ifftshift(input)) equals input"
+        - "output dtype and shape equal input dtype and shape"
+        - "gradient reaches a float input"
+
+combination_notes:
+  - "Standard pairing for centered spatial data: ifftshift before fft, then fftshift after the transform."
+  - "ifftshift does not compute a transform and does not change real/complex semantics."
+  - "For odd lengths the negative roll differs in magnitude from fftshift's positive roll; use the pair, not one shift twice."
+  - "If dim is a token axis, values move across token positions, so the form is sequence-wide."
+  - "ifftshift cannot be applied to 0-dim tensors."
+
+open_questions:
+  - "The docs specify int or tuple dim; repeated axes are accepted at runtime and applied sequentially, but this repetition is not documented."
+  - "CUDA, MPS, and sparse behavior were not tested."

@@ -1,0 +1,95 @@
+operation: slice_scatter
+namespace: torch
+group: Indexing, Slicing, Joining, Mutating Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.slice_scatter.html
+status: forward_operation
+verified_against: torch 2.12.0+cpu CPU runtime probe; PyTorch 2.12 docs
+forms:
+- id: torch.slice_scatter/default
+  description: Returns a fresh tensor with src embedded into the slice dim[start:end:step].
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: any dtype
+    rank: any
+    shape: '[...]'
+    required: true
+  - name: src
+    kind: tensor
+    dtype: same as input
+    rank: same as input
+    shape: shape of input slice
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: same as input
+    rank: same as input
+    shape: same as input
+  settings:
+    dim:
+      type: int
+      default: 0
+      domain: '[-rank(input), rank(input)-1]'
+    start:
+      type: int|null
+      default: null
+    end:
+      type: int|null
+      default: null
+    step:
+      type: int
+      default: 1
+      domain: '> 0 (probe: non-positive step raises)'
+  shape_rules:
+  - src shape must equal input.index_select(dim, slice(start, end, step)) shape exactly
+  - start/end follow Python slice normalization; None means the dimension boundary
+  - 'step must be positive in 2.12 (probe: negative step raises)'
+  - output shape equals input shape; input is not mutated
+  dtype_rules:
+  - input and src must have the same dtype and device
+  layout_rules:
+  - dense strided input accepted; output has fresh storage; in the probe it followed the transposed input memory format (non-contiguous output), while contiguous input gave contiguous output
+  effects:
+    alias: fresh
+    mutation: none
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: false
+    token_mixing: none
+    role_axis_change: axis roles are preserved; the selected window along dim is replaced
+  needs:
+    producers:
+    - src shape must match the sliced window
+    - start/end/step must form a valid slice
+    consumers:
+    - consumers get an independent tensor
+  representation:
+    rule_ids:
+    - shape_axis_roles
+    - shape_axis_index
+    - shape_alias_effect
+    notes: 'Registry entry: slice write. Record dim, start, end, step, the slice-shape constraint, and fresh output.'
+  witness:
+    inputs:
+    - 'input: float32[2, 3] arange'
+    - 'src: float32[2, 2] zeros'
+    - dim=1, start=0, end=2, step=1
+    checks:
+    - output columns 0-1 become zeros and column 2 is unchanged
+    - input is unchanged
+    - negative step raises
+    - wrong src shape raises
+combination_notes:
+- The step is restricted to positive values; negative-step slicing is not supported even though Python slices allow it.
+- src must match the exact sliced shape, which depends on start/end normalization.
+- The output is fresh; slice_scatter is not an in-place slice assignment.
+- After permute, dim and the slice bounds refer to the new axis order.
+open_questions:
+- Sparse, quantized, complex, and zero-size slices were not tested.
+- Very large or out-of-range start/end values were not exhaustively checked.
+- CUDA and compile behavior were not tested.
+- The documented negative-step form may exist on other backends; only CPU 2.12 was probed.

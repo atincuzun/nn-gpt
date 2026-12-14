@@ -1,0 +1,82 @@
+operation: isclose
+namespace: torch
+group: Comparison Ops
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.isclose.html
+status: forward_operation
+forms:
+- id: torch.isclose/elementwise
+  description: Elementwise closeness test with relative and absolute tolerances and broadcasting.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: any dtype
+    rank: '>= 0'
+    shape: broadcastable with other
+    required: true
+  - name: other
+    kind: tensor
+    dtype: any dtype
+    rank: '>= 0'
+    shape: broadcastable with input
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: bool
+    rank: broadcast shape
+    shape: '[...]'
+  settings:
+    rtol:
+      type: float
+      default: 1.0e-05
+    atol:
+      type: float
+      default: 1.0e-08
+    equal_nan:
+      type: bool
+      default: false
+  shape_rules:
+  - The output is the broadcast shape of the two inputs
+  - For finite values the test is |input-other| <= rtol*|other| + atol
+  dtype_rules:
+  - Integer, bool and complex inputs are supported
+  - Non-finite values are close only when equal
+  - NaNs are close only when equal_nan=True
+  layout_rules:
+  - any strided layout accepted
+  effects:
+    alias: fresh
+    mutation: none
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: mask
+    gradient: non-differentiable
+    data_dependent: mask values depend on the input values
+    token_mixing: none
+  needs:
+    producers:
+    - two broadcastable tensors
+    consumers:
+    - bool mask; differentiable indices are not produced
+  representation:
+    rule_ids:
+    - comparison_isclose
+    notes: Record rtol, atol and equal_nan. Unlike allclose, isclose broadcasts.
+  witness:
+    inputs:
+    - 'input: float32[2] = [1,2]'
+    - 'other: float32[2] = [1,2.001]'
+    checks:
+    - returns [True, False]
+    - nan vs nan returns False by default
+    - equal_nan=True returns True for matching NaNs
+    - broadcasting works
+combination_notes:
+- Bool output is non-differentiable
+- Unlike allclose, isclose broadcasts
+- NaN is not close by default
+open_questions:
+- Exact non-finite equality rules are documented but only spot-checked
+- Complex closeness was only spot-checked
+- out= support was not verified

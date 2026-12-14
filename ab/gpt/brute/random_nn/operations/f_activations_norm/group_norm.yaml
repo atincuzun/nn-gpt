@@ -1,0 +1,65 @@
+operation: group_norm
+namespace: torch.nn.functional
+group: Non-linear activation functions
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.functional.group_norm.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.functional.group_norm/default
+    description: "Normalize each sample over groups of channels plus all remaining axes; optional per-channel affine transform."
+    inputs:
+      - {name: input, kind: tensor, dtype: "float16, bfloat16, float32, float64", rank: ">= 2", shape: "[N, C, ...]", required: true}
+      - {name: weight, kind: tensor, dtype: "same as input", rank: "1", shape: "[C]", required: false}
+      - {name: bias, kind: tensor, dtype: "same as input", rank: "1", shape: "[C]", required: false}
+    outputs:
+      - {name: output, kind: tensor, dtype: "same as input", rank: "same as input", shape: "[N, C, ...]"}
+    settings:
+      num_groups: {type: int, required: true, domain: ">= 1; C must be divisible by num_groups"}
+      eps: {type: float, default: 0.00001}
+    shape_rules:
+      - "rank >= 2; channel axis is 1"
+      - "input.size(1) must be divisible by num_groups"
+      - "each group contains C/num_groups consecutive channels along axis 1"
+      - "statistics are computed per sample and per group over the group channels and all remaining axes"
+      - "weight and bias each have length C"
+      - "output shape equals input shape"
+    dtype_rules:
+      - "CPU 2.12.0 supports float16, bfloat16, float32, float64"
+      - "integer and complex inputs are rejected; weight and bias must match input dtype"
+    layout_rules:
+      - "any strided layout accepted; channels-last 4D input is accepted and returns channels-last output"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: "each output depends on all elements in its sample group"
+      token_mixing: "none when the remaining axes are features; sequence-wide when the normalized axes include the token axis"
+    needs:
+      producers:
+        - "optional weight and bias tensors of shape [C]"
+      consumers:
+        - "consumer must accept [N, C, ...]"
+    representation:
+      rule_ids: [f_activations_norm.group_norm.group_axes]
+      notes: "GroupNorm with num_groups=C is equivalent to instance normalization; with num_groups=1 over all non-batch axes it is equivalent to layer normalization. Uses biased variance (correction=0). No running statistics and no in-place argument."
+    witness:
+      inputs:
+        - "input: float32[2, 6, 4]"
+        - "num_groups: 3"
+        - "weight: float32[6] = ones; bias: float32[6] = zeros"
+      checks:
+        - "output shape [2, 6, 4]"
+        - "per-(sample, group) mean over group channels and spatial axis is approximately 0 and biased variance approximately 1"
+        - "C=6 with num_groups=4 raises RuntimeError"
+        - "gradient reaches input, weight, and bias"
+
+combination_notes:
+  - "The channel axis is fixed at 1; a transpose that moves channels changes the group composition."
+  - "num_groups divides the channel count, so an upstream channel-changing op must keep the divisibility rule."
+open_questions:
+  - "CUDA and other device support was not verified in this CPU-only build."
+  - "Exact grouping order for non-contiguous channel layouts was not separately probed."

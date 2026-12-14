@@ -1,0 +1,73 @@
+operation: argwhere
+namespace: torch
+group: Indexing, Slicing, Joining, Mutating Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.argwhere.html
+status: forward_operation
+verified_against: torch 2.12.0+cpu CPU runtime probe; PyTorch 2.12 docs
+forms:
+- id: torch.argwhere/default
+  description: Returns a [z, rank] int64 tensor of coordinates of nonzero elements.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: any dtype
+    rank: any
+    shape: '[...]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: int64
+    rank: 2
+    shape: '[z, rank]'
+    notes: z is the number of nonzero elements
+  settings: {}
+  shape_rules:
+  - output rows are sorted lexicographically, last index fastest (docs)
+  - a nonzero 0-D input gives shape [1,0]; a zero 0-D input gives [0,0] (probe)
+  - z is data-dependent
+  dtype_rules:
+  - output is always int64; input dtype is unrestricted
+  layout_rules:
+  - 'fresh int64 output; for rank >= 2 and z > 1 the observed stride was (1, z) and the result was not C-contiguous; the output is fresh either way; no out= (probe: out= is rejected)'
+  effects:
+    alias: fresh
+    mutation: none
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: index
+    gradient: index-only
+    data_dependent: z equals the number of nonzero elements
+    token_mixing: none
+    role_axis_change: returns coordinates only; no value axis is preserved
+  needs:
+    producers:
+    - input rank determines the output width
+    consumers:
+    - consumers must handle a data-dependent first extent
+  representation:
+    rule_ids:
+    - shape_index_provenance
+    - shape_length_polymorphism
+    - shape_alias_effect
+    notes: 'Registry entry: coordinate extraction equivalent to nonzero(as_tuple=false). Index-only output.'
+  witness:
+    inputs:
+    - 'input: float32[[1,0,1],[0,1,1]]'
+    checks:
+    - output shape is [4, 2]
+    - rows are the nonzero coordinates
+    - 0-D nonzero gives [1,0]
+    - 0-D zero gives [0,0]
+combination_notes:
+- argwhere is the same value as nonzero(as_tuple=false); keep both catalog names but share the descriptor.
+- The output is an index tensor and cannot be a value input without an indexing consumer.
+- Data-dependent z breaks static shape composition.
+- Coordinate axes refer to the current layout; after permute/reshape they must be reinterpreted.
+- For rank >= 2 and z > 1 the [z, rank] output is not C-contiguous (observed stride (1,z)); do not assume row-major contiguity.
+open_questions:
+- CUDA synchronization and backend behavior were not tested.
+- Sparse, quantized, and compiled behavior were not tested.
+- Exact NaN/Inf nonzero semantics were not tested.
+- The 0-D output-width convention is documented for nonzero and was confirmed for argwhere.

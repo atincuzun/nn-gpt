@@ -1,0 +1,70 @@
+operation: torch.block_diag
+namespace: torch
+group: Other Operations
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.block_diag.html
+status: forward_operation
+
+forms:
+  - id: torch.block_diag/default
+    description: "Places 0-D, 1-D, or 2-D tensors along a block diagonal in one 2-D tensor."
+    inputs:
+      - name: tensors
+        kind: "tensor sequence"
+        dtype: "any numeric dtype; mixed dtypes are promoted"
+        rank: "0, 1, or 2"
+        shape: "each [] , [n], or [r, c]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "promoted common dtype"
+        rank: "2"
+        shape: "[sum of block rows, sum of block columns]"
+    settings:
+      out:
+        type: "tensor or None"
+        default: null
+    shape_rules:
+      - "0-D tensor contributes a 1x1 block"
+      - "1-D tensor of length n contributes a 1-by-n block"
+      - "2-D tensor contributes its own r-by-c block"
+      - "row count is the sum of block rows; column count is the sum of block columns"
+      - "tensors with 3 or more dimensions are rejected"
+      - "no inputs yields a [1, 0] tensor in 2.12.0+cpu"
+    dtype_rules:
+      - "dtype is promoted across blocks (for example float32 + float64 -> float64)"
+      - "complex blocks are supported"
+    layout_rules:
+      - "fresh strided 2-D result; all off-block entries are zero"
+    effects:
+      alias: fresh
+      mutation: "none (out= destination when out is provided)"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - block_diag_shape
+      notes: "The block layout is fully determined by input shapes; no broadcasting is performed."
+    witness:
+      inputs:
+        - "tensors: float32[2, 3], float32[4, 5]"
+      checks:
+        - "output shape [6, 8]"
+        - "off-block entries are zero"
+        - "torch.block_diag(torch.randn(3), torch.randn(2)) has shape [2, 5]"
+        - "a 3-D input raises RuntimeError"
+
+combination_notes:
+  - "All inputs must have rank at most 2; rank-3 inputs are not flattened and raise an error."
+  - "out= is rejected when any input requires grad."
+
+open_questions:
+  - "The empty-input result [1, 0] is verified but undocumented; whether it is intentional is unknown."

@@ -1,0 +1,73 @@
+operation: torch.nn.functional.leaky_relu_
+namespace: torch.nn.functional
+group: Source-only functional forms
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.functional.leaky_relu_.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.functional.leaky_relu_/default
+    description: "In-place leaky ReLU: x for x >= 0 and negative_slope*x for x < 0."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "any"
+        shape: "any shape"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "same as input"
+    settings:
+      negative_slope:
+        type: float
+        default: 0.01
+        domain: "any finite scalar"
+    shape_rules:
+      - "elementwise; output shape equals input shape"
+      - "no broadcasting and no rank change"
+    dtype_rules:
+      - "float16, bfloat16, float32 and float64 verified on CPU"
+      - "int32, int64 and bool raise NotImplementedError (verified)"
+    layout_rules:
+      - "strided, non-contiguous and channels-last inputs are accepted (verified)"
+      - "the returned tensor is the input object; storage and strides are unchanged"
+    effects:
+      alias: alias of an input
+      mutation: "in-place on owned storage"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "writable non-leaf floating tensor that the graph owns"
+      consumers:
+        - "no other live port may observe the pre-mutation values"
+    representation:
+      rule_ids:
+        - leaky_relu_inplace
+        - inplace_mutates_input
+      notes: "The returned object is the input. A leaf tensor that requires grad raises RuntimeError; prefer the out-of-place leaky_relu."
+    witness:
+      inputs:
+        - "input: float32[2, 3] containing values in [-2, 2]; negative_slope=0.01"
+      checks:
+        - "returned tensor is the same object as input"
+        - "negative elements are multiplied by 0.01; non-negative elements are unchanged"
+        - "gradient reaches a non-leaf source of input"
+        - "an int input raises"
+
+combination_notes:
+  - "Only legal on graph-owned storage with no observable alias."
+  - "Prefer the out-of-place leaky_relu by default."
+  - "negative_slope=1 makes the operation the identity; that is a degenerate but valid setting."
+
+open_questions:
+  - "0-dim and empty tensors were not probed."
+  - "CUDA/MPS behavior and determinism were not tested."

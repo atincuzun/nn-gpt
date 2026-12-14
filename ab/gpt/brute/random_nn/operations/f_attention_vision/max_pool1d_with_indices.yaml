@@ -1,0 +1,102 @@
+operation: torch.nn.functional.max_pool1d_with_indices
+namespace: torch.nn.functional
+group: Source-only functional forms
+docs: https://github.com/pytorch/pytorch/blob/v2.12.0/torch/nn/functional.py#L669
+status: forward_operation
+
+forms:
+  - id: torch.nn.functional.max_pool1d_with_indices/default
+    description: "Source-only 1D max pooling that always returns both the pooled values and int64 indices of the selected maxima."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "floating or integer"
+        rank: "2 or 3"
+        shape: "(N, C, L_in) or unbatched (C, L_in)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "(N, C, L_out) or (C, L_out)"
+      - name: indices
+        kind: tensor
+        dtype: int64
+        rank: "same as output"
+        shape: "same shape as output; values index the flattened spatial extent of the input"
+    settings:
+      kernel_size:
+        type: "int or tuple[int]"
+        domain: ">= 1"
+      stride:
+        type: "int, tuple[int], or None"
+        default: null
+        domain: "None means kernel_size; must be > 0"
+      padding:
+        type: int
+        default: 0
+        domain: "0 <= padding <= floor(kernel_size/2); larger values raise (verified)"
+      dilation:
+        type: int
+        default: 1
+        domain: ">= 1; must keep the output extent positive"
+      ceil_mode:
+        type: bool
+        default: false
+        domain: "true uses ceil instead of floor for the output extent"
+      return_indices:
+        type: bool
+        default: false
+        domain: "ignored by this function; both values return the (values, indices) tuple (verified)"
+    shape_rules:
+      - "L_out = floor((L_in + 2*padding - dilation*(kernel_size-1) - 1)/stride + 1), or ceil in ceil_mode"
+      - "L_out must be > 0; a non-positive extent raises RuntimeError (verified)"
+      - "an unbatched 2D input produces an unbatched 2D output and 2D indices (verified)"
+      - "the indices are flattened offsets into the input spatial extent, in [0, L_in) (verified)"
+    dtype_rules:
+      - "float16, float32 and int64 inputs verified on CPU; float64 was not probed"
+      - "indices are always int64"
+      - "bool input was not probed"
+    layout_rules:
+      - "strided, non-contiguous and channels-last inputs are accepted (verified)"
+      - "the spatial axis is the last axis; in 3D input the first two axes are N and C"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: "index values depend on the input values; output shapes are static given the settings"
+      token_mixing: none
+    needs:
+      producers:
+        - "tensor with a legal 1D pooling extent"
+      consumers:
+        - "max_unpool1d with matching geometry, or an index-only non-training branch"
+    representation:
+      rule_ids:
+        - max_pool_with_indices_1d
+        - max_pool_indices_flat
+        - max_pool_return_indices_ignored
+      notes: "The values output is differentiable; the indices output is index-only. Model both as separate ports."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 8], kernel_size=2"
+      checks:
+        - "output and indices shapes are both [2, 3, 4]"
+        - "indices are int64 with values in [0, 7]"
+        - "gradient reaches the input values"
+        - "padding=2 with kernel_size=2 raises"
+
+combination_notes:
+  - "max_unpool1d requires indices from the same input geometry and the same kernel/stride/padding settings."
+  - "ceil_mode can create windows that start in the padding; the indices still refer to the unpadded input extent."
+  - "The return_indices flag does not switch the return type; this function is already the indices-returning variant."
+
+open_questions:
+  - "No generated docs page exists; the docs link points to the v2.12.0 source docstring."
+  - "CUDA/MPS behavior and determinism were not tested."
+  - "bool and complex input support were not probed."

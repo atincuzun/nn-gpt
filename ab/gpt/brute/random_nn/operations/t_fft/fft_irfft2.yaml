@@ -1,0 +1,97 @@
+operation: torch.fft.irfft2
+namespace: torch.fft
+group: torch.fft
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.fft.irfft2.html
+status: forward_operation
+
+forms:
+  - id: torch.fft.irfft2/default
+    description: "Inverse of rfft2: interprets a one-sided Hermitian spectrum over the last two axes by default and returns a real signal."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "complex64, complex128 (real input also accepted)"
+        rank: ">= 1; default dim requires rank >= 2"
+        shape: "[..., M1, M2]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "float32 or float64"
+        rank: "same as input"
+        shape: "[..., E1, E2]"
+    settings:
+      s:
+        type: "tuple[int]?"
+        domain: "len(s) == len(dim); each entry >= 1, or -1 for no padding; last entry defaults to even output"
+        default: "input sizes, with last transformed extent 2*(M_last - 1)"
+      dim:
+        type: "int | tuple[int]"
+        default: "(-2, -1)"
+        domain: "unique axes in [-rank, rank - 1]; at least one axis"
+      norm:
+        type: "str?"
+        domain: "None | backward | forward | ortho"
+        default: backward
+      out:
+        type: "Tensor?"
+        domain: "real tensor with the expected output dtype"
+    shape_rules:
+      - "D = dim (default (-2, -1)); k = len(D); at least one axis is required"
+      - "if s is given, len(s) must equal k; otherwise RuntimeError"
+      - "for i < k-1, E[i] = input.size(D[i]) when s is None or s[i] == -1, else s[i]"
+      - "for the last transformed axis, E[k-1] = 2*(input.size(D[k-1]) - 1) when s is None or s[-1] == -1, else s[-1]"
+      - "input is trimmed or zero-padded to E[i] along the earlier transformed axes and to E[k-1]//2 + 1 along the last transformed axis"
+      - "output shape equals input shape with D[i] replaced by E[i]"
+      - "k is not fixed to 2; dim=() raises 'irfftn must transform at least one axis'"
+      - "irfft2(x) equals irfftn(x, dim=(-2, -1)) (verified)"
+      - "normalization length is product(E)"
+    dtype_rules:
+      - "complex64 and float32 -> float32; complex128 and float64 -> float64"
+      - "real input is accepted as a zero-imaginary complex spectrum"
+      - "bool and integer input follow the default floating dtype"
+      - "CPU backend rejects float16, bfloat16, and complex32"
+      - "imaginary components at self-conjugate bins are ignored"
+    layout_rules:
+      - "dense strided input; non-contiguous input is accepted"
+      - "fresh output unless out= is supplied"
+    effects:
+      alias: fresh
+      mutation: "none; out= destination when out is supplied"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: sequence-wide
+    needs:
+      producers:
+        - "rfft2 or rfftn output with a known original shape"
+      consumers:
+        - "real-only consumers"
+    representation:
+      rule_ids:
+        - irfft_nd_half_to_real
+        - fft_norm_backward
+      notes: "Inverse real transform over dim defaulting to the last two axes. The last transformed axis is the compressed half-Hermitian axis; its output extent defaults to 2*(M_last-1). norm=None/backward scales by 1/prod(E); norm='forward' applies no scaling; norm='ortho' by 1/sqrt(prod(E))."
+    witness:
+      inputs:
+        - "input: complex64[3, 4, 5] representing a compressed spectrum"
+      checks:
+        - "irfft2(input) has shape [3, 4, 8] and dtype float32"
+        - "irfft2(input, s=(6, 7)) has shape [3, 6, 7]"
+        - "irfft2(input, s=(6, -1)) has shape [3, 6, 8]"
+        - "irfft2(rfft2(x), s=x.shape[-2:]) is close to x for a 3-D real x"
+        - "gradient reaches input"
+
+combination_notes:
+  - "s must match the original lengths along the transformed axes (the last two axes by default); without it the inverse assumes an even last transformed extent."
+  - "Only the last transformed axis is compressed; earlier transformed axes use full complex extents."
+  - "The output is real; a complex consumer needs an explicit cast or complex construction."
+  - "If D contains a token axis, the form is sequence-wide."
+
+open_questions:
+  - "CUDA half/chalf support is documented for SM53+ with power-of-two lengths; only the CPU build was verified."
+  - "The acceptance of k != 2 axes is runtime-verified but the docs describe the operation as two-dimensional."
+  - "Sparse and other non-strided layouts were not tested."

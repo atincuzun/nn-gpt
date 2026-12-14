@@ -1,0 +1,88 @@
+operation: torch.gradient
+namespace: torch
+group: Pointwise Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.gradient.html
+status: forward_operation
+value_domain:
+  - Boundary and interior estimates use edge_order 1 or 2.
+  - spacing may be zero or negative in 2.12 without validation (observed).
+index_mask:
+  - No index or mask inputs; no data-dependent indexing or masking.
+forms:
+  - id: torch.gradient/finite_difference
+    description: Estimates the gradient of an N-D tensor using finite differences.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float or complex; integer promotes to float32
+        rank: '>= 0'
+        shape: any
+        required: true
+    outputs:
+      - name: gradients
+        kind: tuple
+        dtype: tuple of tensors
+        rank: tuple
+        shape: one per differentiated dim
+    settings:
+      dim:
+        type: int or int sequence
+        default: null
+        domain: optional; defaults to all dims
+      spacing:
+        type: number or number sequence
+        default: null
+        domain: optional; scalar or one value per dim
+      edge_order:
+        type: int
+        default: 1
+        domain: 1 or 2
+    shape_rules:
+      - output tuple length equals the number of differentiated dims
+      - each output has input shape
+      - each differentiated dim size must be >= edge_order + 1
+      - dims must be unique
+    dtype_rules:
+      - float16/bfloat16/float32/float64 preserve dtype; integer inputs promote to float32; bool is rejected; complex64/complex128
+        are accepted and preserve dtype.
+      - The output is a tuple with one tensor per differentiated dim, each with input shape and dtype.
+      - spacing is a scalar or a sequence matching the number of dims; edge_order is 1 or 2.
+    layout_rules:
+      - any strided CPU layout is accepted; dims are logical axes
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: fixed-window
+    needs:
+      producers:
+        - input must have size >= edge_order + 1 along every differentiated dim
+      consumers:
+        - consumer must index the returned tuple in the requested dim order
+    representation:
+      rule_ids:
+        - finite_difference
+        - edge_order
+        - spacing
+        - per_token_dim_required
+      notes: F in the catalog; differentiate only within-token axes. Uses fixed-window neighbors along each chosen dim.
+    witness:
+      inputs:
+        - 'input: float32[4]'
+        - 'dim: 0'
+        - 'edge_order: 1'
+      checks:
+        - output tuple length 1
+        - output shape [4]
+        - interior values match central differences
+        - dim size 1 raises
+combination_notes:
+  - Only within-token dims are allowed in the per-token profile; differentiating a token axis mixes neighboring positions.
+open_questions:
+  - spacing as a Tensor is rejected in 2.12; only scalar and sequence forms were verified. Zero and negative spacing are accepted
+    without validation.

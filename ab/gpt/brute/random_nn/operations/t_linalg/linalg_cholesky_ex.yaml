@@ -1,0 +1,93 @@
+operation: torch.linalg.cholesky_ex
+namespace: torch.linalg
+group: torch.linalg
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.linalg.cholesky_ex.html
+status: forward_operation
+
+forms:
+  - id: torch.linalg.cholesky_ex/default
+    description: "Cholesky factorization that returns the LAPACK info code instead of raising on a non-positive-definite matrix unless check_errors is true."
+    inputs:
+      - name: A
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "(*, n, n)"
+        required: true
+    outputs:
+      - name: L
+        kind: tensor
+        dtype: same as A
+        rank: "same as A"
+        shape: "(*, n, n)"
+      - name: info
+        kind: tensor
+        dtype: int32
+        rank: "same as batch dimensions"
+        shape: "(*)"
+    settings:
+      upper:
+        type: bool
+        default: false
+        domain: "false returns lower triangular L; true returns L^H"
+      check_errors:
+        type: bool
+        default: false
+        domain: "true raises _LinAlgError when any info entry is positive"
+      out:
+        type: "tuple of two tensors or None"
+        default: null
+        domain: "optional destinations for L and info"
+    shape_rules:
+      - "last two axes must be equal; batch dimensions are preserved"
+      - "info has one int32 entry per matrix in the batch"
+      - "only the lower triangular half of A is read; symmetry is not checked"
+      - "no documented maximum n; cost is about n^3/3 per matrix"
+    dtype_rules:
+      - "float32, float64, complex64 and complex128 verified on CPU"
+      - "float16 and bfloat16 are rejected on CPU"
+      - "info is always int32 regardless of input dtype"
+    layout_rules:
+      - "dense strided input"
+    effects:
+      alias: fresh
+      mutation: "out= destination when out is provided; otherwise none"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: "L is real or complex following A; info is an index/status count"
+      gradient: "differentiable through L; info is non-differentiable"
+      data_dependent: "info values, and whether check_errors raises, depend on input values; output shapes are static"
+      token_mixing: none
+    needs:
+      producers:
+        - "square symmetric or Hermitian matrix of a supported floating or complex dtype"
+      consumers:
+        - "triangular solve for matrices whose info entries are zero"
+        - "control logic that branches on info"
+    representation:
+      rule_ids:
+        - cholesky_ex_square_batched
+        - cholesky_ex_info_semantics
+        - cholesky_ex_check_errors
+      notes: "info stores the order of the leading minor that was not positive-definite, or zero on success. A failed entry does not produce a usable factor; consumers must gate on info == 0."
+    witness:
+      inputs:
+        - "A: float32[2, 2] set to [[1, 2], [2, 1]]"
+        - "A_good: float32[4, 3, 3] positive-definite"
+      checks:
+        - "info is 0 and L @ L.mT is close to A_good for the good batch"
+        - "info is 2 for the failing matrix"
+        - "check_errors=true raises _LinAlgError"
+        - "gradient reaches A_good through L"
+
+combination_notes:
+  - "Use this form only when the graph can branch on info; it is not a drop-in replacement for cholesky when errors must stop construction."
+  - "A failed batch entry's L must be treated as invalid; do not feed it to a triangular solve."
+  - "upper must match the downstream triangular solve's upper flag."
+  - "Both matrix axes must lie inside one token; a token or sequence axis in either position is token mixing."
+
+open_questions:
+  - "The docs mark this function experimental; API and info semantics may change between releases."
+  - "The exact contents of L for a failed batch entry are undocumented and were not relied on."
+  - "Only torch 2.12.0+cpu was probed; CUDA synchronization and MPS behavior were not tested."

@@ -1,0 +1,88 @@
+operation: index_select
+namespace: torch
+group: Indexing, Slicing, Joining, Mutating Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.index_select.html
+status: forward_operation
+verified_against: torch 2.12.0+cpu CPU runtime probe; PyTorch 2.12 docs
+forms:
+- id: torch.index_select/default
+  description: Selects slices along dim using a 1-D index vector; the dim extent becomes len(index).
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: any dtype
+    rank: any
+    shape: '[...]'
+    required: true
+  - name: index
+    kind: tensor
+    dtype: int32 or int64
+    rank: 1-D (0-D accepted as one element in 2.12 probe)
+    shape: '[N]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: same as input
+    rank: same as input
+    shape: '[... with dim extent N]'
+  settings:
+    dim:
+      type: int
+      domain: '[-rank(input), rank(input)-1]'
+  shape_rules:
+  - index is a vector; docs require 1-D; a 0-D index was accepted as a one-element vector in 2.12 (probe)
+  - index values in [0, input.size(dim)-1]; negative indices are rejected (probe)
+  - output shape equals input shape with size(dim)=N
+  - empty index gives a zero-extent output axis (probe)
+  dtype_rules:
+  - output dtype equals input dtype
+  - 'index accepts int32 and int64 (docs: IntTensor or LongTensor)'
+  - input can be integer or floating; output preserves dtype; bool input was not tested
+  layout_rules:
+  - any strided layout accepted; output does not share storage with input (docs)
+  - out= silently resizes the destination if needed (probe)
+  effects:
+    alias: fresh
+    mutation: none by default; out= destination when supplied
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: false
+    token_mixing: none
+    role_axis_change: axis dim is replaced by the index order; all other axis roles are preserved positionally
+  needs:
+    producers:
+    - index must be 1-D and in range
+    - dim must be normalized against a known rank
+    consumers:
+    - consumers see the selected axis; original order is not recoverable without the index port
+  representation:
+    rule_ids:
+    - shape_axis_index
+    - shape_index_provenance
+    - shape_alias_effect
+    notes: 'Registry entry: axis selection. Index is a 1-D data port; output axis extent equals len(index).'
+  witness:
+    inputs:
+    - 'input: float32[4, 3]'
+    - 'index: int64[2] = [0,2]'
+    - dim=0
+    checks:
+    - output shape is [2, 3] and contains rows 0 and 2
+    - output does not alias input
+    - negative index raises
+    - 2-D index raises
+    - 0-D index gives a size-1 axis
+combination_notes:
+- index_select preserves axis order except on dim; it is not gather and does not take per-element coordinates.
+- After permute/reshape the dim argument must be remapped; a stale dim selects the wrong role.
+- Duplicate indices are allowed and duplicate the selected slices; the gradient accumulates back.
+- A downstream consumer that mutates a narrow/select view of the same input cannot assume index_select aliases it.
+open_questions:
+- The 0-D index acceptance is undocumented; the documented contract is 1-D.
+- CUDA, sparse, quantized, and compiled behavior were not tested.
+- Higher-order gradients and vmap were not tested.
+- Whether int32 index is portable across backends is not documented.

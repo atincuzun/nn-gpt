@@ -1,0 +1,79 @@
+operation: select
+namespace: torch
+group: Indexing, Slicing, Joining, Mutating Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.select.html
+status: forward_operation
+verified_against: torch 2.12.0+cpu CPU runtime probe; PyTorch 2.12 docs
+forms:
+- id: torch.select/view
+  description: Slices input at one index along dim and removes that dimension.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: any dtype
+    rank: '>= 1'
+    shape: '[...]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor_view
+    dtype: same as input
+    rank: one less than input
+    shape: '[... without dim]'
+  settings:
+    dim:
+      type: int
+      domain: '[-rank(input), rank(input)-1]'
+    index:
+      type: int (0-dim tensor accepted in 2.12 probe)
+      domain: '[-size(dim), size(dim)-1]'
+  shape_rules:
+  - output rank is input rank minus one; the dim axis is deleted
+  - index may be negative; -1 selects the last slice (probe)
+  - out-of-range index raises (probe)
+  - 0-D input is invalid (probe)
+  dtype_rules:
+  - output dtype equals input dtype
+  layout_rules:
+  - output is a view sharing input storage; strides drop the selected axis and the offset shifts
+  effects:
+    alias: view
+    mutation: none
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: false
+    token_mixing: none
+    role_axis_change: the dim axis role is deleted; axes after dim shift down by one
+  needs:
+    producers:
+    - dim and index must be in range
+    consumers:
+    - consumers must track the removed role and the shifted axis positions
+  representation:
+    rule_ids:
+    - shape_axis_roles
+    - shape_axis_index
+    - shape_alias_effect
+    notes: 'Registry entry: select view. Record the deleted axis/index and the shifted role map.'
+  witness:
+    inputs:
+    - 'input: float32[2, 3]'
+    - dim=0, index=1
+    checks:
+    - output shape is [3]
+    - output shares input storage
+    - index=-1 selects the last row
+    - 0-D input raises
+combination_notes:
+- select removes an axis, unlike narrow which keeps it with a length-1 window.
+- A consumer that needs the original rank must unsqueeze with the same dim and record the inverse provenance.
+- The output is a view; writes mutate input.
+- After permute, dim refers to the new axis position.
+open_questions:
+- Sparse input may not support a view; the docs say a RuntimeError is possible and recommend select_copy (not in this catalog).
+- CUDA and compile behavior were not tested.
+- The exact negative-index normalization for all backends was only probed on CPU.
+- Higher-order gradients were not tested.

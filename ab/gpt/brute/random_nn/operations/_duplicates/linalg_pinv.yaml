@@ -1,0 +1,146 @@
+operation: torch.linalg.pinv
+namespace: torch.linalg
+group: BLAS and LAPACK Operations
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.linalg.pinv.html
+status: forward_operation
+
+forms:
+  - id: torch.linalg.pinv/default
+    description: "Moore-Penrose pseudoinverse computed from an SVD, with optional Hermitian and rank-tolerance settings."
+    inputs:
+      - name: A
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "[..., m, n]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as A"
+        rank: "same as A"
+        shape: "[..., n, m]"
+    settings:
+      atol:
+        type: "float or None"
+        default: "None (dtype-derived)"
+      rtol:
+        type: "float or None"
+        default: "None (dtype- and shape-derived)"
+      hermitian:
+        type: bool
+        default: false
+    shape_rules:
+      - "A must have rank at least 2; a 1-D input raises (verified)"
+      - "the last two axes are m x n and need not be square"
+      - "all leading axes are batch axes and are preserved"
+      - "the output has the transposed matrix shape [..., n, m]"
+      - "the 0 x 0 matrix is accepted and returns 0 x 0 (verified)"
+    dtype_rules:
+      - "float32, float64, complex64 and complex128 are supported"
+      - "integer, float16 and bfloat16 inputs are rejected on CPU (verified)"
+      - "complex input produces a complex pseudoinverse"
+    layout_rules:
+      - "matrices occupy the last two axes; any strided layout is accepted"
+      - "the output is a fresh dense [..., n, m] tensor"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - pinv_shape
+        - pinv_dtype
+        - pinv_hermitian
+      notes: "Encode the transposed output shape and the rank-tolerance settings; hermitian is an unchecked assumption."
+    witness:
+      inputs:
+        - "A: float32[4, 3]"
+      checks:
+        - "output shape [3, 4]"
+        - "A @ output @ A approximately equals A"
+        - "gradient reaches A"
+      failure_checks:
+        - "a rank-deficient zero matrix returns a zero pseudoinverse without raising (verified)"
+
+  - id: torch.linalg.pinv/out
+    description: "Same computation with a caller-provided output tensor."
+    inputs:
+      - name: A
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "[..., m, n]"
+        required: true
+      - name: out
+        kind: tensor
+        dtype: "same as A"
+        rank: "same as A"
+        shape: "[..., n, m]"
+        required: true
+    outputs:
+      - name: out
+        kind: tensor
+        dtype: "same as A"
+        rank: "same as A"
+        shape: "[..., n, m]"
+    settings:
+      atol:
+        type: "float or None"
+        default: "None"
+      rtol:
+        type: "float or None"
+        default: "None"
+      hermitian:
+        type: bool
+        default: false
+    shape_rules:
+      - "same as torch.linalg.pinv/default; out must have the transposed matrix shape"
+    dtype_rules:
+      - "out dtype must equal A's dtype"
+    layout_rules:
+      - "out may be any strided tensor of the exact shape; its storage is written in place"
+    effects:
+      alias: "alias of an input"
+      mutation: "out= destination"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - pinv_out
+      notes: "Model out as a destination port; the returned tensor aliases out."
+    witness:
+      inputs:
+        - "A: float64[3, 5]"
+        - "out: float64[5, 3]"
+      checks:
+        - "returned tensor is out"
+        - "out contains the pseudoinverse"
+
+combination_notes:
+  - "hermitian=True assumes A is symmetric or Hermitian but performs no check; a non-Hermitian input silently produces a different result (verified)."
+  - "torch.pinverse is a legacy alias with an rcond parameter instead of atol/rtol; the two tolerance conventions are not interchangeable."
+  - "The pseudoinverse is SVD-based, so it is defined for singular and rectangular matrices, unlike inverse."
+  - "Rank truncation depends on atol/rtol; composing with a producer that changes scale can change the effective rank."
+
+open_questions:
+  - "The precise default atol/rtol formulas were not reproduced; they are dtype- and size-derived."
+  - "Whether an SVD non-convergence raises _LinAlgError was not triggered."
+  - "The exact complex hermitian path was not exercised."

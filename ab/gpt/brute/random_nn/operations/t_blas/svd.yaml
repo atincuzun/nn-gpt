@@ -1,0 +1,246 @@
+operation: torch.svd
+namespace: torch
+group: BLAS and LAPACK Operations
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.svd.html
+status: forward_operation
+
+forms:
+  - id: torch.svd/default
+    description: "Singular value decomposition returning U, S, and V (not Vh), reduced by default."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "[..., m, n]"
+        required: true
+    outputs:
+      - name: U
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "[..., m, k] when some=True; [..., m, m] when some=False"
+      - name: S
+        kind: tensor
+        dtype: "real dtype corresponding to input"
+        rank: "rank(input) - 1"
+        shape: "[..., k] with k = min(m, n), descending"
+      - name: V
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "[..., n, k] when some=True; [..., n, n] when some=False"
+    settings:
+      some:
+        type: bool
+        default: true
+      compute_uv:
+        type: bool
+        default: true
+    shape_rules:
+      - "the last two axes are m x n and need not be square"
+      - "some=True returns reduced U [..., m, k] and V [..., n, k] with k = min(m, n)"
+      - "some=False returns full U [..., m, m] and V [..., n, n] while S remains [..., k]"
+      - "compute_uv=False returns U [..., m, m] and V [..., n, n] zero-filled, and some is ignored (verified and documented)"
+      - "all leading axes are batch axes and are preserved"
+    dtype_rules:
+      - "float32, float64, complex64 and complex128 are supported"
+      - "integer and float16 inputs are rejected by the CPU SVD backend (verified); bfloat16 shares that backend restriction but was not tested for svd"
+      - "S is always real, even for complex input; U and V follow the input dtype"
+    layout_rules:
+      - "U is returned in column-major (Fortran-contiguous) layout and is not contiguous (documented)"
+      - "V is returned as V, not Vh; reconstruct with U @ diag(S) @ V.mH"
+      - "matrices occupy the last two axes; any input strided layout is accepted"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: other
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - svd_shape
+        - svd_v_not_vh
+        - svd_compute_uv
+      notes: "Encode V as V, not Vh, and make compute_uv a form switch. U's column-major layout must be preserved as metadata."
+    witness:
+      inputs:
+        - "input: float32[5, 3]"
+      checks:
+        - "U [5, 3], S [3], V [3, 3]"
+        - "U @ diag(S) @ V.T approximately equals input"
+        - "S is descending"
+        - "gradient reaches input"
+      failure_checks:
+        - "half precision raises (verified)"
+
+  - id: torch.svd/no_uv
+    description: "Singular values only; U and V are returned as zero-filled full-shaped tensors."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "[..., m, n]"
+        required: true
+    outputs:
+      - name: U
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "[..., m, m] all zeros"
+      - name: S
+        kind: tensor
+        dtype: "real dtype corresponding to input"
+        rank: "rank(input) - 1"
+        shape: "[..., min(m, n)]"
+      - name: V
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "[..., n, n] all zeros"
+    settings:
+      some:
+        type: bool
+        default: true
+      compute_uv:
+        type: bool
+        default: false
+    shape_rules:
+      - "some has no effect when compute_uv=False (documented)"
+      - "U and V are zero-filled with full square shapes m x m and n x n (verified)"
+      - "S has length min(m, n)"
+    dtype_rules:
+      - "same dtype support as the default form"
+      - "S is real even for complex input"
+    layout_rules:
+      - "U and V are dense zero tensors, not factors; consuming them as singular vectors is a semantic error"
+      - "S is a fresh 1-D tensor"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: other
+      gradient: non-differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - svd_no_uv
+        - svd_zero_filled_uv
+      notes: "Encode the zero-filled U/V outputs explicitly. S cannot be used for gradients when compute_uv=False."
+    witness:
+      inputs:
+        - "input: float32[4, 3]"
+      checks:
+        - "U [4, 4] and V [3, 3] are entirely zero"
+        - "S has shape [3] and matches the default-form singular values"
+      failure_checks:
+        - "backward through S raises or produces no gradient because compute_uv=False"
+
+  - id: torch.svd/out
+    description: "Default decomposition with caller-provided output tensors."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "[..., m, n]"
+        required: true
+      - name: out_U
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "same as U"
+        required: true
+      - name: out_S
+        kind: tensor
+        dtype: "real dtype corresponding to input"
+        rank: "rank(input) - 1"
+        shape: "[..., min(m, n)]"
+        required: true
+      - name: out_V
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "same as V"
+        required: true
+    outputs:
+      - name: out_U
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "same as U"
+      - name: out_S
+        kind: tensor
+        dtype: "real dtype corresponding to input"
+        rank: "rank(input) - 1"
+        shape: "[..., min(m, n)]"
+      - name: out_V
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "same as V"
+    settings:
+      some:
+        type: bool
+        default: true
+      compute_uv:
+        type: bool
+        default: true
+    shape_rules:
+      - "same as torch.svd/default; the three out tensors must match the selected U, S, V shapes"
+    dtype_rules:
+      - "out_U and out_V must match input's dtype; out_S must be the corresponding real dtype"
+    layout_rules:
+      - "all out tensors may be any strided tensors of the exact shapes; their storage is written in place"
+    effects:
+      alias: "alias of an input"
+      mutation: "out= destination"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: other
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - svd_out
+      notes: "Model the three out tensors as destination ports; the returned tuple aliases them."
+    witness:
+      inputs:
+        - "input: float64[4, 3]"
+        - "out_U: float64[4, 3]"
+        - "out_S: float64[3]"
+        - "out_V: float64[3, 3]"
+      checks:
+        - "returned tensors are the provided out tensors"
+        - "out_U @ diag(out_S) @ out_V.T approximately equals input"
+
+combination_notes:
+  - "torch.svd is deprecated in favor of torch.linalg.svd; some is the opposite of full_matrices and the legacy return is V rather than Vh."
+  - "compute_uv=False produces zero-filled U and V; those must never be treated as singular vectors."
+  - "Gradients with respect to U and V are only finite when the input has no zero or repeated singular values."
+  - "Complex U and V are phase-ambiguous per column; reconstruction is valid but factors are not unique."
+  - "The S output can only participate in autograd when compute_uv=True (documented)."
+
+open_questions:
+  - "The exact failure mode for a non-converging iterative SVD (documented as a _LinAlgError for linalg.svd) was not triggered."
+  - "The stability of gradients near repeated singular values was not measured."
+  - "The removal release for the deprecated function is not documented."

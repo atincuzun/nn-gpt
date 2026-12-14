@@ -1,0 +1,131 @@
+operation: torch.nn.AdaptiveMaxPool3d
+namespace: torch.nn
+group: Pooling layers
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.nn.AdaptiveMaxPool3d.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.AdaptiveMaxPool3d/default
+    description: Takes the maximum over each adaptive 3-D window so that the last three axes become the requested size.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "floating point"
+        rank: "4 or 5"
+        shape: "(C, D_in, H_in, W_in) or (N, C, D_in, H_in, W_in)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "(C, S0, S1, S2) or (N, C, S0, S1, S2)"
+    settings:
+      output_size:
+        type: "int, tuple[int, int, int], or tuple with None entries"
+        domain: "int >= 1 applies to all axes; None keeps that input size; 0 returns an empty axis"
+    shape_rules:
+      - "output spatial axes are exactly the requested values; None copies the corresponding input size"
+      - "leading axes are preserved; output may be larger than input"
+      - "exactly 4-D or 5-D input is accepted"
+    dtype_rules:
+      - "float16, bfloat16, float32, float64 verified on CPU"
+      - "integer and complex inputs are rejected by adaptive_max_pool3d"
+    layout_rules:
+      - "any strided layout accepted; result is dense and fresh"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: fixed-window
+    needs:
+      producers:
+        - "a reshape of one token into (C, D_in, H_in, W_in)"
+      consumers:
+        - "flatten/reshape back to one vector per token"
+    representation:
+      rule_ids:
+        - adaptivemaxpool3d_shape
+      notes: "Catalog tag F: keep all three spatial axes inside one token. Volume cost grows with the declared spatial shape."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 8, 8, 8]"
+      checks:
+        - "AdaptiveMaxPool3d(2) -> float32[2, 3, 2, 2, 2]"
+        - "AdaptiveMaxPool3d((2, None, 3)) -> float32[2, 3, 2, 8, 3]"
+        - "output is finite and gradient reaches the input"
+
+  - id: torch.nn.AdaptiveMaxPool3d/return_indices
+    description: Adaptive 3-D max pooling that also returns the flat input position of each maximum.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "floating point"
+        rank: "4 or 5"
+        shape: "(C, D_in, H_in, W_in) or (N, C, D_in, H_in, W_in)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "(C, S0, S1, S2) or (N, C, S0, S1, S2)"
+      - name: indices
+        kind: tensor
+        dtype: int64
+        rank: "same as output"
+        shape: "same shape as output; values are flat positions in [0, D_in*H_in*W_in)"
+    settings:
+      output_size:
+        type: "int, tuple[int, int, int], or tuple with None entries"
+        domain: "int >= 1 applies to all axes; None keeps that input size"
+      return_indices:
+        type: bool
+        default: true
+        domain: "fixed true for this form"
+    shape_rules:
+      - "same geometry as the default form"
+      - "indices index the flattened spatial input inside each (N, C) slice"
+    dtype_rules:
+      - "values float16, bfloat16, float32, or float64; indices int64"
+    layout_rules:
+      - "any strided layout accepted; both outputs are fresh"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: "index values depend on the input values (argmax)"
+      token_mixing: fixed-window
+    needs:
+      producers:
+        - "a reshape of one token into (C, D_in, H_in, W_in)"
+      consumers:
+        - "index-consuming branches; MaxUnpool compatibility is not documented for adaptive indices"
+    representation:
+      rule_ids:
+        - adaptivemaxpool3d_indices
+      notes: "Indices are an index output with no gradient and are not documented as MaxUnpool3d-compatible."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 8, 8, 8]"
+      checks:
+        - "AdaptiveMaxPool3d(1, return_indices=True) returns values [2, 3, 1, 1, 1] and int64 indices of the same shape"
+        - "gathering the input by indices reproduces the values"
+        - "gradient reaches the input through the values"
+
+combination_notes:
+  - "Adaptive windows differ from MaxPool windows; these indices are not a valid MaxUnpool3d index source by documentation."
+  - "A 6-D input is rejected even though the adaptive average 3-D pool accepts extra leading axes."
+
+open_questions:
+  - "MaxUnpool compatibility of adaptive max-pool indices is undocumented."
+  - "output_size=0 returns an empty axis; registry policy is undecided."

@@ -1,0 +1,156 @@
+operation: torch.nn.Hardtanh
+namespace: torch.nn
+group: Non-linear Activations (weighted sum, nonlinearity)
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.Hardtanh.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.Hardtanh/default
+    description: "Clamp each element into [min_val, max_val]."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float or integer
+        rank: "any, including 0"
+        shape: "[*]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "same as input"
+        shape: "[*]"
+    settings:
+      min_val:
+        type: float
+        default: -1.0
+      max_val:
+        type: float
+        default: 1.0
+        domain: "module requires max_val > min_val; equality is rejected by the module"
+      inplace:
+        type: bool
+        default: false
+      min_value:
+        type: float
+        default: null
+        domain: "deprecated alias for min_val; emits a deprecation warning"
+      max_value:
+        type: float
+        default: null
+        domain: "deprecated alias for max_val; emits a deprecation warning"
+    shape_rules:
+      - "output shape equals input shape for every rank, including 0-dim and empty tensors"
+    dtype_rules:
+      - "float16, bfloat16, float32, float64 verified on CPU"
+      - "integer input passes through with the same integer dtype"
+      - "bool and complex inputs rejected"
+    layout_rules:
+      - "any strided layout accepted"
+      - "non-contiguous input returns a non-contiguous output with the same strides (verified 2-D transpose)"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "any tensor producer with a supported real dtype"
+      consumers:
+        - "any consumer accepting the same shape and dtype"
+    representation:
+      rule_ids:
+        - elementwise_scalar_param_same_shape
+        - clamp_to_interval
+      notes: "Represent as a two-bound clamp. Store min_val and max_val as settings. The module validates strict max_val > min_val; the functional F.hardtanh accepts equality, so validation must be attached to the module form."
+    witness:
+      inputs:
+        - "input: [-2, -0.5, 0, 0.5, 2] float32 with min_val=-0.5, max_val=0.5"
+      checks:
+        - "output is [-0.5, -0.5, 0, 0.5, 0.5]"
+        - "output shape equals input shape"
+        - "gradient is zero in saturated regions and one in the linear region"
+        - "min_val > max_val raises ValueError"
+
+  - id: torch.nn.Hardtanh/inplace
+    description: "Same clamp with inplace=True; the caller's input storage is overwritten."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float or integer
+        rank: "any, including 0"
+        shape: "[*]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "same as input"
+        shape: "[*]"
+    settings:
+      min_val:
+        type: float
+        default: -1.0
+      max_val:
+        type: float
+        default: 1.0
+      inplace:
+        type: bool
+        default: true
+      min_value:
+        type: float
+        default: null
+        domain: "deprecated alias for min_val; emits a deprecation warning"
+      max_value:
+        type: float
+        default: null
+        domain: "deprecated alias for max_val; emits a deprecation warning"
+    shape_rules:
+      - "output shape equals input shape"
+    dtype_rules:
+      - "same dtype rules as the default form"
+    layout_rules:
+      - "output aliases the input tensor; strides are unchanged"
+    effects:
+      alias: alias of an input
+      mutation: "in-place on input storage (caller-owned); not an out= destination"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "input must be a non-leaf tensor when it requires grad"
+        - "input must not be reused by another consumer after this call"
+      consumers:
+        - "consumers must treat the returned tensor as owning the mutated storage"
+    representation:
+      rule_ids:
+        - elementwise_scalar_param_same_shape
+        - inplace_mutates_input
+      notes: "Mutating variant; fails on leaf tensors that require grad."
+    witness:
+      inputs:
+        - "input: float32[2, 3], requires_grad=false"
+      checks:
+        - "returned tensor is the same object as input"
+        - "input values equal the clamp result after the call"
+
+combination_notes:
+  - "Hardtanh is shape-preserving and idempotent: applying it twice with the same bounds equals one application."
+  - "Composing Hardtanh with ReLU or ReLU6 composes the intervals; the tighter effective interval is the intersection."
+  - "Integer input passes through unchanged, so a downstream consumer expecting a float may need an explicit cast."
+  - "Both saturated regions have zero gradient; deep stacks of clamps can block gradient flow."
+
+open_questions:
+  - "CUDA, MPS, float8, and quantized behavior not tested; only a CPU build was available."
+  - "Second-order gradients and functorch/vmap/torch.compile behavior not tested."
+  - "Integer clamping behavior at the dtype limits and float-to-int bound conversion were not tested."

@@ -1,0 +1,89 @@
+operation: topk
+namespace: torch
+group: Comparison Ops
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.topk.html
+status: forward_operation
+forms:
+- id: torch.topk/dim
+  description: Returns the k largest or smallest values and their indices along a dimension.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: floating point or integer
+    rank: '>= 0'
+    shape: '[*]'
+    required: true
+  outputs:
+  - name: values
+    kind: tensor
+    dtype: same as input
+    rank: same as input with the reduced dim replaced by k
+    shape: '[...]'
+  - name: indices
+    kind: tensor
+    dtype: int64
+    rank: same shape as values
+    shape: '[...]'
+  settings:
+    k:
+      type: int
+      required: true
+      domain: 0 <= k <= input.size(dim)
+    dim:
+      type: int
+      default: -1
+    largest:
+      type: bool
+      default: true
+    sorted:
+      type: bool
+      default: true
+    out:
+      type: tuple of tensors or null
+      default: null
+  shape_rules:
+  - The selected dim is replaced by k; other dims are unchanged
+  - k=0 returns empty outputs; k>size(dim) and negative k raise
+  - dim must be an int; passing dim=None raises on 2.12 CPU
+  dtype_rules:
+  - Bool and complex inputs are rejected on CPU 2.12
+  - Integer, float16, bfloat16 and floating inputs are supported
+  - Indices are int64
+  layout_rules:
+  - any strided layout accepted
+  effects:
+    alias: fresh
+    mutation: out= destination (optional)
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: other
+    gradient: differentiable
+    data_dependent: selected values and indices depend on data; tied indices are not guaranteed stable
+    token_mixing: sequence-wide
+  needs:
+    producers:
+    - input must be sortable on the current device and k must be in range
+    consumers:
+    - values are differentiable; indices are int64 and non-differentiable
+  representation:
+    rule_ids:
+    - comparison_topk
+    notes: Encode k, largest and sorted. k changes the output shape, so it must be a static setting.
+  witness:
+    inputs:
+    - 'input: float32[2,3] = [[3,1,2],[6,5,4]]'
+    - k = 2
+    checks:
+    - dim=1 returns values [[3,2],[6,5]] and indices [[0,2],[0,1]]
+    - k=0 returns empty values and indices
+    - k>size(dim) raises
+combination_notes:
+- k is a static setting that fixes the output size along dim
+- Tie indices are not stable and may vary across invocations
+- Values are differentiable; indices are not
+- Bool and complex inputs are rejected on CPU 2.12
+open_questions:
+- The docs do not state that k=0 is allowed; 2.12 CPU accepts it
+- Tie-breaking is explicitly not guaranteed by the docs
+- dim=None is rejected as a keyword on 2.12 CPU despite the docs showing a default last dim

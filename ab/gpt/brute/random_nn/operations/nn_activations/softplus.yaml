@@ -1,0 +1,79 @@
+operation: torch.nn.Softplus
+namespace: torch.nn
+group: Non-linear Activations (weighted sum, nonlinearity)
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.Softplus.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.Softplus/default
+    description: "Element-wise softplus: (1 / beta) * log(1 + exp(beta * x)), reverting to a linear function when beta * x > threshold."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "any, including 0"
+        shape: "[*]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "same as input"
+        shape: "[*]"
+    settings:
+      beta:
+        type: float
+        default: 1.0
+        domain: "documented formula requires beta > 0; beta=0 produces inf and negative beta is accepted, both undocumented"
+      threshold:
+        type: float
+        default: 20.0
+        domain: "any float; output becomes linear when beta * x > threshold"
+    shape_rules:
+      - "output shape equals input shape for every rank, including 0-dim and empty tensors"
+    dtype_rules:
+      - "float16, bfloat16, float32, float64 verified on CPU"
+      - "integer, bool, and complex inputs rejected"
+    layout_rules:
+      - "any strided layout accepted"
+      - "non-contiguous input returns a non-contiguous output with the same strides (verified 2-D transpose)"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "any tensor producer with a supported floating dtype"
+      consumers:
+        - "any consumer accepting the same shape and dtype"
+    representation:
+      rule_ids:
+        - elementwise_scalar_param_same_shape
+        - softplus_threshold_linearization
+      notes: "Two scalar settings. The threshold branch is a numerical-stability shortcut, not an approximation switch: above beta*x > threshold the output is exactly beta*x. Verified: beta=1, threshold=0 gives exact softplus at x=0 and linear values for x>0."
+    witness:
+      inputs:
+        - "input: [-1, 0, 1, 21] float32 with beta=1 and threshold=20"
+      checks:
+        - "output is approximately [0.3133, 0.6931, 1.3133, 21]"
+        - "output shape equals input shape"
+        - "x=21 uses the linear branch and equals 21"
+        - "output is strictly positive for beta > 0 and finite input"
+        - "gradient reaches input and equals one above the threshold"
+
+combination_notes:
+  - "Softplus is shape-preserving and strictly positive for beta > 0 and finite input, so it is not zero-centered."
+  - "The linear branch has gradient exactly one, unlike the exponential branch; composing after a normalization changes the gradient scale at the threshold."
+  - "Beta rescales both the function and the threshold comparison; changing beta without changing threshold changes where linearization starts."
+  - "It is the smooth approximation of ReLU and the inner stage of Mish."
+
+open_questions:
+  - "CUDA, MPS, float8, and quantized behavior not tested; only a CPU build was available."
+  - "Second-order gradients and functorch/vmap/torch.compile behavior not tested."
+  - "Beta=0 was verified to produce inf and negative beta to behave like log-sigmoid, but neither is documented; registry policy is undecided."

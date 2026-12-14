@@ -1,0 +1,84 @@
+operation: chunk
+namespace: torch
+group: Indexing, Slicing, Joining, Mutating Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.chunk.html
+status: forward_operation
+verified_against: torch 2.12.0+cpu CPU runtime probe; PyTorch 2.12 docs
+forms:
+- id: torch.chunk/default
+  description: Splits input into up to chunks views of nearly equal size along dim.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: any dtype
+    rank: any
+    shape: '[...]'
+    required: true
+  outputs:
+  - name: chunks
+    kind: tensor_tuple
+    dtype: same as input
+    rank: same as input
+    shape: '[... with dim extent per chunk]'
+    count: size(dim)=0 -> chunks zero-length views; otherwise ceil(size(dim) / ceil(size(dim)/chunks)), which may be fewer than chunks
+    notes: each output is a view of input
+  settings:
+    chunks:
+      type: int
+      domain: '> 0'
+    dim:
+      type: int
+      default: 0
+      domain: '[-rank(input), rank(input)-1]'
+  shape_rules:
+  - 'chunks must be > 0 (probe: 0 raises)'
+  - chunk size is ceil(size(dim)/chunks); every chunk has that size except the last
+  - the function may return fewer than chunks (docs); n=2, chunks=3 returned 2 chunks; n=7, chunks=5 returned 4 (probe)
+  - 'n=0 returns exactly chunks zero-length chunks (probe: 3 empty chunks for chunks=3)'
+  - each output is a view of input
+  dtype_rules:
+  - all outputs have the input dtype
+  layout_rules:
+  - views share input storage; output strides follow input; writes alias input
+  effects:
+    alias: view
+    mutation: none
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: false
+    token_mixing: none
+    role_axis_change: dim becomes a partition axis per output; other axis roles are preserved; output count can be less than requested
+  needs:
+    producers:
+    - chunks must be positive
+    - dim must be normalized and size(dim) may be symbolic
+    consumers:
+    - consumers get multiple view ports sharing storage; a write to one is visible in the others
+  representation:
+    rule_ids:
+    - shape_split_partition
+    - shape_multi_output
+    - shape_alias_effect
+    notes: 'Registry entry: chunk partition. Output count is ceil(n/ceil(n/k)) when n>0, may be less than k, and is not static under a symbolic n.'
+  witness:
+    inputs:
+    - 'input: float32[7]'
+    - chunks=3, dim=0
+    checks:
+    - 'output count is 3: [3,3,1]'
+    - n=2, chunks=3 gives 2 outputs
+    - n=0, chunks=3 gives 3 empty views
+    - chunks=0 raises
+combination_notes:
+- The output count can be smaller than chunks, so a fixed-arity consumer cannot bind this form without a concrete extent or a count proof.
+- All outputs are views; mutating one affects input and the other chunks.
+- cat of the chunks restores input only if the chunk boundaries and order are retained.
+- After permute, dim refers to the new axis position.
+open_questions:
+- The exact output count under a symbolic dimension was not proven; only concrete probes were done.
+- The boundary case n=0 was probed but not in combination with other shapes.
+- CUDA and compile behavior were not tested.
+- Whether the last chunk can have a different size in all edge cases was only checked on small vectors.

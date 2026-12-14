@@ -1,0 +1,134 @@
+operation: torch.nn.LeakyReLU
+namespace: torch.nn
+group: Non-linear Activations (weighted sum, nonlinearity)
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.LeakyReLU.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.LeakyReLU/default
+    description: "Element-wise leaky ReLU: x if x >= 0 else negative_slope * x."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "any, including 0"
+        shape: "[*]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "same as input"
+        shape: "[*]"
+    settings:
+      negative_slope:
+        type: float
+        default: 0.01
+        domain: "any float; negative values are accepted and make the negative branch positive"
+      inplace:
+        type: bool
+        default: false
+    shape_rules:
+      - "output shape equals input shape for every rank, including 0-dim and empty tensors"
+    dtype_rules:
+      - "float16, bfloat16, float32, float64 verified on CPU"
+      - "integer, bool, and complex inputs rejected"
+    layout_rules:
+      - "any strided layout accepted"
+      - "non-contiguous input returns a non-contiguous output with the same strides (verified 2-D transpose)"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "any tensor producer with a supported floating dtype"
+      consumers:
+        - "any consumer accepting the same shape and dtype"
+    representation:
+      rule_ids:
+        - elementwise_scalar_param_same_shape
+        - leaky_relu_slope
+      notes: "Unary elementwise op with a scalar slope setting. Gradient at x=0 equals negative_slope (verified 0.01 at the default), unlike ReLU where it is 0."
+    witness:
+      inputs:
+        - "input: [-1, 0, 1] float32 with negative_slope=0.01"
+      checks:
+        - "output is [-0.01, 0, 1]"
+        - "output shape equals input shape"
+        - "gradient at negative entries equals negative_slope"
+        - "gradient at positive entries equals one"
+
+  - id: torch.nn.LeakyReLU/inplace
+    description: "Same leaky ReLU computation with inplace=True; the caller's input storage is overwritten."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "any, including 0"
+        shape: "[*]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "same as input"
+        shape: "[*]"
+    settings:
+      negative_slope:
+        type: float
+        default: 0.01
+      inplace:
+        type: bool
+        default: true
+    shape_rules:
+      - "output shape equals input shape"
+    dtype_rules:
+      - "same dtype rules as the default form"
+    layout_rules:
+      - "output aliases the input tensor; strides are unchanged"
+    effects:
+      alias: alias of an input
+      mutation: "in-place on input storage (caller-owned); not an out= destination"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "input must be a non-leaf tensor when it requires grad"
+        - "input must not be reused by another consumer after this call"
+      consumers:
+        - "consumers must treat the returned tensor as owning the mutated storage"
+    representation:
+      rule_ids:
+        - elementwise_scalar_param_same_shape
+        - inplace_mutates_input
+      notes: "Mutating variant; fails on leaf tensors that require grad."
+    witness:
+      inputs:
+        - "input: float32[2, 3], requires_grad=false"
+      checks:
+        - "returned tensor is the same object as input"
+        - "input values equal the LeakyReLU result after the call"
+
+combination_notes:
+  - "LeakyReLU is shape-preserving and can sit between any compatible producer and consumer."
+  - "A negative negative_slope reverses the sign of the negative branch; the registry should flag undocumented values."
+  - "Inplace LeakyReLU conflicts with residual and multi-branch reuse."
+  - "With negative_slope=1 it is the identity; with 0 it equals ReLU but keeps the x=0 gradient convention of LeakyReLU."
+
+open_questions:
+  - "CUDA, MPS, float8, and quantized behavior not tested; only a CPU build was available."
+  - "Second-order gradients and functorch/vmap/torch.compile behavior not tested."
+  - "The module does not document a valid range for negative_slope; negative values were verified to run but are not covered by docs."
+  - "At exactly x=0 autograd uses negative_slope (verified 0.01 at the default), while the docs describe the x >= 0 branch as the identity; the kernel convention wins."

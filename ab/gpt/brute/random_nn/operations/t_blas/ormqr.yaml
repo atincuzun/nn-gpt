@@ -1,0 +1,173 @@
+operation: torch.ormqr
+namespace: torch
+group: BLAS and LAPACK Operations
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.ormqr.html
+status: forward_operation
+
+forms:
+  - id: torch.ormqr/default
+    description: "Multiplies a matrix by an implicit product of Householder matrices represented by packed (input, tau)."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "[..., m, n] packed Householder data"
+        required: true
+      - name: tau
+        kind: tensor
+        dtype: "same as input"
+        rank: "one less than input"
+        shape: "[..., min(m, n)]"
+        required: true
+      - name: other
+        kind: tensor
+        dtype: "same as input"
+        rank: ">= 2"
+        shape: "[..., m, l] when left=True; [..., l, n] when left=False"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as other"
+        shape: "[..., m, l] when left=True; [..., l, n] when left=False"
+    settings:
+      left:
+        type: bool
+        default: true
+      transpose:
+        type: bool
+        default: false
+    shape_rules:
+      - "input is the packed Householder representation with last two axes m x n"
+      - "tau has shape [..., min(m, n)]"
+      - "with left=True, other is [..., m, l] and the implicit Q is m x m; output is [..., m, l]"
+      - "with left=False, other is [..., l, n] and the implicit Q is n x n; output is [..., l, n]"
+      - "batch axes of input, tau, and other must be broadcast-compatible"
+    dtype_rules:
+      - "float32, float64, complex64 and complex128 are supported"
+      - "integer, float16 and bfloat16 are rejected by the CPU ormqr kernel (verified)"
+      - "transpose=True applies the conjugate transpose for complex input (documented)"
+    layout_rules:
+      - "input is packed reflector storage, not an ordinary matrix"
+      - "other is an ordinary dense matrix in the last two axes"
+      - "any strided layout is accepted; output is fresh"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "torch.geqrf"
+      consumers: []
+    representation:
+      rule_ids:
+        - ormqr_shape
+        - ormqr_side
+        - ormqr_packed
+      notes: "Encode the side-dependent shape rule and the packed Householder input contract; autograd support is flagged as a verification conflict."
+    witness:
+      inputs:
+        - "input: float32[5, 3] from geqrf"
+        - "tau: float32[3]"
+        - "other: float32[5, 2]"
+        - "left: true"
+      checks:
+        - "output shape [5, 2]"
+        - "output equals Q @ other for the implicit Q"
+        - "gradient reaches input, tau, and other"
+      failure_checks:
+        - "half and bfloat16 inputs raise (verified)"
+
+  - id: torch.ormqr/out
+    description: "Same multiplication with a caller-provided output tensor."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "[..., m, n]"
+        required: true
+      - name: tau
+        kind: tensor
+        dtype: "same as input"
+        rank: "one less than input"
+        shape: "[..., min(m, n)]"
+        required: true
+      - name: other
+        kind: tensor
+        dtype: "same as input"
+        rank: ">= 2"
+        shape: "[..., m, l] or [..., l, n]"
+        required: true
+      - name: out
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as other"
+        shape: "same as other"
+        required: true
+    outputs:
+      - name: out
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as other"
+        shape: "same as other"
+    settings:
+      left:
+        type: bool
+        default: true
+      transpose:
+        type: bool
+        default: false
+    shape_rules:
+      - "same as torch.ormqr/default; out must match other's shape"
+    dtype_rules:
+      - "out dtype must equal the input dtype"
+    layout_rules:
+      - "out may be any strided tensor of the exact shape; its storage is written in place"
+    effects:
+      alias: "alias of an input"
+      mutation: "out= destination"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "torch.geqrf"
+      consumers: []
+    representation:
+      rule_ids:
+        - ormqr_out
+      notes: "Model out as a destination port; the returned tensor aliases out."
+    witness:
+      inputs:
+        - "input: float64[4, 3]"
+        - "tau: float64[3]"
+        - "other: float64[2, 4]"
+        - "left: false"
+        - "out: float64[2, 4]"
+      checks:
+        - "returned tensor is out"
+        - "out contains other @ Q"
+
+combination_notes:
+  - "The packed input must come from geqrf; passing an ordinary matrix silently applies a different implicit Q."
+  - "left and transpose together determine which side and whether the conjugate transpose is applied; a mismatch changes the result shape or values."
+  - "The householder_product docs state that ormqr is not supported by autograd, but 2.12 empirically produces gradients for input, tau, and other; this conflict is unresolved."
+  - "Batch axes of input and other must broadcast; the output always matches other's shape."
+
+open_questions:
+  - "The autograd status is contradictory: the docs say unsupported while the installed 2.12 build computes gradients. Whether those gradients are mathematically correct was not verified."
+  - "The exact batch broadcast rules across input, tau, and other were not exhaustively enumerated."
+  - "The behavior for m < n in the packed input was not tested."

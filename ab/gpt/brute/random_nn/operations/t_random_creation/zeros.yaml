@@ -1,0 +1,132 @@
+operation: torch.zeros
+namespace: torch
+group: Creation Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.zeros.html
+status: forward_operation
+
+forms:
+  - id: torch.zeros/default
+    description: "Returns a tensor of the requested size filled with zeros."
+    inputs: []
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "global default float dtype, or the dtype override"
+        rank: "len(size)"
+        shape: "size"
+    settings:
+      size:
+        type: "tuple of ints"
+        required: true
+        note: "an empty size gives a 0-dimensional tensor; zero extents are allowed"
+      dtype:
+        type: torch.dtype
+        default: "None (global default float dtype)"
+      layout:
+        type: torch.layout
+        default: torch.strided
+      device:
+        type: torch.device
+        default: "None (current default device)"
+      requires_grad:
+        type: bool
+        default: false
+      in_place_form:
+        value: "torch.Tensor.zero_ exists but is not listed in this catalog group"
+      like_form:
+        value: torch.zeros_like
+    shape_rules:
+      - "output shape equals size"
+    dtype_rules:
+      - "default dtype is the global default float dtype"
+      - "any real, integer, bool, or complex dtype is accepted"
+    layout_rules:
+      - "strided CPU tensor verified; other layouts and devices unverified"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: non-differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers:
+        - "downstream consumers of the filled tensor"
+    representation:
+      rule_ids:
+        - creation_size_arguments
+        - constant_fill
+      notes: "No tensor inputs. Size is entirely from the size setting."
+    witness:
+      inputs:
+        - "size: [2, 3]"
+      checks:
+        - "output shape is [2, 3] and dtype is float32"
+        - "all values equal 0"
+        - "int64 dtype gives integer zeros"
+        - "bool dtype gives all False"
+        - "zero-size input is accepted"
+
+  - id: torch.zeros/out
+    description: "Writes zeros into a caller-provided output tensor."
+    inputs:
+      - name: out
+        kind: tensor
+        dtype: "any supported dtype"
+        rank: "len(size)"
+        shape: "size"
+        required: true
+    outputs:
+      - name: out
+        kind: tensor
+        dtype: "same as out"
+        rank: "same as out"
+        shape: "same as out"
+    settings:
+      size:
+        type: "tuple of ints"
+        required: true
+    shape_rules:
+      - "out shape must equal size"
+    dtype_rules:
+      - "out dtype is preserved"
+    layout_rules:
+      - "strided CPU tensor verified; other layouts and devices unverified"
+    effects:
+      alias: "alias of an input"
+      mutation: "out= destination"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: non-differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "distinct out tensor"
+      consumers:
+        - "consumers of out must be ordered after the write"
+    representation:
+      rule_ids:
+        - creation_size_arguments_out
+        - constant_fill
+      notes: "Out-destination form. Reject out aliasing any live tensor."
+    witness:
+      inputs:
+        - "out: int32[4] ones"
+        - "size: [4]"
+      checks:
+        - "returns the supplied out object with dtype int32"
+        - "all values equal 0"
+
+combination_notes:
+  - "Reject out aliasing any live tensor."
+  - "Validate size extents are non-negative before allocation."
+
+open_questions:
+  - "Exact CUDA and non-strided behavior is unverified on the installed torch 2.12.0+cpu build."

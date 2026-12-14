@@ -1,0 +1,90 @@
+operation: selu
+namespace: torch.nn.functional
+group: Non-linear activation functions
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.functional.selu.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.functional.selu/default
+    description: "Element-wise scaled ELU with fixed constants alpha=1.6732632423543772 and scale=1.0507009873554805."
+    inputs:
+      - {name: input, kind: tensor, dtype: "float16, bfloat16, float32, float64", rank: ">= 0", shape: "[...]", required: true}
+    outputs:
+      - {name: output, kind: tensor, dtype: "same as input", rank: "same as input", shape: "[...]"}
+    settings:
+      inplace: {type: bool, default: false}
+    shape_rules:
+      - "no shape constraint; any rank, including 0-dim"
+      - "output shape equals input shape"
+    dtype_rules:
+      - "CPU 2.12.0 supports float16, bfloat16, float32, float64"
+      - "integer, bool, and complex inputs are rejected"
+    layout_rules:
+      - "any strided layout accepted; element-wise output preserves input strides"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids: [f_activations_norm.selu.fixed_constants]
+      notes: "Formula: scale * (max(0,x) + min(0, alpha*(exp(x)-1))). alpha and scale are fixed, not settings. The verified gradient at x=0 is scale*alpha (1.7581). The in-place variant is a separate form in this file; F.selu_ is the source-only named in-place alias."
+    witness:
+      inputs: ["input: float32[3] = [-1.0, 0.0, 1.0]"]
+      checks:
+        - "output shape [3] and dtype float32"
+        - "selu(-1) is approximately -1.1113 and selu(1) is approximately 1.0507"
+        - "gradient reaches input"
+        - "input is not aliased"
+
+  - id: torch.nn.functional.selu/inplace
+    description: "In-place SELU; writes the scaled ELU result into the input tensor."
+    inputs:
+      - {name: input, kind: tensor, dtype: "float16, bfloat16, float32, float64", rank: ">= 0", shape: "[...]", required: true}
+    outputs:
+      - {name: output, kind: tensor, dtype: "same as input", rank: "same as input", shape: "[...]"}
+    settings:
+      inplace: {type: bool, required: true, domain: "true"}
+    shape_rules:
+      - "output shape equals input shape"
+    dtype_rules:
+      - "CPU 2.12.0 supports float16, bfloat16, float32, float64"
+      - "integer, bool, and complex inputs are rejected"
+    layout_rules:
+      - "input storage must be writable; overlapping views are unsafe"
+    effects:
+      alias: alias of an input
+      mutation: "in-place on owned storage"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids: [f_activations_norm.selu.inplace_alias]
+      notes: "Caller must not reuse the pre-activation input. Equivalent to torch.nn.functional.selu_(input)."
+    witness:
+      inputs: ["input: float32[3] = [-1.0, 0.0, 1.0]"]
+      checks:
+        - "output.data_ptr() equals input.data_ptr()"
+        - "input is overwritten with the SELU values"
+        - "gradient can flow through a non-leaf input"
+
+combination_notes:
+  - "The constants are fixed; do not expose alpha or scale as settings."
+  - "The in-place form must be ordered after every consumer of the original input."
+open_questions:
+  - "Device support beyond CPU was not verified."

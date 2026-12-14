@@ -1,0 +1,82 @@
+operation: torch.tensordot
+namespace: torch
+group: Other Operations
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.tensordot.html
+status: forward_operation
+
+forms:
+  - id: torch.tensordot/default
+    description: "Contracts selected dimensions of two tensors and keeps the remaining axes."
+    inputs:
+      - name: a
+        kind: tensor
+        dtype: "numeric or complex; bool is rejected"
+        rank: ">= 0"
+        shape: "[...]"
+        required: true
+      - name: b
+        kind: tensor
+        dtype: "numeric or complex; dtypes promote"
+        rank: ">= 0"
+        shape: "[...]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "promoted dtype"
+        rank: "rank(a) + rank(b) - 2 * d"
+        shape: "uncontracted a dims followed by uncontracted b dims, in original order"
+    settings:
+      dims:
+        type: "int or pair of int lists"
+        default: 2
+        domain: "0 <= d <= min(rank(a), rank(b)); explicit dim lists must pair up"
+      out:
+        type: "tensor or None"
+        default: null
+    shape_rules:
+      - "integer dims=d contracts the last d axes of a with the first d axes of b"
+      - "explicit dims contract the listed a axes with the listed b axes in order"
+      - "contracted sizes must match or be broadcastable (size 1 broadcasts)"
+      - "dims=0 is an outer product with no contraction"
+      - "output shape is a_uncontracted + b_uncontracted"
+    dtype_rules:
+      - "mixed real dtypes promote; complex is supported"
+      - "bool input raises NotImplementedError from the underlying dot implementation"
+    layout_rules:
+      - "strided; fresh output unless out= is provided"
+    effects:
+      alias: fresh
+      mutation: "none (out= destination when out is provided)"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: "sequence-wide when contracted axes carry sequence positions"
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - tensordot_shape
+      notes: "Generalized matrix product. For integer dims=d the contraction pairs a.shape[-d:] with b.shape[:d]. Verified broadcast of a contracted size-1 axis against a size-3 axis."
+    witness:
+      inputs:
+        - "a: float32[3, 4, 5], b: float32[4, 5, 6], dims: 2"
+      checks:
+        - "output shape [3, 6]"
+        - "matches flattening then matmul"
+        - "dims=([1, 2], [0, 1]) gives shape [3, 6]"
+        - "dims=0 gives shape [3, 4, 5, 4, 5, 6]"
+        - "contracted sizes 3 and 4 raise RuntimeError"
+        - "contracted sizes 1 and 3 broadcast"
+        - "bool input raises NotImplementedError"
+
+combination_notes:
+  - "dims=2 contracts trailing a axes with leading b axes, unlike einsum where the contraction is explicit in labels."
+  - "out= is rejected when inputs require grad."
+  - "Contractions across token axes create sequence-wide dependence."
+
+open_questions: []

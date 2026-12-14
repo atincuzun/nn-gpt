@@ -1,0 +1,104 @@
+operation: torch.nn.EmbeddingBag
+namespace: torch.nn
+group: Sparse Layers
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.EmbeddingBag.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.EmbeddingBag/default
+    description: "Lookup and reduce bags of integer indices into one vector per bag."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: int64
+        rank: "1 or 2"
+        shape: "[N] or [B, L]"
+        required: true
+      - name: offsets
+        kind: tensor
+        dtype: int64
+        rank: "1"
+        shape: "[B]"
+        required: false
+      - name: per_sample_weights
+        kind: tensor
+        dtype: float
+        rank: "same as input"
+        shape: "same as flattened input"
+        required: false
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as weight
+        rank: "2 for 2-D input; 2 for 1-D input with offsets"
+        shape: "[B, embedding_dim]"
+    settings:
+      num_embeddings:
+        type: int
+        domain: ">= 1"
+      embedding_dim:
+        type: int
+        domain: ">= 1"
+      max_norm:
+        type: "float or None"
+        default: null
+      norm_type:
+        type: float
+        default: 2.0
+      scale_grad_by_freq:
+        type: bool
+        default: false
+      mode:
+        type: str
+        default: mean
+      sparse:
+        type: bool
+        default: false
+      include_last_offset:
+        type: bool
+        default: false
+      padding_idx:
+        type: "int or None"
+        default: null
+    shape_rules:
+      - "2-D input produces one output row per input row"
+      - "1-D input requires offsets; output rows equal offsets length"
+    dtype_rules:
+      - "indices must be integer; float per-sample weights are floating"
+      - "output dtype follows the weight dtype"
+    layout_rules:
+      - "strided input and offsets"
+    effects:
+      alias: fresh
+      mutation: none
+      state:
+        - "weight of shape (num_embeddings, embedding_dim)"
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "integer index tensor and optional integer offsets"
+      consumers:
+        - "any consumer accepting [B, embedding_dim]"
+    representation:
+      rule_ids:
+        - embedding_bag_reduce
+        - embedding_index_bounds
+      notes: "Offsets and per_sample_weights are optional calls; the form records the presence or absence explicitly."
+    witness:
+      inputs:
+        - "input: int64[2, 3]"
+      checks:
+        - "output shape [2, embedding_dim]"
+        - "finite output"
+        - "gradient reaches the weight"
+
+combination_notes:
+  - "EmbeddingBag fixes a reduction inside the lookup; use Embedding when the body needs the sequence axis."
+
+open_questions:
+  - "The exact output shape for the 1-D plus offsets form depends on include_last_offset; the form records the setting."

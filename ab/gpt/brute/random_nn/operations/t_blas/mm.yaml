@@ -1,0 +1,137 @@
+operation: torch.mm
+namespace: torch
+group: BLAS and LAPACK Operations
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.mm.html
+status: forward_operation
+
+forms:
+  - id: torch.mm/default
+    description: "Matrix-matrix product: out = mat1 @ mat2."
+    inputs:
+      - name: mat1
+        kind: tensor
+        dtype: "float, double, complex, or integer"
+        rank: "2"
+        shape: "[n, m]"
+        required: true
+      - name: mat2
+        kind: tensor
+        dtype: "same as mat1"
+        rank: "2"
+        shape: "[m, p]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as mat1"
+        rank: "2"
+        shape: "[n, p]"
+    settings: {}
+    shape_rules:
+      - "both inputs must be exactly 2-D"
+      - "mat1.shape[-1] must equal mat2.shape[-2] (m)"
+      - "output is [n, p]"
+      - "empty dimensions are allowed and propagate, e.g. [0, m] @ [m, p] -> [0, p]"
+    dtype_rules:
+      - "both inputs must have the same dtype; no implicit promotion (mixed float16/float32 and float32/float64 raise)"
+      - "float16, bfloat16, float32, float64, complex64, complex128 and int64 are accepted on CPU (verified)"
+      - "complex inputs use the ordinary matrix product, without conjugation"
+    layout_rules:
+      - "no batch axis; both operands are 2-D"
+      - "any strided layout is accepted, including transposed views"
+      - "output is a fresh 2-D tensor; an out= tensor may be a non-contiguous view"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - mm_shape
+        - mm_dtype
+        - mm_no_batch
+      notes: "Encode as a single GEMM with no batch axis and exact dtype matching."
+    witness:
+      inputs:
+        - "mat1: float32[2, 4]"
+        - "mat2: float32[4, 3]"
+      checks:
+        - "output shape [2, 3]"
+        - "output equals mat1 @ mat2"
+        - "gradient reaches both inputs"
+
+  - id: torch.mm/out
+    description: "Same computation with a caller-provided output tensor."
+    inputs:
+      - name: mat1
+        kind: tensor
+        dtype: "same as mat2"
+        rank: "2"
+        shape: "[n, m]"
+        required: true
+      - name: mat2
+        kind: tensor
+        dtype: "same as mat1"
+        rank: "2"
+        shape: "[m, p]"
+        required: true
+      - name: out
+        kind: tensor
+        dtype: "same as mat1"
+        rank: "2"
+        shape: "[n, p]"
+        required: true
+    outputs:
+      - name: out
+        kind: tensor
+        dtype: "same as mat1"
+        rank: "2"
+        shape: "[n, p]"
+    settings: {}
+    shape_rules:
+      - "same as torch.mm/default; out must have exactly [n, p]"
+    dtype_rules:
+      - "out dtype must equal the input dtype; a mismatch raises"
+    layout_rules:
+      - "out may be any strided tensor of shape [n, p], including a transposed view; its storage is written in place"
+    effects:
+      alias: "alias of an input"
+      mutation: "out= destination"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - mm_out
+      notes: "Model out as a destination port; the returned tensor aliases out."
+    witness:
+      inputs:
+        - "mat1: float64[3, 2]"
+        - "mat2: float64[2, 4]"
+        - "out: float64[4, 3] transposed view"
+      checks:
+        - "returned tensor is out"
+        - "out storage contains mat1 @ mat2"
+
+combination_notes:
+  - "mm cannot consume batched tensors; insert a batch axis and use bmm or matmul instead."
+  - "Integers are accepted, but gradients are unavailable for integer inputs."
+  - "Mixed dtype combinations fail instead of promoting; cast explicitly before mm."
+
+open_questions:
+  - "Integer accumulation overflow behavior was not characterized beyond dtype preservation."

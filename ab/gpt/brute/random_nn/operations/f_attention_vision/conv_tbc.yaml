@@ -1,0 +1,93 @@
+operation: torch.nn.functional.conv_tbc
+namespace: torch.nn.functional
+group: Source-only functional forms
+docs: https://github.com/pytorch/pytorch/blob/v2.12.0/torch/nn/functional.py#L327
+status: forward_operation
+
+forms:
+  - id: torch.nn.functional.conv_tbc/default
+    description: "Source-only 1D sequence convolution with time-major (T, B, C) input, explicit kernel weight and required bias, and symmetric integer padding over time."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "3"
+        shape: "(T_in, B, C_in)"
+        required: true
+      - name: weight
+        kind: tensor
+        dtype: "same as input"
+        rank: "3"
+        shape: "(K, C_in, C_out)"
+        required: true
+      - name: bias
+        kind: tensor
+        dtype: "same as input"
+        rank: "1"
+        shape: "(C_out)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "3"
+        shape: "(T_in + 2*pad - K + 1, B, C_out); the time extent may be 0"
+    settings:
+      pad:
+        type: int
+        default: 0
+        domain: "any integer; negative values crop the time axis (verified)"
+    shape_rules:
+      - "input must be rank 3, weight rank 3 and bias rank 1 (verified)"
+      - "input.size(2) must equal weight.size(1) = C_in; a mismatch raises (verified)"
+      - "weight.size(0) is the kernel width K and weight.size(2) is C_out"
+      - "output time extent is T_in + 2*pad - K + 1; a zero extent is accepted (verified)"
+      - "negative pad reduces the output time extent (verified)"
+      - "the bias argument is required; passing None raises TypeError (verified)"
+    dtype_rules:
+      - "input, weight and bias must share a floating dtype; float16, float32 and float64 verified on CPU"
+      - "integer and bool inputs were not probed and are expected to be unsupported by the convolution kernel"
+    layout_rules:
+      - "input must be contiguous or otherwise view-compatible; a non-contiguous time/feature transpose raised a view stride error (verified)"
+      - "weight may be non-contiguous (verified)"
+      - "the memory layout is time-major (T, B, C), not batch-major; there is no batch_first setting"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: fixed-window
+    needs:
+      producers:
+        - "time-major sequence tensor and matching explicit weight/bias"
+      consumers:
+        - "pointwise activation or a reshape to a feature axis; the output is still (T, B, C_out)"
+    representation:
+      rule_ids:
+        - conv_tbc_explicit_weights
+        - conv_tbc_time_major
+        - conv_tbc_output_extent
+      notes: "The catalog lists this as a source-only form with no generated documentation page. The convolution window spans time, so the per-token catalog form requires T=1 and kernel width K=1. With K>1 the operation mixes neighboring positions."
+    witness:
+      inputs:
+        - "input: float32[10, 2, 4]; weight: float32[3, 4, 5]; bias: float32[5]; pad=2"
+      checks:
+        - "output shape [12, 2, 5]"
+        - "finite output"
+        - "gradient reaches input, weight and bias"
+        - "a weight with C_in != input.size(2) raises"
+
+combination_notes:
+  - "The catalog stage-1 gate form is T=1 only; even then K>1 with pad>0 reads padding and K>1 without padding needs T>=K, so the clean per-token form is T=1 and K=1."
+  - "The input must be view-compatible; insert .contiguous() or reshape explicitly before this call when the producer is a transpose."
+  - "Weight and bias are explicit graph inputs, not module state; the graph must own or import them."
+  - "The time axis is sequence-like and can move across tokens; do not apply with T>1 in a per-token gate."
+
+open_questions:
+  - "No generated docs page exists; the docs link points to the v2.12.0 source docstring."
+  - "CUDA/MPS support and determinism were not tested; only 2.12.0+cpu was available."
+  - "Behavior for empty time output, integer dtypes and zero batch was only partially probed."

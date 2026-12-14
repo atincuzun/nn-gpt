@@ -1,0 +1,160 @@
+operation: torch.nn.MaxUnpool1d
+namespace: torch.nn
+group: Pooling layers
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.nn.MaxUnpool1d.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.MaxUnpool1d/explicit_output_size
+    description: Scatters pooled values back to their recorded flat positions in an explicitly sized output.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "floating point"
+        rank: "2 or 3"
+        shape: "(C, L_in) or (N, C, L_in)"
+        required: true
+      - name: indices
+        kind: tensor
+        dtype: int64
+        rank: "same as input"
+        shape: "same shape as input; flat positions in [0, L_out)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "(C, L_out) or (N, C, L_out), with L_out taken from output_size"
+    settings:
+      kernel_size:
+        type: "int or tuple[int]"
+        domain: ">= 1; must match the producing MaxPool1d"
+      stride:
+        type: "int or tuple[int]"
+        default: kernel_size
+        domain: ">= 1; must match the producing MaxPool1d"
+      padding:
+        type: "int or tuple[int]"
+        default: 0
+        domain: ">= 0; must match the producing MaxPool1d"
+      output_size:
+        type: "list[int], tuple[int], or torch.Size"
+        default: none
+        domain: "required in this form; full output shape including batch and channel; an int is rejected"
+    shape_rules:
+      - "output spatial size is exactly output_size; batch and channel sizes must match the input"
+      - "every index must lie in [0, L_out); negative or out-of-range indices raise RuntimeError"
+      - "2.12 also rejects some output sizes larger than the inferred one; use the original producer input size or the inferred size"
+      - "values not referenced by an index are zero"
+    dtype_rules:
+      - "float16, bfloat16, float32, float64 verified on CPU; int64 values are rejected"
+      - "indices must be int64; float indices raise RuntimeError"
+    layout_rules:
+      - "any strided layout accepted; result is a fresh dense tensor"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: "output positions depend on index values; repeated indices are documented as nondeterministic"
+      token_mixing: none
+    needs:
+      producers:
+        - "MaxPool1d with return_indices=True and identical kernel_size, stride, and padding"
+      consumers:
+        - "reshape/flatten back to one vector per token, or a mask-style consumer"
+    representation:
+      rule_ids:
+        - maxunpool1d_shape
+        - maxunpool_indices
+      notes: "Indices have no gradient. Use explicit output_size whenever padding or stride makes the inverse geometry ambiguous; the index dtype is a hard requirement."
+    witness:
+      inputs:
+        - "pooled values: float32[2, 3, 5]"
+        - "indices: int64[2, 3, 5] from MaxPool1d(2, stride=2, return_indices=True) on float32[2, 3, 10]"
+      checks:
+        - "MaxUnpool1d(2, stride=2)(values, indices, output_size=(2, 3, 10)) -> float32[2, 3, 10]"
+        - "values appear at the recorded flat positions and all other positions are zero"
+        - "gradient reaches the pooled values"
+
+  - id: torch.nn.MaxUnpool1d/inferred_output_size
+    description: Scatters pooled values back using the output length inferred from the pooling geometry.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "floating point"
+        rank: "2 or 3"
+        shape: "(C, L_in) or (N, C, L_in)"
+        required: true
+      - name: indices
+        kind: tensor
+        dtype: int64
+        rank: "same as input"
+        shape: "same shape as input"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "(C, L_out) or (N, C, L_out)"
+    settings:
+      kernel_size:
+        type: "int or tuple[int]"
+        domain: ">= 1"
+      stride:
+        type: "int or tuple[int]"
+        default: kernel_size
+        domain: ">= 1"
+      padding:
+        type: "int or tuple[int]"
+        default: 0
+        domain: ">= 0"
+    shape_rules:
+      - "L_out = (L_in - 1)*stride - 2*padding + kernel_size"
+      - "all indices must lie in [0, L_out); otherwise RuntimeError"
+      - "the inferred size can be too small for indices produced by a padded or ambiguous pool, so explicit output_size is safer"
+    dtype_rules:
+      - "same dtype rules as the explicit-output_size form"
+    layout_rules:
+      - "any strided layout accepted; result is a fresh dense tensor"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: "output positions depend on index values; repeated indices are documented as nondeterministic"
+      token_mixing: none
+    needs:
+      producers:
+        - "MaxPool1d with return_indices=True and matching geometry, used without padding ambiguity"
+      consumers:
+        - "reshape/flatten back to one vector per token"
+    representation:
+      rule_ids:
+        - maxunpool1d_inferred_shape
+      notes: "Prefer the explicit form in generated graphs; the inferred form exists for the simple stride=kernel, padding=0 case."
+    witness:
+      inputs:
+        - "pooled values: float32[2, 3, 5]"
+        - "indices: int64[2, 3, 5] from MaxPool1d(2, stride=2, return_indices=True) on float32[2, 3, 10]"
+      checks:
+        - "MaxUnpool1d(2, stride=2)(values, indices) -> float32[2, 3, 10]"
+        - "all other positions are zero"
+
+combination_notes:
+  - "Requires the exact producing MaxPool1d geometry; any mismatch silently changes index meaning or raises."
+  - "The docs warn that repeated indices make the scatter nondeterministic."
+  - "This is a partial inverse of max pooling: it recovers only the selected maxima, not the full input."
+  - "Adaptive max-pool indices are not documented as compatible."
+
+open_questions:
+  - "The exact accepted range for explicit output_size is undocumented; only interior values around the inferred size were verified."
+  - "Complex value support could not be verified because complex MaxPool1d does not produce indices."

@@ -1,0 +1,421 @@
+operation: pairwise_distance
+namespace: torch.nn.functional
+group: Distance functions
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.functional.pairwise_distance.html
+status: forward_operation
+verified_against: "torch 2.12.0+cpu; PyTorch 2.12 docs; manual probes 2026-11-24"
+
+forms:
+  - id: torch.nn.functional.pairwise_distance/matrix
+    description: "Pairwise p-norm distance between rows of two broadcast-compatible matrices."
+    inputs:
+      - name: x1
+        kind: tensor
+        dtype: float
+        rank: "2"
+        shape: "[N, D]"
+        required: true
+      - name: x2
+        kind: tensor
+        dtype: float
+        rank: "2"
+        shape: "[N, D] or broadcast-compatible with x1"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: float
+        rank: "1 or 2"
+        shape: "[N] or [N, 1] when keepdim is true"
+    settings:
+      p:
+        type: float
+        default: 2.0
+        domain: "real; negative, zero, and infinite values accepted"
+        note: "norm degree passed to torch.norm"
+      eps:
+        type: float
+        default: 1e-6
+        domain: "real; no validation in the installed build"
+        note: "added to the signed difference before the norm"
+      keepdim:
+        type: bool
+        default: false
+        note: "retains the reduced axis with size 1"
+      dim:
+        available: false
+        note: "no dim argument; the last axis is always reduced"
+    reduction:
+      kind: "p-norm of a shifted difference"
+      axis: "last axis (axis 1 for a 2-D input)"
+      keepdim: "controlled by keepdim"
+      formula: "||x1 - x2 + eps||_p"
+      eps: "added to the signed difference before the norm, not to the norm result"
+      note: "The docs describe pairwise columns of matrices; the installed kernel reduces the last axis."
+    shape_rules:
+      - "x1 and x2 are rank 2 and broadcast-compatible"
+      - "the last axis is the vector/column axis and is reduced"
+      - "a size-1 last axis may broadcast; non-singleton last-axis sizes must match"
+      - "output is the broadcast leading shape [N] or [N, 1] with keepdim"
+    dtype_rules:
+      - "floating inputs promote to a common floating dtype"
+      - "integer inputs produce float32 in probes"
+      - "complex inputs produce a real float32 output in probes"
+      - "output dtype is real"
+    layout_rules:
+      - "strided tensors; broadcasting handles non-contiguous inputs"
+      - "output is fresh and contiguous in CPU probes"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers:
+        - "consumer must accept [N] or [N, 1] depending on keepdim"
+    representation:
+      rule_ids:
+        - pairwise_matrix
+        - pairwise_last_axis
+      notes: "Two independent data edges; no shared parameters. The last axis is always the reduced axis. For a per-token gate the last axis must be the feature axis."
+    witness:
+      inputs:
+        - "x1: float32[2, 3]"
+        - "x2: float32[2, 3]"
+      checks:
+        - "output shape [2]"
+        - "matches ||x1 - x2 + eps||_p per row"
+        - "keepdim=true gives [2, 1]"
+        - "x1[2,1] with x2[2,3] broadcasts and returns [2]"
+        - "p=1, p=2, p=inf, p=-1, and p=0 run"
+        - "gradient reaches x1 and x2"
+
+  - id: torch.nn.functional.pairwise_distance/vector
+    description: "Pairwise p-norm distance between two unbatched vectors."
+    inputs:
+      - name: x1
+        kind: tensor
+        dtype: float
+        rank: "1"
+        shape: "[D]"
+        required: true
+      - name: x2
+        kind: tensor
+        dtype: float
+        rank: "1"
+        shape: "[D]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: float
+        rank: "0 or 1"
+        shape: "[] or [1] when keepdim is true"
+    settings:
+      p:
+        type: float
+        default: 2.0
+        domain: "real; negative, zero, and infinite values accepted"
+      eps:
+        type: float
+        default: 1e-6
+        domain: "real; no validation"
+      keepdim:
+        type: bool
+        default: false
+        note: "with a rank-1 input keepdim adds a size-1 axis"
+      dim:
+        available: false
+        note: "the only axis is reduced"
+    reduction:
+      kind: "p-norm of a shifted difference"
+      axis: "last axis (axis 0)"
+      keepdim: "controlled by keepdim"
+      formula: "||x1 - x2 + eps||_p"
+    shape_rules:
+      - "both inputs are rank 1 and broadcast-compatible"
+      - "the last axis is reduced; no batch axis remains"
+      - "output is a scalar, or [1] with keepdim"
+    dtype_rules:
+      - "floating inputs preserve/promote dtype"
+      - "integer inputs produce float32 in probes"
+      - "complex inputs produce a real float32 output in probes"
+    layout_rules:
+      - "strided vectors; fresh output"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers:
+        - "consumer must accept a scalar or [1]"
+    representation:
+      rule_ids:
+        - pairwise_vector
+      notes: "Documented as (D) input and () output. keepdim=true returns [1] rather than retaining an existing axis."
+    witness:
+      inputs:
+        - "x1: float32[3]"
+        - "x2: float32[3]"
+      checks:
+        - "output is a scalar"
+        - "keepdim=true output shape [1]"
+        - "value matches the manual formula"
+
+  - id: torch.nn.functional.pairwise_distance/higher-rank
+    description: "Pairwise p-norm distance over the last axis of tensors with rank 3 or more."
+    inputs:
+      - name: x1
+        kind: tensor
+        dtype: float
+        rank: ">= 3"
+        shape: "[..., D]"
+        required: true
+      - name: x2
+        kind: tensor
+        dtype: float
+        rank: ">= 3"
+        shape: "[..., D] or broadcast-compatible with x1"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: float
+        rank: "input rank minus 1"
+        shape: "[..., ] with the last axis removed; with keepdim the last axis has size 1"
+    settings:
+      p:
+        type: float
+        default: 2.0
+        domain: "real"
+      eps:
+        type: float
+        default: 1e-6
+        domain: "real; no validation"
+      keepdim:
+        type: bool
+        default: false
+      dim:
+        available: false
+        note: "the last axis is always reduced"
+    reduction:
+      kind: "p-norm of a shifted difference"
+      axis: "last axis"
+      keepdim: "controlled by keepdim"
+      formula: "||x1 - x2 + eps||_p"
+    shape_rules:
+      - "rank 3 or higher; x1 and x2 must be broadcast-compatible"
+      - "the last axis is reduced"
+      - "output removes the last axis, or keeps it with size 1 when keepdim is true"
+    dtype_rules:
+      - "same dtype promotion as the matrix form"
+    layout_rules:
+      - "strided tensors; fresh output"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers:
+        - "consumer must accept the broadcast leading shape with the last axis removed"
+    representation:
+      rule_ids:
+        - pairwise_higher_rank
+      notes: "The docs only describe rank-1 and rank-2 inputs, but the installed kernel reduces the last axis for every rank. For a per-token gate the last axis must be a feature axis."
+    witness:
+      inputs:
+        - "x1: float32[2, 3, 4]"
+        - "x2: float32[2, 3, 4]"
+      checks:
+        - "output shape [2, 3]"
+        - "keepdim=true gives [2, 3, 1]"
+        - "x1[2,1,4] with x2[2,3,4] broadcasts and returns [2, 3]"
+
+  - id: torch.nn.functional.pairwise_distance/token-axis
+    description: "Pairwise distance reduced over a token or sequence axis, which couples positions."
+    inputs:
+      - name: x1
+        kind: tensor
+        dtype: float
+        rank: ">= 2"
+        shape: "[..., D] where the last axis spans token positions"
+        required: true
+      - name: x2
+        kind: tensor
+        dtype: float
+        rank: ">= 2"
+        shape: "[..., D] broadcast-compatible with x1"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: float
+        rank: "input rank minus 1"
+        shape: "broadcast leading shape with the token axis removed"
+    settings:
+      p:
+        type: float
+        default: 2.0
+        domain: "real"
+      eps:
+        type: float
+        default: 1e-6
+        domain: "real; no validation"
+      keepdim:
+        type: bool
+        default: false
+      dim:
+        available: false
+        note: "the token axis must be last"
+    reduction:
+      kind: "p-norm across token positions"
+      axis: "last axis (token positions)"
+      keepdim: "controlled by keepdim"
+      formula: "||x1 - x2 + eps||_p"
+    shape_rules:
+      - "the last axis is a token/sequence axis and is reduced"
+      - "output no longer has one score per token"
+    dtype_rules:
+      - "same dtype promotion as the matrix form"
+    layout_rules:
+      - "strided tensors; fresh output"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: sequence-wide
+    needs:
+      producers: []
+      consumers:
+        - "stage 1 may consume the pooled score; stage 2 per-token gate must reject this form"
+    representation:
+      rule_ids:
+        - pairwise_token_axis
+      notes: "The kernel always reduces the last axis, so putting a token axis last creates a pooled score that mixes tokens. This form is recorded for rejection in the per-token gate."
+    witness:
+      inputs:
+        - "x1: float32[4, 8]"
+        - "x2: float32[4, 8]"
+      checks:
+        - "output shape [4]"
+        - "each output pools the eight token positions"
+        - "form is rejected by the stage-2 per-token check"
+
+  - id: torch.nn.functional.pairwise_distance/scalar-edge
+    description: "Scalar edge case: a 0-dim input pair is reduced to a scalar."
+    inputs:
+      - name: x1
+        kind: tensor
+        dtype: float
+        rank: "0"
+        shape: "[]"
+        required: true
+      - name: x2
+        kind: tensor
+        dtype: float
+        rank: "0"
+        shape: "[]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: float
+        rank: "0"
+        shape: "[]"
+    settings:
+      p:
+        type: float
+        default: 2.0
+        domain: "real"
+      eps:
+        type: float
+        default: 1e-6
+        domain: "real; no validation"
+      keepdim:
+        type: bool
+        default: false
+        note: "has no effect for a 0-dim input in probes"
+    reduction:
+      kind: "p-norm of a shifted scalar"
+      axis: "the only axis"
+      keepdim: "ignored in probes"
+      formula: "||x1 - x2 + eps||_p"
+    shape_rules:
+      - "both inputs are 0-dim"
+      - "output is 0-dim"
+    dtype_rules:
+      - "floating input returns a floating scalar"
+      - "integer input returns float32 in probes"
+    layout_rules:
+      - "scalar tensors"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers:
+        - "consumer must accept a scalar"
+    representation:
+      rule_ids:
+        - pairwise_scalar_edge
+      notes: "Undocumented edge case. It is recorded because the kernel accepts it; it is not a useful gate form."
+    witness:
+      inputs:
+        - "x1: float32 scalar 1.0"
+        - "x2: float32 scalar 2.0"
+      checks:
+        - "output is 0.999999 with p=2 and eps=1e-6"
+        - "keepdim=true still returns a scalar"
+
+weight_ownership:
+  owner: none
+  parameters: []
+  notes: "Two data inputs, no weights, bias, buffers, or running statistics."
+
+combination_notes:
+  - "The last axis is always reduced; there is no dim argument. Put the feature axis last or transpose before the node."
+  - "The docs describe same-shaped (N,D) or (D) pairs, but the kernel broadcasts; validate the broadcast result before execution."
+  - "p=0 returns a count-like value and negative p returns a non-metric value; use p >= 1 when the output must be a distance."
+  - "eps is added to the signed difference before the norm, so it can cancel part of the difference; negative eps is accepted but shifts the result in the opposite direction."
+  - "If the last axis spans tokens, the operation is sequence-wide; the per-token gate must reduce only a feature axis."
+  - "keepdim only retains the reduced axis; it does not choose a different reduction axis."
+
+open_questions:
+  - "The docs describe only (N,D) and (D) inputs; rank>=3 and 0-dim inputs work in 2.12.0+cpu but are undocumented. Confirm the general last-axis rule."
+  - "Broadcasting is accepted by the kernel even though the docs say both inputs have the same shape; confirm the intended contract."
+  - "p=0, negative p, and negative eps are accepted but produce non-metric values; the numeric-domain policy is unresolved."
+  - "Integer inputs return float32 and complex inputs return real float32; the docs do not state this dtype policy."
+  - "keepdim has no effect for a 0-dim input; confirm the boundary behavior."
+  - "Gradient behavior at exactly equal inputs with eps=0 was not probed."

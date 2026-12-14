@@ -1,0 +1,89 @@
+operation: relu
+namespace: torch.nn.functional
+group: Non-linear activation functions
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.functional.relu.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.functional.relu/default
+    description: "Element-wise rectified linear unit: max(0, x)."
+    inputs:
+      - {name: input, kind: tensor, dtype: "uint8, int8, int32, int64, float16, bfloat16, float32, float64", rank: ">= 0", shape: "[...]", required: true}
+    outputs:
+      - {name: output, kind: tensor, dtype: "same as input", rank: "same as input", shape: "[...]"}
+    settings:
+      inplace: {type: bool, default: false}
+    shape_rules:
+      - "no shape constraint; any rank, including 0-dim"
+      - "output shape equals input shape"
+    dtype_rules:
+      - "CPU 2.12.0 supports uint8, int8, int32, int64, float16, bfloat16, float32, float64"
+      - "bool and complex inputs are rejected; integer output keeps the integer dtype"
+    layout_rules:
+      - "any strided layout accepted; element-wise output preserves input strides"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids: [f_activations_norm.relu.pointwise_same_shape]
+      notes: "Gradient is 0 at x<=0 and 1 for x>0 (at x=0 the verified gradient is 0). The in-place variant is a separate form in this file; F.relu_ is the source-only named in-place alias."
+    witness:
+      inputs: ["input: float32[3] = [-1.0, 0.0, 2.0]"]
+      checks:
+        - "output shape [3] and dtype float32"
+        - "output equals [0.0, 0.0, 2.0]"
+        - "gradient at 0 is 0 and at 2 is 1"
+        - "input is not aliased"
+
+  - id: torch.nn.functional.relu/inplace
+    description: "In-place ReLU; writes max(0, x) into the input tensor."
+    inputs:
+      - {name: input, kind: tensor, dtype: "uint8, int8, int32, int64, float16, bfloat16, float32, float64", rank: ">= 0", shape: "[...]", required: true}
+    outputs:
+      - {name: output, kind: tensor, dtype: "same as input", rank: "same as input", shape: "[...]"}
+    settings:
+      inplace: {type: bool, required: true, domain: "true"}
+    shape_rules:
+      - "output shape equals input shape"
+    dtype_rules:
+      - "CPU 2.12.0 supports uint8, int8, int32, int64, float16, bfloat16, float32, float64"
+      - "bool and complex inputs are rejected"
+    layout_rules:
+      - "input storage must be writable; overlapping views are unsafe"
+    effects:
+      alias: alias of an input
+      mutation: "in-place on owned storage"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids: [f_activations_norm.relu.inplace_alias]
+      notes: "Equivalent to torch.nn.functional.relu_(input)."
+    witness:
+      inputs: ["input: float32[3] = [-1.0, 0.0, 2.0]"]
+      checks:
+        - "output.data_ptr() equals input.data_ptr()"
+        - "input is overwritten with [0.0, 0.0, 2.0]"
+        - "gradient can flow through a non-leaf input"
+
+combination_notes:
+  - "The in-place form must be ordered after every consumer of the original input."
+open_questions:
+  - "Device support beyond CPU was not verified."

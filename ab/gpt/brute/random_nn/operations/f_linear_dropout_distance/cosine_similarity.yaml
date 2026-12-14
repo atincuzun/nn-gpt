@@ -1,0 +1,257 @@
+operation: cosine_similarity
+namespace: torch.nn.functional
+group: Distance functions
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.functional.cosine_similarity.html
+status: forward_operation
+verified_against: "torch 2.12.0+cpu; PyTorch 2.12 docs; manual probes 2026-11-24"
+
+forms:
+  - id: torch.nn.functional.cosine_similarity/feature-axis
+    description: "Cosine similarity between two broadcast-compatible tensors, reduced along a feature axis."
+    inputs:
+      - name: x1
+        kind: tensor
+        dtype: float
+        rank: ">= 2"
+        shape: "broadcast-compatible with x2; axis dim is inside one token"
+        required: true
+      - name: x2
+        kind: tensor
+        dtype: float
+        rank: ">= 2"
+        shape: "broadcast-compatible with x1"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: float
+        rank: "common rank minus 1"
+        shape: "common broadcast shape with dim removed"
+    settings:
+      dim:
+        type: int
+        default: 1
+        domain: "valid index in the common broadcast shape; negative values allowed"
+        note: "must index a feature axis inside one token for the per-token form"
+      eps:
+        type: float
+        default: 1e-8
+        domain: ">= 0"
+        note: "negative eps raises RuntimeError"
+      keepdim:
+        available: false
+        note: "no keepdim argument; dim is always squeezed"
+    reduction:
+      kind: "dot product and two L2 norms along dim"
+      axis: "dim in the common broadcast shape"
+      keepdim: false
+      output: "common broadcast shape with dim removed"
+      denominator: "max(||x1||_2, eps) * max(||x2||_2, eps) per input"
+      note: "The installed kernel uses one max per input, not max(||x1||*||x2||, eps)."
+    shape_rules:
+      - "x1 and x2 must be broadcastable to a common shape"
+      - "dim indexes the common broadcast shape, not each original input separately"
+      - "the size at dim may be 1 on one side and broadcast; two non-singleton sizes must match"
+      - "output removes dim entirely; no size-1 axis is kept"
+      - "rank-1 inputs require dim=0; the default dim=1 is out of range"
+    dtype_rules:
+      - "inputs are promoted to a common floating dtype"
+      - "float16, bfloat16, float32, and float64 verified"
+      - "integer, bool, and complex common dtypes are rejected"
+      - "output uses the promoted floating dtype"
+    layout_rules:
+      - "strided tensors; broadcasting handles non-contiguous inputs"
+      - "output is fresh and contiguous in CPU probes"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers:
+        - "consumer must accept the reduced output rank with dim removed"
+    representation:
+      rule_ids:
+        - cosine_feature_axis
+        - cosine_pair_broadcast
+      notes: "Two independent data edges; no shared parameters. The pair may have different ranks as long as they broadcast. Zero vectors yield 0 with the default eps; eps=0 yields NaN for a zero/zero pair."
+    witness:
+      inputs:
+        - "x1: float32[2, 4]"
+        - "x2: float32[2, 4]"
+      checks:
+        - "dim=1 output shape [2]"
+        - "matches dot/(max(norm1,eps)*max(norm2,eps))"
+        - "dim=0 output shape [4]"
+        - "x1[2,1,4] with x2[2,3,4] and dim=2 returns [2,3]"
+        - "zero x1 and x2 return zeros; eps=0 returns NaN"
+        - "gradient reaches x1 and x2"
+
+  - id: torch.nn.functional.cosine_similarity/unbatched-vector
+    description: "Cosine similarity between two rank-1 vectors, reduced to a scalar."
+    inputs:
+      - name: x1
+        kind: tensor
+        dtype: float
+        rank: "1"
+        shape: "[D]"
+        required: true
+      - name: x2
+        kind: tensor
+        dtype: float
+        rank: "1"
+        shape: "[D]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: float
+        rank: "0"
+        shape: "[]"
+    settings:
+      dim:
+        type: int
+        default: 1
+        domain: "must be 0 for rank-1 inputs"
+        note: "the default dim=1 raises IndexError"
+      eps:
+        type: float
+        default: 1e-8
+        domain: ">= 0"
+    reduction:
+      kind: "dot product and two L2 norms along dim 0"
+      axis: 0
+      keepdim: false
+      output: "scalar"
+      denominator: "max(||x1||_2, eps) * max(||x2||_2, eps)"
+    shape_rules:
+      - "both inputs are rank 1 and the same length"
+      - "dim must be 0"
+      - "output is a 0-dim scalar"
+    dtype_rules:
+      - "common floating dtype; float32 and float64 verified"
+      - "integer, bool, and complex inputs rejected"
+    layout_rules:
+      - "strided vectors; output is a scalar"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers:
+        - "consumer must accept a scalar score"
+    representation:
+      rule_ids:
+        - cosine_unbatched_vector
+      notes: "This is the same computation as the feature-axis form with rank 1 and dim=0. It is recorded separately because the documented default dim=1 fails for rank-1 inputs."
+    witness:
+      inputs:
+        - "x1: float32[4]"
+        - "x2: float32[4]"
+      checks:
+        - "dim=0 returns a scalar"
+        - "value matches the manual formula"
+        - "omitting dim raises IndexError"
+
+  - id: torch.nn.functional.cosine_similarity/token-axis
+    description: "Cosine similarity reduced over a token or sequence axis, which couples positions."
+    inputs:
+      - name: x1
+        kind: tensor
+        dtype: float
+        rank: ">= 2"
+        shape: "broadcast-compatible; dim spans token positions"
+        required: true
+      - name: x2
+        kind: tensor
+        dtype: float
+        rank: ">= 2"
+        shape: "broadcast-compatible; dim spans token positions"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: float
+        rank: "common rank minus 1"
+        shape: "common broadcast shape with dim removed"
+    settings:
+      dim:
+        type: int
+        domain: "must index a token/sequence axis"
+      eps:
+        type: float
+        default: 1e-8
+        domain: ">= 0"
+      keepdim:
+        available: false
+    reduction:
+      kind: "dot product and L2 norms across token positions"
+      axis: "token/sequence dim"
+      keepdim: false
+      output: "per-pair score with the token axis removed"
+    shape_rules:
+      - "same broadcast and dim-size rules as the feature-axis form"
+      - "dim removes the token axis, so the output no longer has one score per token"
+    dtype_rules:
+      - "same floating dtype rules as the feature-axis form"
+    layout_rules:
+      - "strided tensors; fresh output"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: sequence-wide
+    needs:
+      producers: []
+      consumers:
+        - "stage 1 may consume the pooled score; stage 2 per-token gate must reject this form"
+    representation:
+      rule_ids:
+        - cosine_token_axis
+      notes: "This form mixes information across token positions and is not per-token safe. It is recorded so the operation is not deleted when only the feature-axis form is usable."
+    witness:
+      inputs:
+        - "x1: float32[8, 4]"
+        - "x2: float32[8, 4]"
+      checks:
+        - "dim=0 output shape [4]"
+        - "output is a pooled score across the eight positions"
+        - "form is rejected by the stage-2 per-token check"
+
+weight_ownership:
+  owner: none
+  parameters: []
+  notes: "Two data inputs, no weights, bias, buffers, or running statistics."
+
+combination_notes:
+  - "The input pair must be broadcast-compatible; a non-singleton size mismatch at dim raises RuntimeError."
+  - "The denominator is max(||x1||, eps) * max(||x2||, eps) per input in the installed kernel; this differs from the module doc's max(product, eps)."
+  - "eps is validated as non-negative. eps=0 with a zero vector produces NaN; the default eps produces a zero similarity."
+  - "dim is removed from the output; consumers must not expect a keepdim axis."
+  - "For a per-token gate, dim must be a feature axis inside one token. If dim spans tokens, token_mixing becomes sequence-wide."
+  - "Rank-1 inputs require dim=0; the documented default dim=1 is invalid for vectors."
+
+open_questions:
+  - "The functional docs give max(||x1||,eps)*max(||x2||,eps), while the module docs give max(||x1||*||x2||,eps); the installed kernel matches the functional docs. Confirm the canonical formula."
+  - "A rank-0 input with dim=0 returns a scalar similarity in probes; this is undocumented."
+  - "A zero-length dim returns 0; confirm the intended empty-reduction semantic."
+  - "Complex, bool, and integer inputs are rejected; only floating type promotion is verified."
+  - "Autograd at zero vectors with eps=0 produces NaN; the numeric-domain policy for this case is unresolved."

@@ -1,0 +1,83 @@
+operation: masked_select
+namespace: torch
+group: Indexing, Slicing, Joining, Mutating Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.masked_select.html
+status: forward_operation
+verified_against: torch 2.12.0+cpu CPU runtime probe; PyTorch 2.12 docs
+forms:
+- id: torch.masked_select/default
+  description: Returns a fresh 1-D tensor of input elements where a broadcastable boolean mask is true.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: any dtype
+    rank: any
+    shape: '[...]'
+    required: true
+  - name: mask
+    kind: tensor
+    dtype: bool only
+    rank: broadcastable with input
+    shape: broadcast shape
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: same as input
+    rank: '1'
+    shape: '[z]'
+    notes: z is the number of true mask elements
+  settings: {}
+  shape_rules:
+  - 'mask and input must be broadcastable (probe: a [1,3] mask works with a [2,3] input)'
+  - mask must be bool; integer masks raise (probe)
+  - output is 1-D in row-major order and has length z = count of true entries
+  - output extent is data-dependent and is not known from the input shapes alone
+  dtype_rules:
+  - output dtype equals input dtype; any input dtype is preserved
+  - mask dtype must be torch.bool
+  layout_rules:
+  - any strided layout accepted; output is fresh and contiguous
+  - out= writes into the supplied destination; its length must match z
+  effects:
+    alias: fresh
+    mutation: none by default; out= destination when supplied
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: output length z equals the number of true mask elements
+    token_mixing: sequence-wide
+    role_axis_change: all axis structure is dropped; output is a 1-D row-major selection
+  needs:
+    producers:
+    - mask must be bool and broadcastable to input
+    - input rank need not equal mask rank
+    consumers:
+    - consumers must support a data-dependent 1-D extent; axis roles and positions are lost
+  representation:
+    rule_ids:
+    - shape_index_provenance
+    - shape_length_polymorphism
+    - shape_alias_effect
+    notes: 'Registry entry: mask selection. The mask is a bool data port; output length is a count, not a symbol derived from static extents.'
+  witness:
+    inputs:
+    - 'input: float32[[0,1,2],[3,4,5]]'
+    - 'mask: bool[[True,False,True]]'
+    checks:
+    - output is [0,2,3,5]
+    - output shape is [4]
+    - integer mask raises
+    - empty mask gives shape [0]
+combination_notes:
+- The output length depends on mask values, so a static shape consumer needs a dynamic-extent port or a guard.
+- Row-major flattening destroys token/feature axis boundaries; do not use it as a per-token reshape.
+- A broadcast mask does not mean the output keeps the broadcast shape; the output is always 1-D.
+- masked_select is not invertible without also recording the mask and the input shape.
+open_questions:
+- CUDA, sparse, quantized, and compiled behavior were not tested.
+- The exact out= resize rules when z changes were not exhaustively tested.
+- Autograd with a broadcast mask was not tested beyond a simple case.
+- Behavior with zero-dimensional input and mask was not tested.

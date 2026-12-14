@@ -1,0 +1,181 @@
+operation: torch.linalg.solve_ex
+namespace: torch.linalg
+group: torch.linalg
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.linalg.solve_ex.html
+status: forward_operation
+
+forms:
+  - id: torch.linalg.solve_ex/left
+    description: "Solves A X = B and returns the getrf info code instead of raising unless check_errors is true; square A and batch-broadcastable A and B."
+    inputs:
+      - name: A
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "(*, n, n)"
+        required: true
+      - name: B
+        kind: tensor
+        dtype: same as A
+        rank: ">= 1"
+        shape: "(*, n) or (*, n, k), broadcastable to A's batch"
+        required: true
+    outputs:
+      - name: result
+        kind: tensor
+        dtype: same as A
+        rank: "same as B"
+        shape: "(*, n) or (*, n, k)"
+      - name: info
+        kind: tensor
+        dtype: int32
+        rank: "same as A's batch dimensions"
+        shape: "(*)"
+    settings:
+      left:
+        type: bool
+        default: true
+        domain: "true in this form"
+      check_errors:
+        type: bool
+        default: false
+        domain: "true raises _LinAlgError when any info entry is positive"
+      out:
+        type: "tuple of two tensors or None"
+        default: null
+        domain: "optional destinations for result and info"
+    shape_rules:
+      - "A's last two axes must be equal; B's row axis must equal n"
+      - "A and B batch dimensions broadcast; an unbatched or batch-1 operand broadcasts over the other"
+      - "info has one int32 entry per matrix in A's batch, not the broadcast batch"
+      - "output result has the broadcast B shape"
+      - "no documented maximum n or k; cost is O(n^3 + n^2 k)"
+    dtype_rules:
+      - "float32, float64, complex64 and complex128 verified on CPU"
+      - "A and B must share dtype; float16 and bfloat16 rejected on CPU"
+      - "info is int32"
+    layout_rules:
+      - "dense strided input"
+    effects:
+      alias: fresh
+      mutation: "out= destination when out is provided; otherwise none"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: "result is real or complex following A; info is a status count"
+      gradient: "differentiable through the result; info is non-differentiable"
+      data_dependent: "info values and whether check_errors raises depend on singularity; output shapes are static"
+      token_mixing: none
+    needs:
+      producers:
+        - "square A and a B with matching row axis and dtype"
+      consumers:
+        - "consumers that branch on info before using the result"
+    representation:
+      rule_ids:
+        - solve_ex_left_shapes
+        - solve_ex_info_semantics
+        - solve_ex_check_errors
+      notes: "A positive info entry means the getrf factorization found a zero pivot; the corresponding result is not a valid solution. Default check_errors=false is the only way to inspect the failure."
+    witness:
+      inputs:
+        - "A: float32[2, 3, 3]"
+        - "B: float32[2, 3, 2]"
+        - "S: float32[2, 2] singular"
+      checks:
+        - "result shape [2, 3, 2] and info shape [2]"
+        - "successful result matches linalg.solve and info is 0"
+        - "the singular matrix returns a positive info"
+        - "check_errors=true raises _LinAlgError"
+        - "gradient reaches A and B through result"
+
+  - id: torch.linalg.solve_ex/right
+    description: "Solves X A = B with the info-code tuple; the last axis of B is contracted."
+    inputs:
+      - name: A
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "(*, k, k)"
+        required: true
+      - name: B
+        kind: tensor
+        dtype: same as A
+        rank: ">= 2"
+        shape: "(*, n, k), broadcastable batch dimensions"
+        required: true
+    outputs:
+      - name: result
+        kind: tensor
+        dtype: same as A
+        rank: "same as B"
+        shape: "(*, n, k)"
+      - name: info
+        kind: tensor
+        dtype: int32
+        rank: "same as A's batch dimensions"
+        shape: "(*)"
+    settings:
+      left:
+        type: bool
+        default: true
+        domain: "false in this form"
+      check_errors:
+        type: bool
+        default: false
+        domain: "true raises _LinAlgError when any info entry is positive"
+      out:
+        type: "tuple of two tensors or None"
+        default: null
+        domain: "optional destinations for result and info"
+    shape_rules:
+      - "A is k x k and B's last axis must equal k"
+      - "A and B batch dimensions broadcast; an unbatched or batch-1 operand broadcasts over the other"
+      - "info has one int32 entry per matrix in A's batch"
+      - "result has B's shape"
+      - "cost is O(k^3 + n k^2)"
+    dtype_rules:
+      - "same dtype set as the left form"
+      - "A and B must share dtype"
+    layout_rules:
+      - "dense strided input"
+    effects:
+      alias: fresh
+      mutation: "out= destination when out is provided; otherwise none"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: "result real or complex; info a status count"
+      gradient: "differentiable through result; info non-differentiable"
+      data_dependent: "info depends on singularity; output shapes are static"
+      token_mixing: none
+    needs:
+      producers:
+        - "square A and B with matching last axis and dtype"
+      consumers:
+        - "consumers that branch on info before using the result"
+    representation:
+      rule_ids:
+        - solve_ex_right_shapes
+        - solve_ex_info_semantics
+      notes: "This is the right-solve variant of the info-returning solve; it is not equivalent to transposing A and B in the left form."
+    witness:
+      inputs:
+        - "A: float32[3, 3]"
+        - "B: float32[4, 3]"
+      checks:
+        - "result shape [4, 3]"
+        - "result @ A is close to B"
+        - "successful info is 0"
+
+combination_notes:
+  - "Use only when the graph can branch on info; otherwise solve is simpler."
+  - "The result for a positive-info entry is not a valid solution and must not be consumed."
+  - "The docs mark this function experimental."
+  - "A and B batch dimensions broadcast, including an unbatched A against a batched B; incompatible non-singleton batch sizes fail."
+  - "Matrix and row axes must lie inside one token; a sequence-axis system is token mixing."
+
+open_questions:
+  - "The docs mark this function experimental."
+  - "The exact result content for failed info entries is undocumented and was not used."
+  - "Only torch 2.12.0+cpu was probed; CUDA synchronization, MPS and float8 behavior were not tested."

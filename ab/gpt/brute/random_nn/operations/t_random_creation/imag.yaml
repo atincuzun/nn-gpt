@@ -1,0 +1,74 @@
+operation: torch.imag
+namespace: torch
+group: Creation Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.imag.html
+status: forward_operation
+
+forms:
+  - id: torch.imag/view
+    description: "Returns a view of the imaginary part of a complex tensor."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "complex64, complex128, or complex32"
+        rank: "any"
+        shape: "any"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "float32 for complex64, float64 for complex128, float16 for complex32"
+        rank: "same as input"
+        shape: "same as input"
+    settings:
+      in_place_form:
+        value: "not a mutation; the view shares storage with input"
+      like_form:
+        value: none
+    shape_rules:
+      - "output shape equals input shape"
+      - "output stride is twice the complex input stride in the last dimension; the storage offset is advanced by one real element"
+    dtype_rules:
+      - "only complex dtypes are accepted"
+      - "complex64 maps to float32, complex128 to float64, and complex32 to float16"
+      - "real, integer, and bool input raise"
+    layout_rules:
+      - "strided CPU tensor verified; other layouts and devices unverified"
+    effects:
+      alias: view
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "complex tensor with an underlying storage"
+      consumers:
+        - "consumers must respect the shared storage; in-place writes through the view mutate input"
+    representation:
+      rule_ids:
+        - alias_component_view
+        - complex_component
+      notes: "The docs explicitly state that the returned tensor and input share storage. Record the alias, the doubled last stride, and the one-element storage offset. Writes through this view change the imaginary component of input."
+    witness:
+      inputs:
+        - "input: complex64[2] [1+2j, 3+4j]"
+      checks:
+        - "output values are [2, 4] with dtype float32"
+        - "output data_ptr is input data_ptr + 4 bytes"
+        - "output stride is (2,)"
+        - "writing output[0]=7 changes input[0] to 1+7j"
+        - "gradient reaches input as 1j for a real-valued loss on the imaginary part"
+        - "float32 input raises"
+
+combination_notes:
+  - "Mark the output as an alias of input; reject in-place or out= consumers that cannot prove non-overlap."
+  - "Do not combine with real() on the same tensor and then mutate both views; both alias the same storage."
+  - "Complex32 is experimental; downstream support is not guaranteed."
+
+open_questions:
+  - "Exact CUDA and non-strided behavior is unverified on the installed torch 2.12.0+cpu build."

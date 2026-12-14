@@ -1,0 +1,80 @@
+operation: nanmean
+namespace: torch
+group: Reduction Ops
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.nanmean.html
+status: forward_operation
+forms:
+- id: torch.nanmean/dim
+  description: Returns the mean of non-NaN elements over the selected dimension or dimensions.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: floating point or complex
+    rank: '>= 0'
+    shape: '[*]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: same as input
+    rank: same as input with reduced dims removed or size 1
+    shape: '[*]'
+  settings:
+    dim:
+      type: int or tuple of ints
+      default: null
+    keepdim:
+      type: bool
+      default: false
+    dtype:
+      type: torch.dtype or null
+      default: null
+    out:
+      type: tensor or tuple of tensors or null
+      default: null
+  shape_rules:
+  - dim=None reduces all dimensions to 0-D
+  - keepdim=True without dim is accepted on 2.12 CPU and returns shape [1]*input.rank
+  - keepdim=True with a dim keeps that dim with size 1
+  dtype_rules:
+  - Input must be floating point or complex; integer and bool inputs are rejected
+  - All-NaN and empty reductions return NaN
+  - float16 and bfloat16 are preserved
+  - Complex input is rejected by the CPU nansum backend in 2.12
+  layout_rules:
+  - any strided layout accepted
+  effects:
+    alias: fresh
+    mutation: out= destination (optional)
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: mean value depends on the non-NaN elements
+    token_mixing: sequence-wide
+  needs:
+    producers:
+    - input must be floating point or complex
+    consumers:
+    - NaN-aware mean; differs from mean only in NaN handling
+  representation:
+    rule_ids:
+    - reduction_nanmean
+    notes: Record NaN skipping, the all-NaN NaN result and the keepdim-without-dim shape.
+  witness:
+    inputs:
+    - 'input: float32[3] = [1, nan, 3]'
+    checks:
+    - nanmean() returns 0-D 2.0
+    - all-NaN input returns NaN
+    - integer input raises
+combination_notes:
+- NaN values are skipped, but an all-NaN or empty slice yields NaN
+- Integer and bool inputs must be cast first
+- Complex input fails on the CPU 2.12 backend despite the docs allowing complex
+- keepdim without dim is accepted and preserves rank with all-ones dims
+open_questions:
+- Docs allow complex input, but 2.12 CPU raises because nansum does not support complex
+- keepdim-without-dim behavior is not documented
+- Exact NaN behavior for complex values and other devices was not verified

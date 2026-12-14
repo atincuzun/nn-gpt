@@ -1,0 +1,77 @@
+operation: torch.nn.functional.pixel_unshuffle
+namespace: torch.nn.functional
+group: Vision functions
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.functional.pixel_unshuffle.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.functional.pixel_unshuffle/default
+    description: "Rearranges an image into a channel axis of size C*r^2 while dividing the spatial extents by r."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "numeric"
+        rank: ">= 3"
+        shape: "(*, C, H*r, W*r); the channel axis is -3"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "(*, C*r^2, H, W)"
+    settings:
+      downscale_factor:
+        type: int
+        domain: ">= 1; H and W must be divisible by r"
+    shape_rules:
+      - "input must have at least 3 dimensions; a 2D input raises (verified)"
+      - "input.size(-2) must be divisible by downscale_factor; a non-divisor raises (verified)"
+      - "input.size(-1) must be divisible by downscale_factor"
+      - "output.size(-3) is C_in * r^2"
+      - "output spatial extents are H_in / r and W_in / r"
+      - "leading axes before -3 are preserved"
+    dtype_rules:
+      - "float32 and int64 verified on CPU"
+      - "float16 and bfloat16 are expected to follow the same kernel but were not probed"
+    layout_rules:
+      - "strided, non-contiguous and channels-last inputs are accepted (verified)"
+      - "output is a fresh tensor"
+      - "the channel axis is always -3; there is no explicit channel-dim setting"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "tensor whose last two extents are divisible by the downscale factor"
+      consumers:
+        - "conv/pool accepting the enlarged channel axis and reduced spatial extents"
+    representation:
+      rule_ids:
+        - pixel_unshuffle_rank
+        - pixel_unshuffle_divisibility
+      notes: "This is the inverse data movement of pixel_shuffle. Encode both spatial divisibility obligations."
+    witness:
+      inputs:
+        - "input: float32[2, 9, 12, 12]; downscale_factor=3"
+      checks:
+        - "output shape [2, 81, 4, 4]"
+        - "output equals the documented pixel rearrangement"
+        - "gradient reaches the input"
+
+combination_notes:
+  - "H and W must both be divisible by r; checking only one axis accepts an invalid form."
+  - "The output channel extent grows by r^2, which can make a following conv weight much larger."
+  - "pixel_shuffle with the same factor is the inverse value transform but returns a fresh tensor."
+  - "The leading axes are not inspected; use only when the trailing two axes are declared spatial axes inside one token."
+
+open_questions:
+  - "float16, bfloat16, bool and complex support were not probed."
+  - "CUDA/MPS behavior and determinism were not tested."

@@ -1,0 +1,90 @@
+operation: silu
+namespace: torch.nn.functional
+group: Non-linear activation functions
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.functional.silu.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.functional.silu/default
+    description: "Element-wise SiLU/swish: x * sigmoid(x)."
+    inputs:
+      - {name: input, kind: tensor, dtype: "float16, bfloat16, float32, float64, complex64, complex128", rank: ">= 0", shape: "[...]", required: true}
+    outputs:
+      - {name: output, kind: tensor, dtype: "same as input", rank: "same as input", shape: "[...]"}
+    settings:
+      inplace: {type: bool, default: false}
+    shape_rules:
+      - "no shape constraint; any rank, including 0-dim"
+      - "output shape equals input shape"
+    dtype_rules:
+      - "CPU 2.12.0 supports float16, bfloat16, float32, float64, complex64, complex128"
+      - "integer and bool inputs are rejected"
+    layout_rules:
+      - "any strided layout accepted; element-wise output preserves input strides"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: "real; complex when input is complex"
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids: [f_activations_norm.silu.pointwise_same_shape]
+      notes: "SiLU is the sigmoid-weighted linear unit, also called swish. Complex input is accepted on CPU but is not a conventional activation use case. The in-place variant is a separate form in this file."
+    witness:
+      inputs: ["input: float32[3] = [-1.0, 0.0, 1.0]"]
+      checks:
+        - "output shape [3] and dtype float32"
+        - "silu(0) equals 0 and silu(1) is approximately 0.731059"
+        - "gradient reaches input"
+        - "input is not aliased"
+
+  - id: torch.nn.functional.silu/inplace
+    description: "In-place SiLU; writes x * sigmoid(x) into the input tensor."
+    inputs:
+      - {name: input, kind: tensor, dtype: "float16, bfloat16, float32, float64, complex64, complex128", rank: ">= 0", shape: "[...]", required: true}
+    outputs:
+      - {name: output, kind: tensor, dtype: "same as input", rank: "same as input", shape: "[...]"}
+    settings:
+      inplace: {type: bool, required: true, domain: "true"}
+    shape_rules:
+      - "output shape equals input shape"
+    dtype_rules:
+      - "CPU 2.12.0 supports float16, bfloat16, float32, float64, complex64, complex128"
+      - "integer and bool inputs are rejected"
+    layout_rules:
+      - "input storage must be writable; overlapping views are unsafe"
+    effects:
+      alias: alias of an input
+      mutation: "in-place on owned storage"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: "real; complex when input is complex"
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids: [f_activations_norm.silu.inplace_alias]
+      notes: "Caller must not reuse the pre-activation input."
+    witness:
+      inputs: ["input: float32[3] = [-1.0, 0.0, 1.0]"]
+      checks:
+        - "output.data_ptr() equals input.data_ptr()"
+        - "input is overwritten with the SiLU values"
+        - "gradient can flow through a non-leaf input"
+
+combination_notes:
+  - "The in-place form must be ordered after every consumer of the original input."
+open_questions:
+  - "The exact complex gradient convention was not separately verified."
+  - "Device support beyond CPU was not verified."

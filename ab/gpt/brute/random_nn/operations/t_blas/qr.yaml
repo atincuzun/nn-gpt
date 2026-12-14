@@ -1,0 +1,152 @@
+operation: torch.qr
+namespace: torch
+group: BLAS and LAPACK Operations
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.qr.html
+status: forward_operation
+
+forms:
+  - id: torch.qr/default
+    description: "QR decomposition of a matrix or batch of matrices, reduced by default and complete when some=False."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "[..., m, n]"
+        required: true
+    outputs:
+      - name: Q
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "[..., m, k] with k = min(m, n) when some=True; [..., m, m] when some=False"
+      - name: R
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "[..., k, n] when some=True; [..., m, n] when some=False"
+    settings:
+      some:
+        type: bool
+        default: true
+    shape_rules:
+      - "the last two axes are m x n and need not be square"
+      - "some=True returns the reduced QR with k = min(m, n); some=False returns the complete Q [..., m, m] and R [..., m, n]"
+      - "all leading axes are batch axes and are preserved"
+      - "for m > n, some=False grows Q from [m, n] to [m, m] (verified with 6 x 4)"
+      - "rank-deficient input is not an error; R may contain zero diagonal entries"
+    dtype_rules:
+      - "float32, float64, complex64 and complex128 are supported"
+      - "integer, float16 and bfloat16 inputs are rejected by the CPU geqrf backend (verified)"
+      - "complex input produces a unitary Q and complex R"
+    layout_rules:
+      - "Q is not guaranteed contiguous; for a 6 x 4 input the returned Q had stride (1, 6) (verified)"
+      - "matrices occupy the last two axes; any input strided layout is accepted"
+      - "outputs are fresh tensors"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - qr_shape
+        - qr_some
+        - qr_dtype
+      notes: "Encode some as a shape switch: reduced k = min(m, n) versus complete Q of size m x m."
+    witness:
+      inputs:
+        - "input: float32[6, 4]"
+      checks:
+        - "some=True gives Q [6, 4] and R [4, 4]"
+        - "some=False gives Q [6, 6] and R [6, 4] (verified)"
+        - "Q^H Q approximately equals the identity"
+        - "gradient reaches input"
+      failure_checks:
+        - "half precision raises (verified)"
+
+  - id: torch.qr/out
+    description: "Same decomposition with caller-provided output tensors."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "[..., m, n]"
+        required: true
+      - name: out_Q
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "[..., m, k] or [..., m, m]"
+        required: true
+      - name: out_R
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "[..., k, n] or [..., m, n]"
+        required: true
+    outputs:
+      - name: out_Q
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "same as Q"
+      - name: out_R
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "same as R"
+    settings:
+      some:
+        type: bool
+        default: true
+    shape_rules:
+      - "same as torch.qr/default; out_Q and out_R must match the selected shape"
+    dtype_rules:
+      - "both out dtypes must equal the input dtype"
+    layout_rules:
+      - "both outputs may be any strided tensors of the exact shapes; their storage is written in place"
+    effects:
+      alias: "alias of an input"
+      mutation: "out= destination"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - qr_out
+      notes: "Model both outputs as destination ports; the returned tuple aliases them."
+    witness:
+      inputs:
+        - "input: float64[4, 3]"
+        - "out_Q: float64[4, 3]"
+        - "out_R: float64[3, 3]"
+      checks:
+        - "returned tensors are the provided out tensors"
+        - "out_Q @ out_R approximately equals input"
+
+combination_notes:
+  - "torch.qr is deprecated in favor of torch.linalg.qr; note that 'some' is the opposite of linalg.qr's full_matrices."
+  - "The reduced and complete forms have different Q and R shapes; consumers must fix some before wiring ports."
+  - "torch.qr does not return the Householder reflectors; use geqrf for the packed representation."
+  - "Rank deficiency is not detected; a zero diagonal in R must be handled by the consumer."
+
+open_questions:
+  - "The exact LAPACK path for wide versus tall matrices and the resulting Q contiguity were not characterized."
+  - "The removal release for the deprecated function is not documented."

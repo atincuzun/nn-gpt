@@ -1,0 +1,234 @@
+operation: dropout
+namespace: torch.nn.functional
+group: Dropout functions
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.functional.dropout.html
+status: forward_operation
+verified_against: "torch 2.12.0+cpu; PyTorch 2.12 docs; manual probes 2026-11-24"
+
+forms:
+  - id: torch.nn.functional.dropout/train-out-of-place
+    description: "Elementwise inverted dropout: keep each element with probability 1-p and scale kept values by 1/(1-p)."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: ">= 0"
+        shape: "any shape"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: float
+        rank: "same as input"
+        shape: "same shape as input"
+    settings:
+      p:
+        type: float
+        default: 0.5
+        domain: "[0, 1]"
+        note: "validated before the training/eval branch; values outside [0, 1] raise ValueError"
+      training:
+        type: bool
+        default: true
+        value: true
+        note: "functional default is true; module wrappers use module.training"
+      inplace:
+        type: bool
+        default: false
+        value: false
+      generator:
+        available: false
+        note: "no generator argument; draws from the global default CPU generator"
+    reduction: none
+    shape_rules:
+      - "input may have any rank, including rank 0"
+      - "output has exactly the input shape"
+    dtype_rules:
+      - "training with 0 < p < 1 supports floating dtypes; float16, bfloat16, float32, and float64 verified"
+      - "training with 0 < p < 1 rejects integer inputs and complex CPU inputs"
+      - "degenerate p=0 and p=1 accept integer inputs in probes; complex was not probed"
+    layout_rules:
+      - "any strided layout; output is fresh and strided"
+    effects:
+      alias: "fresh for 0 < p < 1 and for p=1; alias of the input for p=0"
+      mutation: none
+      state: none
+      randomness: "seeded or unseeded Bernoulli(1-p) draws from the global RNG when 0 < p < 1; none for p=0 or p=1"
+      mode: train-only
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers:
+        - "consumer must accept the same shape; it must not assume a fresh tensor when p=0"
+    representation:
+      rule_ids:
+        - dropout_train_out_of_place
+        - dropout_global_rng
+      notes: "Kept values are multiplied by 1/(1-p). p=0 returns the input object; p=1 returns fresh zeros and consumes no RNG. No per-node generator is available."
+    witness:
+      inputs:
+        - "input: float32[1000]"
+      checks:
+        - "same global seed produces identical masks"
+        - "unique training values are 0 and 1/(1-p) for p=0.3"
+        - "p=0 returns the input object unchanged"
+        - "p=1 returns all zeros without consuming RNG"
+
+  - id: torch.nn.functional.dropout/train-in-place
+    description: "In-place elementwise inverted dropout on the input storage."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: ">= 0"
+        shape: "any shape"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: float
+        rank: "same as input"
+        shape: "same shape as input"
+    settings:
+      p:
+        type: float
+        default: 0.5
+        domain: "[0, 1]"
+        note: "validated before the training/eval branch"
+      training:
+        type: bool
+        default: true
+        value: true
+      inplace:
+        type: bool
+        default: false
+        value: true
+      generator:
+        available: false
+        note: "global default CPU generator"
+    reduction: none
+    shape_rules:
+      - "input may have any rank, including rank 0"
+      - "output is the same tensor object and shape"
+    dtype_rules:
+      - "training with 0 < p < 1 requires a floating dtype"
+      - "p=0 leaves the input unchanged and accepts integer dtypes in probes"
+      - "p=1 zeros the input storage and accepts integer dtypes in probes"
+    layout_rules:
+      - "input must be a mutable strided tensor; no graph-shared immutable tensor"
+    effects:
+      alias: "alias of the input (same storage and object)"
+      mutation: "in-place on the input for p > 0; none for p=0"
+      state: none
+      randomness: "seeded or unseeded Bernoulli(1-p) draws from the global RNG when 0 < p < 1; none for p=0 or p=1"
+      mode: train-only
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers:
+        - "no other consumer may read the input after this node unless the mutation is intended"
+    representation:
+      rule_ids:
+        - dropout_train_in_place
+      notes: "The node returns the same object and mutates owned storage. p=1 zeros the input in place. The graph must treat this as a destructive update."
+    witness:
+      inputs:
+        - "input: float32[2, 4]"
+      checks:
+        - "output is the input object"
+        - "storage pointer is unchanged"
+        - "p=0 leaves every element unchanged"
+        - "p=1 leaves all zeros"
+
+  - id: torch.nn.functional.dropout/eval
+    description: "Evaluation identity; no elements are dropped."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "any"
+        rank: ">= 0"
+        shape: "any shape"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "same shape as input"
+    settings:
+      p:
+        type: float
+        default: 0.5
+        domain: "[0, 1]"
+        note: "still validated even though evaluation is the identity"
+      training:
+        type: bool
+        default: true
+        value: false
+        note: "set explicitly to false for the evaluation form"
+      inplace:
+        type: bool
+        default: false
+        note: "ignored when training is false; no mutation occurs"
+      generator:
+        available: false
+        note: "not used in evaluation"
+    reduction: none
+    shape_rules:
+      - "input may have any rank, including rank 0"
+      - "output is the input tensor"
+    dtype_rules:
+      - "any dtype; evaluation returns the input before dtype checks"
+      - "integer and complex inputs verified"
+    layout_rules:
+      - "any layout; output aliases the input"
+    effects:
+      alias: "alias of the input (same storage and object)"
+      mutation: none
+      state: none
+      randomness: none
+      mode: eval-only
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers:
+        - "consumer must not rely on a fresh tensor; evaluation returns the input object"
+    representation:
+      rule_ids:
+        - dropout_eval_identity
+      notes: "Evaluation is a pure identity alias for every valid p. The input must not be mutated by a later node that assumes a private output."
+    witness:
+      inputs:
+        - "input: float32[3, 5]"
+      checks:
+        - "output is the input object"
+        - "every element equals the input"
+        - "no RNG state change"
+        - "integer input is returned unchanged"
+
+weight_ownership:
+  owner: none
+  parameters: []
+  notes: "Dropout has no weights, bias, buffers, or running statistics."
+
+combination_notes:
+  - "Training randomness uses the global default generator in execution order; record the RNG state before the graph and the node order for reproducibility."
+  - "Evaluation and p=0 return the input object, not a fresh tensor. A downstream in-place node would mutate the producer's output."
+  - "The in-place form is destructive and must not share its input with another consumer."
+  - "p=1 produces all zeros and a zero gradient; it is a degenerate but valid form."
+  - "For a per-token gate, dropout is elementwise and safe only when applied to one token's feature vector; it does not mix values across tokens."
+
+open_questions:
+  - "RNG consumption order across multiple stochastic nodes is not characterized beyond per-node seed reproducibility."
+  - "The docs describe Bernoulli sampling, but p=0 and p=1 short-circuit without consuming RNG; confirm that this boundary behavior is fixed."
+  - "Evaluation and p=0 return an alias rather than a fresh tensor; the graph convention for aliasing/SSA needs to be explicit."
+  - "Complex training with 0 < p < 1 is not implemented on CPU; complex support at p=0/p=1 was not probed."

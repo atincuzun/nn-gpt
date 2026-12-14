@@ -1,0 +1,137 @@
+operation: torch.inner
+namespace: torch
+group: BLAS and LAPACK Operations
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.inner.html
+status: forward_operation
+
+forms:
+  - id: torch.inner/default
+    description: "Contraction of the last axis of both arguments, with no conjugation."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "float, double, complex, or integer"
+        rank: ">= 0"
+        shape: "any; its last axis is contracted"
+        required: true
+      - name: other
+        kind: tensor
+        dtype: "same as input"
+        rank: ">= 0"
+        shape: "any; its last axis is contracted"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "rank(input) + rank(other) - 2"
+        shape: "leading dims of input followed by leading dims of other"
+    settings: {}
+    shape_rules:
+      - "the last axis of input and the last axis of other must have equal length"
+      - "1-D x 1-D returns a scalar; 1-D x N-D contracts into other's leading dims; N-D x 1-D contracts into input's leading dims"
+      - "N-D x M-D returns the concatenation of both leading dims, e.g. [2, 3, 4] x [5, 7, 4] -> [2, 3, 5, 7] (verified)"
+      - "0-D operands are accepted: inner(scalar, vector) scales the vector, inner(scalar, scalar) multiplies (verified)"
+    dtype_rules:
+      - "both inputs must have the same dtype; no promotion (float32 vs float64 raises)"
+      - "float16, bfloat16, float32, float64, complex64, complex128 and int64 are accepted on CPU (verified)"
+      - "complex inputs are multiplied without conjugation, as in dot"
+    layout_rules:
+      - "the contracted axis is always the last axis of each operand"
+      - "all other axes are treated as batch-like and concatenated rather than broadcast"
+      - "any strided layout is accepted; output is fresh"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - inner_shape
+        - inner_dtype
+        - inner_last_axis
+      notes: "Encode with a last-axis contraction rule and concatenated leading dimensions; no broadcasting of leading dims."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 4]"
+        - "other: float32[5, 7, 4]"
+      checks:
+        - "output shape [2, 3, 5, 7]"
+        - "output[..., i, ..., j] equals sum_k input[..., k] * other[..., j, k]"
+        - "gradient reaches both inputs"
+
+  - id: torch.inner/out
+    description: "Same computation with a caller-provided output tensor."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "same as other"
+        rank: ">= 0"
+        shape: "any; last axis contracted"
+        required: true
+      - name: other
+        kind: tensor
+        dtype: "same as input"
+        rank: ">= 0"
+        shape: "any; last axis contracted"
+        required: true
+      - name: out
+        kind: tensor
+        dtype: "same as input"
+        rank: "computed output rank"
+        shape: "concatenated leading dims"
+        required: true
+    outputs:
+      - name: out
+        kind: tensor
+        dtype: "same as input"
+        rank: "computed output rank"
+        shape: "concatenated leading dims"
+    settings: {}
+    shape_rules:
+      - "same as torch.inner/default; out must equal the computed shape"
+    dtype_rules:
+      - "out dtype must equal the input dtype"
+    layout_rules:
+      - "out may be any strided tensor with the exact result shape; its storage is written in place"
+    effects:
+      alias: "alias of an input"
+      mutation: "out= destination"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - inner_out
+      notes: "Model out as a destination port; the returned tensor aliases out."
+    witness:
+      inputs:
+        - "input: float64[3, 4]"
+        - "other: float64[4]"
+        - "out: float64[3]"
+      checks:
+        - "returned tensor is out"
+        - "out contains the last-axis contraction"
+
+combination_notes:
+  - "inner concatenates non-contracted dimensions instead of broadcasting them; use matmul when batch broadcasting is required."
+  - "inner is not a batched dot: a leading axis is preserved, not reduced."
+  - "For complex conjugation use vdot for 1-D or explicit conj plus inner."
+
+open_questions:
+  - "Integer accumulation overflow behavior was not characterized."

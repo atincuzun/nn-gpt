@@ -1,0 +1,298 @@
+operation: torch.nn.functional.scaled_dot_product_attention
+namespace: torch.nn.functional
+group: Attention Mechanisms
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.functional.scaled_dot_product_attention.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.functional.scaled_dot_product_attention/default
+    description: "Scaled dot-product attention: softmax(Q K^T / sqrt(E)) V with optional boolean or additive mask, no dropout."
+    inputs:
+      - name: query
+        kind: tensor
+        dtype: float
+        rank: ">= 2"
+        shape: "(..., Hq, L, E); last two axes are always (L, E); rank 2 is (L, E), higher ranks carry batch and head axes"
+        required: true
+      - name: key
+        kind: tensor
+        dtype: "same as query"
+        rank: "same as query"
+        shape: "(..., H, S, E)"
+        required: true
+      - name: value
+        kind: tensor
+        dtype: "same as query"
+        rank: "same as query"
+        shape: "(..., H, S, Ev)"
+        required: true
+      - name: attn_mask
+        kind: tensor
+        dtype: "bool or same floating dtype as query"
+        rank: "broadcastable to the attention weights"
+        shape: "broadcastable to (..., Hq, L, S); 2D (L, S) is broadcast over batch and head axes"
+        required: false
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as query"
+        rank: "same as query"
+        shape: "(..., Hq, L, Ev)"
+    settings:
+      dropout_p:
+        type: float
+        default: 0.0
+        domain: "0.0 in this form"
+      is_causal:
+        type: bool
+        default: false
+        domain: "true or false"
+      scale:
+        type: "float or None"
+        default: null
+        domain: "None uses 1/sqrt(E); finite float otherwise"
+      enable_gqa:
+        type: bool
+        default: false
+        domain: "false in this form"
+    shape_rules:
+      - "query and key must have the same last-axis size E; value may have a different last-axis size Ev"
+      - "query length L and key/value length S may differ; key and value must have the same S and H"
+      - "the head axes Hq, H and the leading batch axes must match or broadcast to a common shape; mismatched non-singleton head axes raise (verified)"
+      - "the mask must broadcast to (..., Hq, L, S); a 2D (L, S) mask is accepted (verified)"
+      - "output shape is query shape with the last axis replaced by Ev"
+      - "ranks 2, 3, 4, 5 and higher are accepted by the installed build; rank 2 is (L, E) and rank 3 is accepted but its leading-axis role is not stated in the docs (open question)"
+      - "is_causal uses a lower-triangular mask for square L=S; for L!=S the causal bias is aligned to the upper-left (docs); is_causal with L=S=1 is the catalog form"
+    dtype_rules:
+      - "query, key and value must have the same dtype; no implicit promotion (verified)"
+      - "float16, bfloat16, float32 and float64 verified on CPU"
+      - "attn_mask must be bool or a floating dtype; a float mask is added to the scores; a bool mask uses True = participates (inverse of MHA key_padding_mask)"
+      - "a float mask must match the query dtype; only bool or query-dtype float masks are accepted (verified)"
+    layout_rules:
+      - "the last two axes are interpreted as (sequence, embedding); any preceding axes are batch/head axes"
+      - "strided non-contiguous inputs are accepted on CPU (verified)"
+      - "no channels-last interpretation is defined; the caller must reshape to the documented head layout"
+      - "output is a fresh tensor with the query head layout"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: sequence-wide
+    needs:
+      producers:
+        - "query/key/value with the same E, compatible batch/head axes, and key/value sharing (S, H)"
+        - "optional mask broadcastable to (..., Hq, L, S)"
+      consumers:
+        - "output (..., Hq, L, Ev) can be reshaped to (..., L, Hq*Ev) for an output projection"
+    representation:
+      rule_ids:
+        - sdpa_core
+        - sdpa_mask_broadcast
+        - sdpa_head_axes
+      notes: "Catalog stage-1 form requires L = 1 and S = 1. At L=S=1 the operation mixes no positions; wider L or S is sequence-wide and must not be admitted to a per-token gate."
+    witness:
+      inputs:
+        - "query: float32[1, 2, 1, 8]"
+        - "key: float32[1, 2, 1, 8]"
+        - "value: float32[1, 2, 1, 8]"
+      checks:
+        - "output shape [1, 2, 1, 8]"
+        - "finite output"
+        - "gradient reaches query, key and value"
+        - "a bool mask of shape [1, 1] and a float mask of shape [1, 1] produce finite output"
+
+  - id: torch.nn.functional.scaled_dot_product_attention/dropout
+    description: "Scaled dot-product attention with dropout applied to the attention weights in every call."
+    inputs:
+      - name: query
+        kind: tensor
+        dtype: float
+        rank: ">= 2"
+        shape: "(..., Hq, L, E)"
+        required: true
+      - name: key
+        kind: tensor
+        dtype: "same as query"
+        rank: "same as query"
+        shape: "(..., H, S, E)"
+        required: true
+      - name: value
+        kind: tensor
+        dtype: "same as query"
+        rank: "same as query"
+        shape: "(..., H, S, Ev)"
+        required: true
+      - name: attn_mask
+        kind: tensor
+        dtype: "bool or same floating dtype as query"
+        rank: "broadcastable to the attention weights"
+        shape: "broadcastable to (..., Hq, L, S)"
+        required: false
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as query"
+        rank: "same as query"
+        shape: "(..., Hq, L, Ev)"
+    settings:
+      dropout_p:
+        type: float
+        default: 0.0
+        domain: "0 < p <= 1; p outside [0,1] raises (verified)"
+      is_causal:
+        type: bool
+        default: false
+        domain: "true or false"
+      scale:
+        type: "float or None"
+        default: null
+        domain: "None uses 1/sqrt(E); finite float otherwise"
+      enable_gqa:
+        type: bool
+        default: false
+        domain: "false in this form"
+    shape_rules:
+      - "identical shape rules to the default form"
+      - "dropout is applied after softmax and before the value product"
+    dtype_rules:
+      - "identical dtype rules to the default form"
+    layout_rules:
+      - "identical layout rules to the default form"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: seeded random
+      mode: different in train and eval
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: sequence-wide
+    needs:
+      producers:
+        - "same as the default form; dropout_p must be 0.0 on the evaluation path"
+      consumers:
+        - "same as the default form"
+    representation:
+      rule_ids:
+        - sdpa_core
+        - sdpa_dropout_rng
+      notes: "The function has no train/eval switch; it always applies dropout for dropout_p > 0. The graph must pass 0.0 in evaluation. Draws from the global PyTorch RNG."
+    witness:
+      inputs:
+        - "query: float32[1, 2, 4, 8]; key/value: float32[1, 2, 4, 8]"
+        - "dropout_p=0.5; torch.manual_seed(0)"
+      checks:
+        - "output shape [1, 2, 4, 8]"
+        - "finite output"
+        - "the same seed and inputs reproduce the output"
+        - "gradient reaches query, key and value"
+
+  - id: torch.nn.functional.scaled_dot_product_attention/gqa
+    description: "Grouped-query attention where query heads repeat key/value heads before the attention product."
+    inputs:
+      - name: query
+        kind: tensor
+        dtype: float
+        rank: ">= 3"
+        shape: "(..., Hq, L, E)"
+        required: true
+      - name: key
+        kind: tensor
+        dtype: "same as query"
+        rank: "same as query"
+        shape: "(..., Hk, S, E)"
+        required: true
+      - name: value
+        kind: tensor
+        dtype: "same as query"
+        rank: "same as query"
+        shape: "(..., Hv, S, Ev)"
+        required: true
+      - name: attn_mask
+        kind: tensor
+        dtype: "bool or same floating dtype as query"
+        rank: "broadcastable to the attention weights"
+        shape: "broadcastable to (..., Hq, L, S)"
+        required: false
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as query"
+        rank: "same as query"
+        shape: "(..., Hq, L, Ev)"
+    settings:
+      dropout_p:
+        type: float
+        default: 0.0
+        domain: "0.0 in this form"
+      is_causal:
+        type: bool
+        default: false
+        domain: "true or false"
+      scale:
+        type: "float or None"
+        default: null
+        domain: "None uses 1/sqrt(E); finite float otherwise"
+      enable_gqa:
+        type: bool
+        default: true
+        domain: "true in this form"
+    shape_rules:
+      - "Hq must be divisible by Hk (Hq % Hk == 0); a non-divisor raises (verified)"
+      - "docs additionally require Hk == Hv; the installed CPU math path accepted Hk != Hv, so this constraint is contradictory and unresolved (open question)"
+      - "key and value must share S; E must match query/key; Ev may differ"
+      - "output has Hq heads; output shape is (..., Hq, L, Ev)"
+    dtype_rules:
+      - "same as the default form"
+    layout_rules:
+      - "same as the default form; head axes are at -3 for the documented 4D/5D layouts"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: sequence-wide
+    needs:
+      producers:
+        - "query with Hq heads and key/value with Hk = Hv heads dividing Hq"
+      consumers:
+        - "same as the default form"
+    representation:
+      rule_ids:
+        - sdpa_core
+        - sdpa_gqa_heads
+        - sdpa_mask_broadcast
+      notes: "Keep GQA as a separate form so the divisibility obligation is explicit. Docs say the feature is experimental and CUDA-only for fused kernels, but the CPU math path worked in 2.12.0+cpu."
+    witness:
+      inputs:
+        - "query: float32[1, 8, 1, 8]"
+        - "key: float32[1, 4, 1, 8]"
+        - "value: float32[1, 4, 1, 8]"
+      checks:
+        - "output shape [1, 8, 1, 8]"
+        - "finite output"
+        - "Hq=6 with Hk=4 raises a head-divisibility RuntimeError"
+
+combination_notes:
+  - "Catalog stage-1 form allows L=1 and S=1 only; any wider L or S mixes sequence positions and is not a per-token form."
+  - "The bool mask semantics are inverted relative to torch.nn.MultiheadAttention.key_padding_mask: here True means participate, there True means masked out."
+  - "The docs state that setting both attn_mask and is_causal raises an error, but 2.12.0+cpu accepted both on the CPU math path; the graph must choose one convention (open question)."
+  - "With L=S=1 a causal mask is the identity and adds no token mixing, but it still adds a mask operand."
+  - "Output head layout is (..., Hq, L, Ev); a downstream Linear needs a reshape because the head and embedding axes are not flattened."
+
+open_questions:
+  - "The docs require Hk == Hv for GQA, but the installed build accepted Hq=8, Hk=4, Hv=2 on CPU; which constraint is normative?"
+  - "The docs say attn_mask and is_causal together raise, but 2.12.0+cpu accepted both; behavior may depend on the selected SDPA kernel."
+  - "Rank-2 and rank-3 query semantics are not documented; rank 2 behaved as (L, E), and rank 3 was accepted, but whether its leading axis is batch or head was not distinguished."
+  - "Fused CUDA/MPS kernels, float8, nested tensors, and their determinism were not available in 2.12.0+cpu."
+  - "Second-order gradients were not tested."

@@ -1,0 +1,233 @@
+operation: alpha_dropout
+namespace: torch.nn.functional
+group: Dropout functions
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.functional.alpha_dropout.html
+status: forward_operation
+verified_against: "torch 2.12.0+cpu; PyTorch 2.12 docs; manual probes 2026-11-24"
+
+forms:
+  - id: torch.nn.functional.alpha_dropout/train-out-of-place
+    description: "Elementwise alpha dropout: mask with probability p, set masked values to a negative-saturation constant, and apply the self-normalizing affine transform."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: ">= 0"
+        shape: "any shape"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: float
+        rank: "same as input"
+        shape: "same shape as input"
+    settings:
+      p:
+        type: float
+        default: 0.5
+        domain: "[0, 1]"
+        note: "validated before the training branch"
+      training:
+        type: bool
+        default: false
+        value: true
+        note: "functional default is false (identity); pass training=True explicitly"
+      inplace:
+        type: bool
+        default: false
+        value: false
+      generator:
+        available: false
+        note: "no generator argument; global default CPU generator"
+      alpha:
+        type: float
+        value: 1.7580993408473766
+        note: "negative saturation constant from the CPU kernel"
+    reduction: none
+    shape_rules:
+      - "input may have any rank, including rank 0"
+      - "output has exactly the input shape"
+    dtype_rules:
+      - "training with 0 < p < 1 supports floating dtypes; float16, bfloat16, float32, and float64 verified"
+      - "training with 0 < p < 1 rejects integer inputs and complex CPU inputs"
+      - "p=0 and p=1 accept integer inputs in probes"
+    layout_rules:
+      - "any strided layout; output is fresh for 0 < p < 1"
+    effects:
+      alias: "fresh for 0 < p < 1; alias of the input for p=0"
+      mutation: none
+      state: none
+      randomness: "seeded or unseeded Bernoulli(1-p) draws from the global RNG when 0 < p < 1; none for p=0 or p=1"
+      mode: train-only
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers:
+        - "consumer must accept the same shape; it must not assume a fresh tensor when p=0"
+    representation:
+      rule_ids: [alpha_dropout_train_out_of_place]
+      notes: "For 0 < p < 1, a = 1/sqrt((alpha^2*p + 1)*(1-p)). Kept values are a*x + alpha*a*p; masked values are alpha*a*(p-1) (about -0.7792 at p=0.5). p=1 short-circuits to zeros."
+      affine:
+        scale: "a = 1 / sqrt((alpha^2 * p + 1) * (1 - p))"
+        keep: "a * x + alpha * a * p"
+        mask: "alpha * a * (p - 1)"
+    witness:
+      inputs:
+        - "input: float32[5]"
+      checks:
+        - "same global seed produces identical masks"
+        - "p=0 returns the input object unchanged"
+        - "p=1 returns all zeros without consuming RNG"
+        - "for input of ones at p=0.5, values are 1.6656 (kept) and -0.7792 (masked)"
+        - "float64, float16, and bfloat16 run"
+
+  - id: torch.nn.functional.alpha_dropout/train-in-place
+    description: "In-place elementwise alpha dropout."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: ">= 0"
+        shape: "any shape"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: float
+        rank: "same as input"
+        shape: "same shape as input"
+    settings:
+      p:
+        type: float
+        default: 0.5
+        domain: "[0, 1]"
+      training:
+        type: bool
+        default: false
+        value: true
+      inplace:
+        type: bool
+        default: false
+        value: true
+      generator:
+        available: false
+        note: "global default CPU generator"
+    reduction: none
+    shape_rules:
+      - "input may have any rank, including rank 0"
+      - "output is the same tensor object"
+    dtype_rules:
+      - "training with 0 < p < 1 requires a floating dtype"
+      - "p=0 and p=1 accept integer dtypes in probes"
+    layout_rules:
+      - "input must be mutable; output shares input storage"
+    effects:
+      alias: "alias of the input (same object and storage)"
+      mutation: "in-place on the input for p > 0; none for p=0"
+      state: none
+      randomness: "seeded or unseeded Bernoulli(1-p) when 0 < p < 1; none for p=0 or p=1"
+      mode: train-only
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers:
+        - "no other consumer may read the input after this node"
+    representation:
+      rule_ids: [alpha_dropout_train_in_place]
+      notes: "Destructive update. p=1 zeros the input storage. The affine constants are identical to the out-of-place form."
+    witness:
+      inputs:
+        - "input: float32[2, 3]"
+      checks:
+        - "output is the input object"
+        - "p=0 leaves every element unchanged"
+        - "p=1 leaves all zeros"
+
+  - id: torch.nn.functional.alpha_dropout/eval
+    description: "Evaluation identity for alpha dropout."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "any"
+        rank: ">= 0"
+        shape: "any shape"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "same shape as input"
+    settings:
+      p:
+        type: float
+        default: 0.5
+        domain: "[0, 1]"
+        note: "validated even in evaluation"
+      training:
+        type: bool
+        default: false
+        value: false
+      inplace:
+        type: bool
+        default: false
+        note: "ignored; no mutation occurs"
+      generator:
+        available: false
+        note: "not used"
+    reduction: none
+    shape_rules:
+      - "any rank, including rank 0"
+      - "output is the input tensor"
+    dtype_rules:
+      - "any dtype; integer and complex inputs returned unchanged in probes"
+    layout_rules:
+      - "output aliases the input"
+    effects:
+      alias: "alias of the input (same storage and object)"
+      mutation: none
+      state: none
+      randomness: none
+      mode: eval-only
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers:
+        - "consumer must not rely on a fresh tensor"
+    representation:
+      rule_ids: [alpha_dropout_eval_identity]
+      notes: "Evaluation is an identity alias. The functional default training value is false, so omitting training also gives identity."
+    witness:
+      inputs:
+        - "input: float32[3, 4]"
+      checks:
+        - "output is the input object"
+        - "every element equals the input"
+        - "no RNG state change"
+
+weight_ownership:
+  owner: none
+  parameters: []
+  notes: "No weights, bias, buffers, or running statistics."
+
+combination_notes:
+  - "Alpha dropout is elementwise and does not mix tokens; it pairs with SELU-style pre-activations but has no shape coupling."
+  - "Training randomness uses the global default generator in execution order; record the RNG state and node order."
+  - "p=1 produces all zeros and a zero gradient; p=0 and evaluation return aliases."
+  - "The functional default is training=false, unlike dropout/dropout1d/2d/3d; always pass training explicitly in a gate graph."
+  - "The in-place form is destructive and must not share its input with another consumer."
+
+open_questions:
+  - "The docs describe masked values as the negative saturation value, but p=1 short-circuits to exact zeros; confirm the p=1 boundary semantic."
+  - "The exact alpha constant and affine coefficients come from the CPU kernel, not the docs; confirm they are stable across backends."
+  - "The functional default training=false differs from module wrappers using module.training; the registry should require an explicit mode."
+  - "RNG consumption order across multiple stochastic nodes is not characterized beyond per-node seed reproducibility."

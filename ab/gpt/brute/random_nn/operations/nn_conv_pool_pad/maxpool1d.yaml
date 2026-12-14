@@ -1,0 +1,169 @@
+operation: torch.nn.MaxPool1d
+namespace: torch.nn
+group: Pooling layers
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.nn.MaxPool1d.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.MaxPool1d/default
+    description: Takes the maximum over fixed-size 1-D windows padded implicitly with negative infinity.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "floating point"
+        rank: "2 or 3"
+        shape: "(C, L_in) or (N, C, L_in)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "(C, L_out) or (N, C, L_out)"
+    settings:
+      kernel_size:
+        type: "int or tuple[int]"
+        domain: ">= 1"
+      stride:
+        type: "int or tuple[int]"
+        default: kernel_size
+        domain: ">= 1"
+      padding:
+        type: "int or tuple[int]"
+        default: 0
+        domain: ">= 0 and <= kernel_size/2; implicit -inf padding"
+      dilation:
+        type: "int or tuple[int]"
+        default: 1
+        domain: ">= 1"
+      return_indices:
+        type: bool
+        default: false
+        domain: "fixed false for this form"
+      ceil_mode:
+        type: bool
+        default: false
+    shape_rules:
+      - "L_out = floor((L_in + 2*padding - dilation*(kernel_size-1) - 1)/stride) + 1 when ceil_mode=false"
+      - "ceil_mode=true uses ceil and skips a last window that starts in the right padded region"
+      - "padding above kernel_size/2 is rejected; the check uses kernel_size, not the dilated extent"
+      - "output size must remain positive"
+    dtype_rules:
+      - "float16, bfloat16, float32, float64 verified on CPU"
+      - "int64 is rejected by max_pool1d in 2.12 even though MaxPool2d and MaxPool3d accept it"
+      - "complex input is rejected"
+    layout_rules:
+      - "any strided layout accepted; result is dense and fresh"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: fixed-window
+    needs:
+      producers:
+        - "a reshape of one token into (C, L_in)"
+      consumers:
+        - "flatten/reshape back to one vector per token"
+    representation:
+      rule_ids:
+        - maxpool1d_shape
+        - pool_padding_limit
+      notes: "Catalog tag F: keep the length axis inside one token. Record kernel, stride, padding, dilation, and ceil_mode; padding is -inf, so padded positions never win."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 10]"
+      checks:
+        - "MaxPool1d(3, stride=2) -> float32[2, 3, 4]"
+        - "output is finite and gradient reaches the input"
+        - "MaxPool1d(2, padding=2) raises RuntimeError"
+
+  - id: torch.nn.MaxPool1d/return_indices
+    description: Fixed-window 1-D max pooling that also returns the flat input position of each maximum.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "floating point"
+        rank: "2 or 3"
+        shape: "(C, L_in) or (N, C, L_in)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "(C, L_out) or (N, C, L_out)"
+      - name: indices
+        kind: tensor
+        dtype: int64
+        rank: "same as output"
+        shape: "same shape as output; values are flat positions in [0, L_in)"
+    settings:
+      kernel_size:
+        type: "int or tuple[int]"
+        domain: ">= 1"
+      stride:
+        type: "int or tuple[int]"
+        default: kernel_size
+        domain: ">= 1"
+      padding:
+        type: "int or tuple[int]"
+        default: 0
+        domain: ">= 0 and <= kernel_size/2"
+      dilation:
+        type: "int or tuple[int]"
+        default: 1
+        domain: ">= 1"
+      return_indices:
+        type: bool
+        default: true
+        domain: "fixed true for this form"
+      ceil_mode:
+        type: bool
+        default: false
+    shape_rules:
+      - "same geometry as the default form"
+      - "indices index the raw input positions; values contributed by -inf padding are never selected"
+    dtype_rules:
+      - "values float16, bfloat16, float32, or float64; indices int64"
+      - "int64 and complex input are rejected"
+    layout_rules:
+      - "any strided layout accepted; both outputs are fresh"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: "index values depend on the input values (argmax)"
+      token_mixing: fixed-window
+    needs:
+      producers:
+        - "a reshape of one token into (C, L_in)"
+      consumers:
+        - "MaxUnpool1d with identical kernel_size, stride, and padding, or a non-score index branch"
+    representation:
+      rule_ids:
+        - maxpool1d_indices
+      notes: "Indices are an index output with no gradient. They are the valid producer for MaxUnpool1d only when the geometry matches exactly."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 10]"
+      checks:
+        - "MaxPool1d(3, stride=2, return_indices=True) returns values [2, 3, 4] and indices int64 [2, 3, 4]"
+        - "gathering the input by indices reproduces the values"
+        - "gradient reaches the input through the values"
+
+combination_notes:
+  - "MaxUnpool1d requires this exact geometry; indices from adaptive pooling are not documented as compatible."
+  - "Ties are resolved deterministically by the backend, but which tied position receives the gradient is backend-specific."
+  - "The 1-D max pool rejects int64 while the 2-D/3-D forms accept it; a dtype-agnostic gate plan cannot assume MaxPool1d on index-like integer data."
+
+open_questions:
+  - "The int64 inconsistency between MaxPool1d and MaxPool2d/3d is undocumented."

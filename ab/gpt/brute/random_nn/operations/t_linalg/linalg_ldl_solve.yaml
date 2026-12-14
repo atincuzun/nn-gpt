@@ -1,0 +1,100 @@
+operation: torch.linalg.ldl_solve
+namespace: torch.linalg
+group: torch.linalg
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.linalg.ldl_solve.html
+status: forward_operation
+
+forms:
+  - id: torch.linalg.ldl_solve/default
+    description: "Solves A X = B from the compact LDL factorization and pivots produced by ldl_factor_ex."
+    inputs:
+      - name: LD
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "(*, n, n)"
+        required: true
+      - name: pivots
+        kind: tensor
+        dtype: "integer; int32 is the produced dtype"
+        rank: "same as LD batch dimensions plus 1"
+        shape: "(*, n)"
+        required: true
+      - name: B
+        kind: tensor
+        dtype: same as LD
+        rank: ">= 2"
+        shape: "(*, n, k), broadcastable batch dimensions"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as LD
+        rank: "same as B"
+        shape: "(*, n, k)"
+    settings:
+      hermitian:
+        type: bool
+        default: false
+        domain: "must match the flag used to produce LD and pivots"
+      out:
+        type: "tensor or None"
+        default: null
+        domain: "B may be passed as out and the result is written in place on B"
+    shape_rules:
+      - "LD must be square with last two axes equal"
+      - "B's last two axes must be (n, k) matching LD"
+      - "batch dimensions of LD, pivots and B broadcast; a batch-1 factor with a larger B batch is accepted in the probe"
+      - "output has the same shape as the broadcast B"
+      - "no documented maximum n or k; cost is O(n^2 k) per system"
+    dtype_rules:
+      - "LD and B must share a supported floating or complex dtype"
+      - "float16 and bfloat16 rejected on CPU"
+      - "pivots must be integer; int32 is produced by ldl_factor_ex, and int64 was accepted in the probe"
+      - "float pivots raise a RuntimeError"
+    layout_rules:
+      - "dense strided input"
+    effects:
+      alias: fresh
+      mutation: "out= destination when out is provided; B as out writes the solution over B"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: "real for real input, complex for complex input"
+      gradient: non-differentiable
+      data_dependent: "values depend on LD, pivots and B; output shapes are static"
+      token_mixing: none
+    needs:
+      producers:
+        - "torch.linalg.ldl_factor_ex with the same hermitian setting and dtype"
+      consumers:
+        - "any consumer of the solved right-hand side"
+    representation:
+      rule_ids:
+        - ldl_solve_factor_link
+        - ldl_solve_pivot_layout
+        - ldl_solve_no_autograd
+      notes: "LD and pivots are a coupled pair; they cannot be supplied independently. The hermitian flag is part of the form identity because it changes the implied transpose. Do not attach a gradient path."
+    witness:
+      inputs:
+        - "A: float32[2, 3, 3] random symmetric"
+        - "LD, pivots, info: output of ldl_factor_ex(A)"
+        - "B: float32[2, 3, 4]"
+      checks:
+        - "output shape [2, 3, 4]"
+        - "A @ output is close to B"
+        - "out=B aliases B and writes the solution in place"
+        - "float pivots raise RuntimeError"
+        - "backward raises that the derivative is not implemented"
+
+combination_notes:
+  - "Only pair with ldl_factor_ex or ldl_factor output that uses the same compact layout and hermitian flag."
+  - "If a batch-1 factor is broadcast against a larger B batch, the broadcast is on the factor side; the output follows B."
+  - "A zero D entry causes division by zero and produces inf or nan, not an error."
+  - "This op has no autograd implementation; a differentiable graph must use solve or solve_triangular instead."
+  - "Matrix axes must lie inside one token; a sequence-axis matrix is token mixing."
+
+open_questions:
+  - "The docs mark this function experimental."
+  - "Int64 pivots were accepted in the probe; whether any integer dtype is valid or only int32 is guaranteed is not documented."
+  - "Only torch 2.12.0+cpu was probed; CUDA, MPS and float8 behavior were not tested."

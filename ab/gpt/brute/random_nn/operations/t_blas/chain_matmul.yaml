@@ -1,0 +1,125 @@
+operation: torch.chain_matmul
+namespace: torch
+group: BLAS and LAPACK Operations
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.chain_matmul.html
+status: forward_operation
+
+forms:
+  - id: torch.chain_matmul/default
+    description: "Product of one or more 2-D matrices, with the parenthesization chosen to minimize arithmetic cost."
+    inputs:
+      - name: matrices
+        kind: "sequence of tensors"
+        dtype: "float, double, complex, or integer; all equal"
+        rank: "2 each"
+        shape: "each [a_i, a_i+1]; adjacent inner dimensions must match"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as the inputs"
+        rank: "2"
+        shape: "[a_0, a_N]"
+    settings: {}
+    shape_rules:
+      - "one or more 2-D tensors are accepted; zero tensors raises (verified)"
+      - "every adjacent dimension pair must match: matrices[i].shape[1] == matrices[i+1].shape[0]"
+      - "with one input the result is a copy of that matrix, not the same object (verified)"
+      - "with two inputs it reduces to mm; with three or more it chooses a chain order"
+      - "batched or 3-D inputs are rejected (verified)"
+    dtype_rules:
+      - "all matrices must share one dtype; no promotion"
+      - "float16, bfloat16, float32, float64, complex64, complex128 and int64 are accepted on CPU (verified)"
+      - "complex matrices use ordinary matrix products without conjugation"
+    layout_rules:
+      - "no batch axis; every operand is a 2-D matrix"
+      - "any strided layout is accepted"
+      - "output is a fresh 2-D tensor"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - chain_matmul_shape
+        - chain_matmul_dtype
+        - chain_matmul_order
+      notes: "Encode as an ordered fold of 2-D products; the optimization order affects cost but not the mathematical result."
+    witness:
+      inputs:
+        - "matrices: float32[2, 3], float32[3, 4], float32[4, 5]"
+      checks:
+        - "output shape [2, 5]"
+        - "output equals (m0 @ m1) @ m2 and m0 @ (m1 @ m2)"
+        - "gradient reaches all three inputs"
+
+  - id: torch.chain_matmul/out
+    description: "Same product with a caller-provided output tensor."
+    inputs:
+      - name: matrices
+        kind: "sequence of tensors"
+        dtype: "same dtype for all"
+        rank: "2 each"
+        shape: "chain-compatible"
+        required: true
+      - name: out
+        kind: tensor
+        dtype: "same as the inputs"
+        rank: "2"
+        shape: "[a_0, a_N]"
+        required: true
+    outputs:
+      - name: out
+        kind: tensor
+        dtype: "same as the inputs"
+        rank: "2"
+        shape: "[a_0, a_N]"
+    settings: {}
+    shape_rules:
+      - "same as torch.chain_matmul/default; out must have the final product shape"
+    dtype_rules:
+      - "out dtype must equal the input dtype"
+    layout_rules:
+      - "out may be any strided tensor of the final shape; its storage is written in place"
+    effects:
+      alias: "alias of an input"
+      mutation: "out= destination"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - chain_matmul_out
+      notes: "Model out as a destination port; the returned tensor aliases out."
+    witness:
+      inputs:
+        - "matrices: float64[2, 3], float64[3, 4]"
+        - "out: float64[2, 4]"
+      checks:
+        - "returned tensor is out"
+        - "out storage contains matrices[0] @ matrices[1]"
+
+combination_notes:
+  - "chain_matmul is deprecated in favor of torch.linalg.multi_dot; both operate only on 2-D matrices."
+  - "Because every operand is 2-D, no batch axis can be threaded through the chain."
+  - "With a single matrix the operation is a copy and therefore a no-op mathematically; consumers must not assume a new computation occurred."
+
+open_questions:
+  - "The internal dynamic-programming cost model and tie-breaking order were not characterized."
+  - "The removal release for the deprecated function is not documented."

@@ -1,0 +1,150 @@
+operation: torch.nn.functional.affine_grid
+namespace: torch.nn.functional
+group: Vision functions
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.functional.affine_grid.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.functional.affine_grid/2d
+    description: "Builds a 2D normalized sampling grid from a batch of 2x3 affine matrices."
+    inputs:
+      - name: theta
+        kind: tensor
+        dtype: float
+        rank: "3"
+        shape: "(N, 2, 3)"
+        required: true
+    outputs:
+      - name: grid
+        kind: tensor
+        dtype: "same as theta"
+        rank: "4"
+        shape: "(N, H, W, 2)"
+    settings:
+      size:
+        type: "list[int]"
+        domain: "length 4, interpreted as (N, C, H, W); all entries > 0; N must equal theta.size(0)"
+      align_corners:
+        type: "bool or None"
+        default: false
+        domain: "None is treated as false"
+    shape_rules:
+      - "theta must be rank 3 with shape (N, 2, 3) for a 4D size"
+      - "size must have exactly 4 entries (N, C, H, W); 3D or other ranks raise NotImplementedError (verified)"
+      - "the batch entry of size must equal theta.size(0); a mismatch raises (verified)"
+      - "all output spatial extents H and W must be non-zero and positive (verified)"
+      - "the output grid shape is (N, H, W, 2); the channel value C affects only the declared image size, not the grid"
+      - "align_corners=True with a unit spatial dimension is documented as ill-defined"
+    dtype_rules:
+      - "theta must be floating point; integer theta raises ValueError (verified)"
+      - "float16 and float32 verified on CPU; bfloat16 and float64 were not probed"
+      - "output dtype matches theta"
+    layout_rules:
+      - "theta may be non-contiguous (verified)"
+      - "output is a fresh contiguous tensor (verified)"
+      - "the last grid axis is (x, y) in normalized coordinates"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "theta (N, 2, 3) from a linear layer, a fixed constant, or another per-token transform"
+      consumers:
+        - "grid_sample with a 4D input and the same align_corners value"
+    representation:
+      rule_ids:
+        - affine_grid_2d
+        - affine_grid_batch_match
+        - affine_grid_align_corners
+      notes: "Encode the target image size as a static (N, C, H, W) tuple. The grid is a real-valued sampling field, not an image."
+    witness:
+      inputs:
+        - "theta: float32[2, 2, 3]"
+        - "size: [2, 3, 8, 8]"
+      checks:
+        - "grid shape [2, 8, 8, 2]"
+        - "grid values are finite and lie in [-1, 1] for the identity theta"
+        - "gradient reaches theta"
+
+  - id: torch.nn.functional.affine_grid/3d
+    description: "Builds a 3D normalized sampling grid from a batch of 3x4 affine matrices."
+    inputs:
+      - name: theta
+        kind: tensor
+        dtype: float
+        rank: "3"
+        shape: "(N, 3, 4)"
+        required: true
+    outputs:
+      - name: grid
+        kind: tensor
+        dtype: "same as theta"
+        rank: "5"
+        shape: "(N, D, H, W, 3)"
+    settings:
+      size:
+        type: "list[int]"
+        domain: "length 5, interpreted as (N, C, D, H, W); all entries > 0; N must equal theta.size(0)"
+      align_corners:
+        type: "bool or None"
+        default: false
+        domain: "None is treated as false"
+    shape_rules:
+      - "theta must be rank 3 with shape (N, 3, 4) for a 5D size"
+      - "size must have exactly 5 entries (N, C, D, H, W); a 4D size with a 3x4 theta raises ValueError (verified)"
+      - "the batch entry of size must equal theta.size(0)"
+      - "the output grid shape is (N, D, H, W, 3); the channel value C affects only the declared image size"
+      - "align_corners=True with a unit spatial dimension is documented as ill-defined"
+    dtype_rules:
+      - "same as the 2D form; floating theta required and output dtype matches theta"
+    layout_rules:
+      - "theta may be non-contiguous (verified)"
+      - "output is a fresh contiguous tensor"
+      - "the last grid axis is (x, y, z) in normalized coordinates"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "theta (N, 3, 4) from a linear layer, a fixed constant, or another per-token transform"
+      consumers:
+        - "grid_sample with a 5D input and the same align_corners value"
+    representation:
+      rule_ids:
+        - affine_grid_3d
+        - affine_grid_batch_match
+        - affine_grid_align_corners
+      notes: "Separate form because the theta shape, size rank and output grid rank all change."
+    witness:
+      inputs:
+        - "theta: float32[2, 3, 4]"
+        - "size: [2, 3, 4, 8, 8]"
+      checks:
+        - "grid shape [2, 4, 8, 8, 3]"
+        - "grid values are finite"
+        - "gradient reaches theta"
+
+combination_notes:
+  - "A grid produced here must be consumed by grid_sample with the same align_corners value; mixing True and False changes the sampling locations."
+  - "The size batch entry and theta batch entry must agree; a broadcasted theta is not accepted."
+  - "align_corners=True with a spatial extent of 1 is documented as ill-defined and should be avoided or recorded as a numeric-domain risk."
+  - "The grid is a real-valued tensor with shape (N, Hout, Wout, 2) or (N, Dout, Hout, Wout, 3); it is not an image and carries no channel axis."
+
+open_questions:
+  - "CUDA/MPS behavior and determinism were not tested; only 2.12.0+cpu was available."
+  - "Second-order gradients and torch.compile/vmap behavior were not tested."
+  - "Behavior for zero-sized batch with non-zero spatial extents was not probed."

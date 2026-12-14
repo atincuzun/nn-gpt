@@ -1,0 +1,86 @@
+operation: torch.Tensor.bernoulli_
+namespace: torch
+group: Random sampling
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.Tensor.bernoulli_.html
+status: forward_operation
+
+forms:
+  - id: torch.Tensor.bernoulli_/inplace
+    description: "Fills self in place with independent Bernoulli(p) samples."
+    inputs:
+      - name: self
+        kind: tensor
+        dtype: "bool, integer, or floating; not complex"
+        rank: "any"
+        shape: "any"
+        required: true
+    outputs:
+      - name: self
+        kind: tensor
+        dtype: "same as self"
+        rank: "same as self"
+        shape: "same as self"
+    settings:
+      p:
+        type: "float or broadcastable float tensor"
+        default: 0.5
+        domain: "scalar in [0, 1]; tensor values in [0, 1]"
+      generator:
+        type: torch.Generator
+        default: "None (global default generator)"
+        requirement: "use an explicitly seeded generator; otherwise the global RNG state is consumed"
+      in_place_form:
+        value: "this form"
+      out_of_place_form:
+        value: torch.bernoulli
+      like_form:
+        value: none
+    shape_rules:
+      - "self shape is unchanged"
+      - "p tensor must be broadcastable to self"
+    dtype_rules:
+      - "self may be bool, signed or unsigned integer, float16, bfloat16, float32, or float64"
+      - "tensor p must be floating point"
+      - "complex self and complex p are not supported"
+    layout_rules:
+      - "strided CPU tensor verified; other layouts and devices unverified on the installed CPU-only build"
+    effects:
+      alias: "alias of an input"
+      mutation: "in-place on owned storage"
+      state: "generator state"
+      randomness: "seeded random"
+      mode: invariant
+      value_semantics: mask
+      gradient: non-differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "mutable tensor on storage owned by the graph, with no observable alias"
+      consumers:
+        - "all consumers must be ordered after the mutation"
+        - "PyTorch rejects in-place use on a leaf tensor that requires grad"
+    representation:
+      rule_ids:
+        - random_seeded_inplace
+        - bernoulli_mask
+      notes: "Stateful in-place random node. Record the generator seed and the tensor version. The docs list this under In-place random sampling, while the catalog lists it under Random sampling. Use torch.bernoulli for a fresh output."
+    witness:
+      inputs:
+        - "self: int64[2, 3] zeros"
+        - "p: 0.5"
+        - "generator: manual_seed(0)"
+      checks:
+        - "returns the same tensor object"
+        - "values are only 0 or 1"
+        - "same generator seed reproduces identical values"
+        - "p=0 gives all zeros and p=1 gives all ones"
+        - "leaf self with requires_grad=True raises"
+
+combination_notes:
+  - "Reject the form if any live alias or view can observe self during or after the mutation."
+  - "Prefer an explicit generator so graph construction does not depend on global RNG consumption order."
+  - "bernoulli_ with a tensor p needs p broadcastable to self; p must be floating even when self is integral."
+
+open_questions:
+  - "Exact CUDA and non-strided behavior is unverified on the installed torch 2.12.0+cpu build."

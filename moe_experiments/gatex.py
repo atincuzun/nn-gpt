@@ -1,0 +1,884 @@
+"""Queue + report for the on-policy gate study (out/gatex).
+
+Follow-up to the moex study. moex trained every gate on the fixed LEMUR corpus
+(rendered with the *train* prompt config) and never on the model's own
+outputs, so CV accuracy could reach a gate only through outer selection. Here
+gates also train on an experience buffer of the LLM's own measured CV models
+(``moe_cycle/experience.py``), and generation runs on int8_per_expert (~3.7x
+the moex throughput, so more prompts per measurement).
+
+    python moe_experiments/gatex.py --plan
+    setsid nohup .venv/bin/python -u moe_experiments/gatex.py --stages p1 \
+        > logs/gatex/dispatch.log 2>&1 < /dev/null &
+    python moe_experiments/gatex.py --report        # rebuild out/gatex/report.md
+
+p1  pilot on the 40 held-out prompts (moex seeds 24..63, never generated from;
+    the experience buffer holds only seeds 0..23): does gate training on the
+    model's own successes transfer to unseen prompts, against a seed-matched
+    frozen model and against corpus-only training, and does a higher-capacity
+    gate architecture use the experience better than the native linear router?
+
+q*  QLoRA setting: the backbone is loaded 4-bit NF4 (bitsandbytes, double
+    quantization; experts NF4), adapters are plain LoRA (never DoRA). Tuning
+    data are successful (reference -> generated) pairs only
+    (``moe_cycle/lemur_pairs.py``): confirmed by re-measurement against the
+    reference under the same protocol, saved to LEMUR through nn-dataset's own
+    ``check_nn``, read back from the database for tuning. Everything else is
+    treated as nn-gpt / nn-dataset treat bad scores: never saved, never trained on.
+
+q0  smoke test of that loop (few prompts, few steps).
+q1  closed loop, 3 rounds: harvest on T2 (80 prompts) with the current model ->
+    successful pairs into LEMUR -> tune on the arm's own pairs -> measure the 40
+    held-out prompts. Gate architectures (native linear, catalog 02) and a QLoRA
+    adapter tuned on the same kind of data, against a seed-matched 4-bit frozen model.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import time
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from moe_experiments.dispatch import MODEL, PYTHON, experiment_env  # noqa: E402
+
+OUT = ROOT / "out" / "gatex"
+LOGS = ROOT / "logs" / "gatex"
+EXPERIENCE = OUT / "experience.jsonl"
+HELDOUT = OUT / "seed_prompts_heldout.json"
+TRAIN2 = OUT / "seed_prompts_train2.json"
+VERIFY = OUT / "seed_prompts_verify.json"
+LAYERS = [str(layer) for layer in range(16, 24)]
+
+COMMON = [
+    "--model", MODEL,
+    "--adapter", "out/lfm25_nn_gate_adapter",
+    "--gate-expert-quant", "int8_per_expert",
+    "--device-map", "cuda:0",
+    "--dtype", "bfloat16",
+    "--dataset", "cifar-10",
+    "--conf-keys", "improve_classification_only",
+    "--temperature", "0.2", "--top-k", "80", "--top-p", "0.9",
+    "--nn-train-epochs", "1",
+    "--fixed-eval-hyperparameters", json.dumps({"batch": 64, "transform": "norm_32_flip"}),
+    "--pinned-seed-prompts",
+    "--generation-max-new-tokens", "3072",
+    "--max-length", "4096",
+    "--max-prompts", "512",
+    "--batch-size", "1",
+    "--validation-steps", "16",
+]
+#: QLoRA setting: bitsandbytes NF4 backbone (experts NF4 as well) instead of int8 experts.
+#: The NN adapter is merged in bf16 *before* quantization (merge_adapter_bf16.py):
+#: merging it into already-NF4 weights rounds most of it away (0/8 valid, prose
+#: instead of code, measured in the first q0 smoke).
+# The path string is part of the stored gate conditions (base_model.path and the
+# scorer version), so on another machine point GATEX_MERGED_MODEL at a path that
+# reads exactly like the original (e.g. a symlink); see HANDOFF.md.
+MERGED_BF16 = Path(os.environ.get("GATEX_MERGED_MODEL", str(ROOT / "out" / "lfm25_nn_gate_merged_bf16")))
+COMMON_Q = ["--model", str(MERGED_BF16), "--load-in-4bit"] + [
+    arg for i, arg in enumerate(COMMON)
+    if arg not in ("--gate-expert-quant", "int8_per_expert", "--model", MODEL,
+                   "--adapter", "out/lfm25_nn_gate_adapter")
+]
+REFERENCE_RUNS = OUT / "reference_runs.json"
+HELDOUT_MEASURE = ["--test-nn", "40", "--generation-batch", "20"]
+SEEDS_P = ["--seed", "42", "--gen-seed", "5000", "--gate-eval-seed", "5234"]
+TRAIN_P = ["--epochs", "2", "--gate-train-steps", "150", "--grad-accum", "4",
+           "--gate-learning-rate", "1e-4"]
+EXPERIENCE_ONLY = ["--experience-file", str(EXPERIENCE), "--experience-mix", "1.0",
+                   "--experience-select", "above_median"]
+
+
+@dataclass
+class Arm:
+    stage: str
+    name: str
+    args: list[str]
+    seed_file: Path = HELDOUT
+    notes: str = ""
+    kind: str = "experiment"
+    extra_env: dict = field(default_factory=dict)
+    common: list = field(default_factory=lambda: COMMON)
+    #: Working directory of the arm process. nn-dataset finds its database from
+    #: the cwd (first ancestor with ab/ and README.md), so a smoke arm can run
+    #: against a database copy; code still comes from ROOT via PYTHONPATH.
+    cwd: Path | None = None
+
+    @property
+    def output(self) -> Path:
+        return OUT / self.stage / self.name
+
+    @property
+    def log(self) -> Path:
+        return LOGS / self.stage / f"{self.name}.log"
+
+    def complete(self) -> bool:
+        if self.kind == "cycle":
+            return (self.output / "nngpt" / "one_cycle_results.json").is_file()
+        result = self.output / "experiment_result.json"
+        if not result.is_file():
+            return False
+        try:
+            return bool(json.loads(result.read_text(encoding="utf-8")).get("complete"))
+        except (OSError, ValueError):
+            return False
+
+    def command(self) -> list[str]:
+        prefix = f"gx-{self.stage}-{self.name}".replace("_", "-")
+        if self.kind == "cycle":
+            return [PYTHON, "-u", str(ROOT / "run_moe_gate_cycle.py"), "--output", str(self.output),
+                    "--nn-name-prefix", prefix, *self.common, *self.args]
+        return [PYTHON, "-u", str(ROOT / "run_moe_experiment.py"), "--arm", self.name, "--stage", self.stage,
+                "--output", str(self.output), "--nn-name-prefix", prefix, *self.common, *self.args]
+
+
+def plan() -> list[Arm]:
+    L = ["--layers", *LAYERS]
+    return [
+        Arm("p1", "frozen", [*SEEDS_P, *HELDOUT_MEASURE, "--gate-spec", "none", "--train", "none",
+                             "--measure-initial", "--epochs", "2"],
+            notes="seed-matched control: rounds 0-2 without any change"),
+        Arm("p1", "native_exp", [*SEEDS_P, *HELDOUT_MEASURE, *L, *TRAIN_P, *EXPERIENCE_ONLY,
+                                 "--gate-spec", "native", "--train", "gate"],
+            notes="native linear router trained on own above-median experience"),
+        Arm("p1", "native_corpus", [*SEEDS_P, *HELDOUT_MEASURE, *L, *TRAIN_P,
+                                    "--gate-spec", "native", "--train", "gate"],
+            notes="moex setting: native router trained on the LEMUR corpus only"),
+        Arm("p1", "cat02_exp", [*SEEDS_P, *HELDOUT_MEASURE, *L, *TRAIN_P, *EXPERIENCE_ONLY,
+                                "--gate-spec", "catalog:02-bottleneck-quarter-gelu",
+                                "--train", "gate"],
+            notes="higher-capacity gate architecture, same experience and budget"),
+        Arm("c1", "collect_t2", ["--seed", "42", "--gen-seed", "7000", "--gate-eval-seed", "7234",
+                                 "--test-nn", "80", "--generation-batch", "20",
+                                 "--gate-spec", "none", "--train", "none", "--measure-initial",
+                                 "--epochs", "1", "--experience-file", str(EXPERIENCE),
+                                 "--experience-harvest"],
+            seed_file=TRAIN2, notes="frozen model on T2 x 2 seeds, harvested into the buffer"),
+        *q_plan(L),
+        *q3_plan(L),
+        *v_plan(L),
+        *x3_plan(L),
+    ]
+
+
+def _loop(stage: str, name: str, harvest_nn: str, passes: str = "4") -> list[str]:
+    return ["--harvest-seed-file", str(TRAIN2), "--harvest-test-nn", harvest_nn,
+            "--lemur-pairs", str(OUT / stage / name / "pairs.jsonl"), "--lemur-pairs-harvest",
+            "--lemur-reference-runs", str(REFERENCE_RUNS),
+            "--experience-mix", "1.0", "--experience-max-passes", passes]
+
+
+#: q2 trains every candidate gate on one fixed set of confirmed pairs, so the
+#: outer loop compares architectures, not how much data existed when each was trained.
+PAIRS_SNAPSHOT = OUT / "q2" / "pairs_snapshot_q1.jsonl"
+
+
+def snapshot_q1_pairs() -> int:
+    """Union (by pair key) of the q1 loop arms' manifests -> PAIRS_SNAPSHOT."""
+    seen, lines = set(), []
+    for name in ("native_loop", "cat02_loop", "qlora_loop"):
+        manifest = OUT / "q1" / name / "pairs.jsonl"
+        if not manifest.is_file():
+            continue
+        for line in manifest.read_text(encoding="utf-8").splitlines():
+            if line.strip() and json.loads(line)["key"] not in seen:
+                seen.add(json.loads(line)["key"])
+                lines.append(line)
+    PAIRS_SNAPSHOT.parent.mkdir(parents=True, exist_ok=True)
+    PAIRS_SNAPSHOT.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
+    return len(lines)
+
+
+def q_plan(L: list[str]) -> list[Arm]:
+    smoke = ["--seed", "42", "--gen-seed", "5000", "--gate-eval-seed", "5234",
+             "--test-nn", "4", "--generation-batch", "8", "--epochs", "1",
+             "--gate-train-steps", "6", "--grad-accum", "2", "--gate-learning-rate", "1e-4",
+             "--lemur-pairs-repeats", "2"]
+    train_q = ["--epochs", "3", "--gate-train-steps", "150", "--grad-accum", "4",
+               "--gate-learning-rate", "1e-4"]
+    q = lambda stage, name, args, notes: Arm(stage, name, args, notes=notes, common=COMMON_Q)  # noqa: E731
+    # q2: candidates are scored on the held-out prompts (selection set), trained on
+    # the frozen q1 pair snapshot (T2 prompts), and the winner is tested later on V.
+    outer = ["--seed", "42", "--gate-eval-seed", "5234", *L,
+             *HELDOUT_MEASURE,
+             "--gate-outer-search", "--measure-after-training", "--epochs", "1",
+             "--gate-candidates", "12", "--gate-catalog-candidates", "2",
+             "--gate-reuse-policy", "evaluate", "--gate-prompt-key", "reference_best",
+             "--gate-train-steps", "150", "--gate-learning-rate", "1e-4",
+             "--gate-max-new-tokens", "2048", "--gate-generation-attempts", "8",
+             "--lemur-pairs", str(PAIRS_SNAPSHOT), "--experience-mix", "1.0",
+             "--experience-max-passes", "4"]
+    return [
+        q("q0", "native_loop", [*smoke, *L, *_loop("q0", "native_loop", "8", "2"),
+                                "--gate-spec", "native", "--train", "gate"],
+          "smoke: one harvest/confirm/save/tune/measure round, native gate"),
+        q("q0", "qlora_loop", [*smoke, *_loop("q0", "qlora_loop", "8", "2"),
+                               "--gate-spec", "none", "--train", "lora", "--lora-lr", "1e-4"],
+          "smoke: same round with a QLoRA adapter instead of a gate"),
+        q("q1", "frozen", [*SEEDS_P, *HELDOUT_MEASURE, "--gate-spec", "none", "--train", "none",
+                           "--measure-initial", "--epochs", "3"],
+          "4-bit seed-matched control, rounds 0-3 without any change"),
+        q("q1", "native_loop", [*SEEDS_P, *HELDOUT_MEASURE, *L, *train_q,
+                                *_loop("q1", "native_loop", "80"),
+                                "--gate-spec", "native", "--train", "gate"],
+          "closed loop, native linear router tuned on its own successful pairs"),
+        q("q1", "cat02_loop", [*SEEDS_P, *HELDOUT_MEASURE, *L, *train_q,
+                               *_loop("q1", "cat02_loop", "80"),
+                               "--gate-spec", "catalog:02-bottleneck-quarter-gelu", "--train", "gate"],
+          "closed loop, higher-capacity gate architecture"),
+        q("q1", "qlora_loop", [*SEEDS_P, *HELDOUT_MEASURE, *train_q, *_loop("q1", "qlora_loop", "80"),
+                               "--gate-spec", "none", "--train", "lora", "--lora-lr", "1e-4"],
+          "closed loop, QLoRA adapter (r16, plain LoRA) instead of a gate"),
+        # keepbest_sft ranks gates by yield (failed generations count as 0):
+        # mean-of-valid ranks a gate with fewer valid models higher (plain's run:
+        # 02-bottleneck 12/40 @ .636 above 01-additive 17/40 @ .611). plain ran
+        # first with the default score; its LLM proposals were all invalid, so
+        # the score only changed which reference its prompts showed.
+        *[Arm("q2", name, [*outer, "--gate-store", str(OUT / "q2" / name / "gate_store"), *extra],
+              kind="cycle", common=COMMON_Q, notes=note,
+              extra_env={"NNGPT_GATE_SCORE": "yield"} if name == "keepbest_sft" else {})
+          for name, extra, note in (
+              ("keepbest_sft", ["--gate-carry-forward", "best", "--gate-author", "best",
+                                "--gate-outer-sft", "--gate-sft-every", "3", "--gate-min-pairs", "1"],
+               "outer loop: LLM-proposed gates, keep-best, QLoRA proposer SFT on gate pairs"),
+              ("plain", [], "outer-loop control: proposals without keep-best or proposer SFT"),
+          )],
+    ]
+
+
+def _gpu_free_mib() -> int | None:
+    try:
+        out = subprocess.run(["nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits"],
+                             capture_output=True, text=True, check=True).stdout
+        return int(out.strip().splitlines()[0])
+    except Exception:
+        return None
+
+
+def _wait_for_gpu(min_free: int = 15000) -> None:
+    if os.environ.get("GATEX_SKIP_GPU_WAIT") == "1":
+        return  # e.g. under SLURM: the allocation already reserves the GPU
+    while True:
+        free = _gpu_free_mib()
+        if free is None or free >= min_free:
+            return
+        print(f"[GATEX] waiting for GPU ({free} MiB free)", flush=True)
+        time.sleep(60)
+
+
+def run(arms: list[Arm], retries: int) -> None:
+    base_env = experiment_env()
+    done, failed = [], []
+    for arm in arms:
+        label = f"{arm.stage}/{arm.name}"
+        if arm.complete():
+            print(f"[GATEX] skip {label} (complete)", flush=True)
+            done.append(label)
+            continue
+        env = {**base_env, "NNGPT_SEED_FILE": str(arm.seed_file), **arm.extra_env}
+        for attempt in range(retries + 1):
+            _wait_for_gpu()
+            arm.output.mkdir(parents=True, exist_ok=True)
+            arm.log.parent.mkdir(parents=True, exist_ok=True)
+            command = arm.command()
+            (arm.output / "command.json").write_text(json.dumps(
+                {"command": command, "seed_file": str(arm.seed_file)}, indent=1), encoding="utf-8")
+            started = time.monotonic()
+            print(f"[GATEX] {datetime.now():%Y-%m-%d %H:%M:%S} start {label} (attempt {attempt + 1}) "
+                  f"-> {arm.log}", flush=True)
+            with open(arm.log, "a", encoding="utf-8") as log:
+                log.write(f"\n##### {datetime.now():%Y-%m-%d %H:%M:%S} attempt {attempt + 1}\n")
+                log.flush()
+                code = subprocess.run(command, cwd=arm.cwd or ROOT, env=env, stdout=log,
+                                      stderr=subprocess.STDOUT).returncode
+            hours = (time.monotonic() - started) / 3600
+            if code == 0 and arm.complete():
+                print(f"[GATEX] done {label} in {hours:.2f} h", flush=True)
+                done.append(label)
+                break
+            print(f"[GATEX] {label} exited {code} after {hours:.2f} h", flush=True)
+            time.sleep(60)
+        else:
+            failed.append(label)
+        try:
+            write_report()
+        except Exception as exc:  # a report problem must never stop the queue
+            print(f"[GATEX] report not updated ({type(exc).__name__}: {exc})", flush=True)
+    print(f"[GATEX] queue finished: {len(done)} done, {len(failed)} failed {failed}", flush=True)
+
+
+# ---------------------------------------------------------------- report
+
+# q3: the gate bank and the closed gate loop on LEMUR (moe_cycle/gate_lemur.py).
+# One fixed set of scoring conditions for every gate: 30 CV models from the
+# held-out prompts, 1 CV epoch, gate trained 150 steps on the frozen q1 pair
+# snapshot, scored by yield; gates are saved to LEMUR (task moe-gate) when they
+# pass nn-dataset's good(). The proposer trains on LEMUR gate pairs.
+#: Smoke runs use a copy of the LEMUR database here (needs ab -> nn-gpt/ab symlink,
+#: README.md and db/ab.nn.db; see HANDOFF.md). Override with GATEX_SMOKE_ROOT.
+SMOKE_ROOT = Path(os.environ.get("GATEX_SMOKE_ROOT", "/tmp/claude-1002/s/178615092583/scratchpad/gsmoke"))
+
+
+def _q3_scoring(L: list[str], mode: str, *, smoke: bool = False) -> list[str]:
+    size = (["--test-nn", "8", "--generation-batch", "8", "--gate-train-steps", "6"] if smoke else
+            ["--test-nn", "30", "--generation-batch", "15", "--gate-train-steps", "150"])
+    return ["--seed", "42", "--gate-eval-seed", "5234", *L, *size,
+            "--gate-outer-search", "--measure-after-training", "--epochs", "1",
+            "--gate-reuse-policy", "evaluate", "--gate-learning-rate", "1e-4",
+            "--lemur-pairs", str(PAIRS_SNAPSHOT), "--experience-mix", "1.0",
+            "--experience-max-passes", "4",
+            "--gate-score-objective", "yield", "--gate-lemur-save",
+            "--gate-scoring-adapters", mode]
+
+
+def _q3_loop(stage: str, name: str, *, smoke: bool = False, sft: bool = True,
+             persist: str = "none") -> list[str]:
+    """Outer loop arm: 3 cycles x 18 gate designs (smoke: 2 x 2), LEMUR data.
+
+    Every loop trains only on the bank, the noise re-measures and its own
+    gates (--gate-lemur-sources), so loops are compared on equal data.
+    """
+    cycle = (["--gate-candidates", "4", "--gate-sft-every", "2", "--gate-sft-steps", "4",
+              "--gate-generation-attempts", "2", "--gate-confirm-repeats", "1"] if smoke else
+             ["--gate-candidates", "54", "--gate-sft-every", "18", "--gate-generation-attempts", "8",
+              "--gate-confirm-repeats", "2"])
+    if smoke and persist != "none":
+        # the untuned LLM's designs are nearly always invalid at smoke size, so the
+        # first cycle uses two catalog gates as designs to exercise promotion
+        cycle += ["--gate-catalog-candidates", "2", "--gate-seed-list", "5", "9"]
+    else:
+        cycle += ["--gate-catalog-candidates", "0"]
+    sources = [f"{stage}/bank", f"{stage}/noise_r", f"{stage}/{name}"]
+    return [*cycle, *(["--gate-outer-sft", "--gate-sft-at-start"] if sft else []),
+            "--gate-pairs-source", "lemur", "--gate-lemur-sources", *sources,
+            "--gate-author", "native", "--gate-prompt-key", "reference_best",
+            "--gate-max-new-tokens", "2048", "--gate-persist", persist,
+            "--gate-store", str(OUT / stage / name / "gate_store")]
+
+
+NOISE_SEEDS = (("noise_r0", 42, 5234), ("noise_r1", 1042, 6234), ("noise_r2", 2042, 7234))
+
+
+def noise_gate_names(stage: str, count: int) -> list[str]:
+    """Bank gates spread over the score range (lowest .. highest) for re-measuring."""
+    scored = []
+    for path in (OUT / stage / "bank" / "gate_store").glob("*/record.json"):
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        score = (record.get("score") or {}).get("accuracy")
+        if record.get("kind") == "seed" and record.get("seed_name") and isinstance(score, float):
+            scored.append((score, record["seed_name"]))
+    scored.sort()
+    if not scored:
+        from moe_cycle.gate_catalog import GATE_CATALOG
+
+        return [name for name, _ in GATE_CATALOG[:count]]
+    picks = sorted({round(i * (len(scored) - 1) / max(count - 1, 1)) for i in range(count)})
+    return [scored[i][1] for i in picks]
+
+
+def q3_plan(L: list[str]) -> list[Arm]:
+    def arm(stage, name, args, notes, smoke):
+        if smoke:  # keep smoke gates out of the real gate archive
+            args = [*args, "--gate-archive-dir", str(SMOKE_ROOT / "gate_archive")]
+        return Arm(stage, name, args, kind="cycle", common=COMMON_Q, notes=notes,
+                   cwd=SMOKE_ROOT if smoke else None)
+
+    arms = []
+    for stage, smoke in (("q3s", True), ("q3", False)):
+        bank_size = "2" if smoke else "50"
+        store = lambda name: ["--gate-store", str(OUT / stage / name / "gate_store")]  # noqa: E731
+        arms.append(arm(stage, "bank", [*_q3_scoring(L, "off", smoke=smoke),
+                                        "--gate-candidates", bank_size, "--gate-catalog-candidates", bank_size,
+                                        *store("bank")],
+                        f"gate bank: the {bank_size} catalog gates scored once and saved to LEMUR", smoke))
+        noise = ["baseline", *noise_gate_names(stage, 2 if smoke else 5)]
+        for name, seed, eval_seed in NOISE_SEEDS:
+            arms.append(arm(stage, name, [*_q3_scoring(L, "off", smoke=smoke),
+                                          "--seed", str(seed), "--gate-eval-seed", str(eval_seed),
+                                          "--gate-candidates", str(len(noise)),
+                                          "--gate-catalog-candidates", str(len(noise)),
+                                          "--gate-seed-list", *noise, *store(name)],
+                            f"noise: re-measure {noise} with seeds {seed}/{eval_seed}", smoke))
+        for name, mode, sft, persist, note in (
+            ("loop_nosft", "off", False, "none", "L0 control: the LLM designs gates without any fine-tuning"),
+            ("loop_off", "off", True, "none", "L1: fine-tuned on LEMUR pairs, designer adapter OFF while scoring"),
+            ("loop_frozen", "frozen", True, "none", "L2: as L1 but the designer adapter stays on (frozen) while scoring"),
+            ("loop_persist", "off", True, "design", "L3: as L1 + promotion with confirmation; designs under the persisted gate"),
+            ("loop_stack", "off", True, "stack", "L4: as L3 + new gates inherit the persisted gate (stacking)"),
+        ):
+            arms.append(arm(stage, name, [*_q3_scoring(L, mode, smoke=smoke),
+                                          *_q3_loop(stage, name, smoke=smoke, sft=sft, persist=persist)],
+                            note, smoke))
+    return arms
+
+
+def _gate_dir_with_weights(store: Path, record_path: Path) -> tuple[Path, Path] | None:
+    gate = record_path.parent
+    weights = gate / "weights"
+    if (gate / "gate.py").is_file() and (weights / "gate_weights.pt").is_file():
+        return gate / "gate.py", weights
+    return None
+
+
+def exam_contenders(stage: str) -> list[tuple[str, list[str], str]]:
+    """(arm name, gate args, note) for the final exam of a q3 stage's results."""
+    root = OUT / stage
+    contenders = [("frozen", ["--gate-spec", "none"], "the LLM with its original router, untouched")]
+
+    def best_in(arm: str, kinds: tuple[str, ...], name: str | None = None):
+        best = None
+        for path in (root / arm / "gate_store").glob("*/record.json"):
+            try:
+                record = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            score = (record.get("score") or {}).get("accuracy")
+            if record.get("failure") or record.get("kind") not in kinds or not isinstance(score, float):
+                continue
+            if name is not None and record.get("seed_name") != name:
+                continue
+            files = _gate_dir_with_weights(root / arm / "gate_store", path)
+            if files and (best is None or score > best[0]):
+                best = (score, files, record.get("gate_id"))
+        return best
+
+    def gate_arm(label, found, note):
+        if found is None:
+            return
+        score, (gate_py, weights), gate_id = found
+        contenders.append((label, ["--gate-spec", f"file:{gate_py}", "--gate-weights", str(weights)],
+                           f"{note} (gate {gate_id}, inner-loop score {score:.4f})"))
+
+    gate_arm("baseline_retrained", best_in("noise_r0", ("seed",), name="00-baseline-native"),
+             "original router architecture, retrained like every gate")
+    gate_arm("bank_best", best_in("bank", ("seed",)), "best hand-designed gate of the bank")
+    for arm in ("loop_nosft", "loop_off", "loop_frozen"):
+        gate_arm(f"{arm}_best", best_in(arm, ("llm", "pool")), f"best gate designed in {arm}")
+    for arm in ("loop_persist", "loop_stack"):
+        export = root / arm / "persisted_gate"
+        if (export / "gate.py").is_file() and (export / "weights" / "gate_weights.pt").is_file():
+            contenders.append((f"{arm}_persisted", ["--gate-spec", f"file:{export / 'gate.py'}",
+                                                    "--gate-weights", str(export / "weights")],
+                               f"gate persisted by {arm} (promotion with confirmation)"))
+    if stage == "q3":
+        contenders.append(("q1_native_loop", ["--gate-spec", "native", "--gate-weights",
+                                              str(OUT / "q1" / "native_loop" / "final_gate")],
+                           "q1: original router tuned on the LLM's own successful CV models"))
+    return contenders
+
+
+def x3_plan(L: list[str]) -> list[Arm]:
+    """Final exam of q3 (x3) and its smoke (x3s): V prompts, measure only."""
+    arms = []
+    for stage, source, smoke in (("x3s", "q3s", True), ("x3", "q3", False)):
+        size = (["--test-nn", "4", "--generation-batch", "4", "--train", "none", "--measure-initial",
+                 "--epochs", "0"] if smoke else [*V_MEASURE, *MEASURE_ONLY_V])
+        for name, gate_args, note in exam_contenders(source):
+            layers = [] if gate_args[1] == "none" else L
+            arms.append(Arm(stage, name, [*SEEDS_V, *size, *layers, *gate_args], seed_file=VERIFY,
+                            notes=note, common=COMMON_Q, cwd=SMOKE_ROOT if smoke else None))
+    return arms
+
+
+# v1: the final test on V (48 prompts never used for generation, tuning or
+# selection), every contender re-measured from its saved weights with no further
+# training, 3 sampling seed sets each (rounds 0-2 = gen seeds 9000-9002).
+V_MEASURE = ["--test-nn", "48", "--generation-batch", "24"]
+SEEDS_V = ["--seed", "42", "--gen-seed", "9000", "--gate-eval-seed", "5234"]
+MEASURE_ONLY_V = ["--train", "none", "--measure-initial", "--epochs", "2"]
+Q2_ARMS = ("keepbest_sft", "plain")
+
+
+def q2_winner() -> dict | None:
+    """Best q2 gate by yield on the held-out selection prompts, with trained weights.
+
+    Scored gates are archived per arm under gate_archive/<model>/<arm>/; the
+    score's ``mean_of_epoch_yields`` is recorded whatever objective the arm used.
+    """
+    best = None
+    for archive in sorted((ROOT / "gate_archive").glob("*lfm25_nn_gate_merged_bf16")):
+        for arm in Q2_ARMS:
+            for record_path in sorted((archive / arm).glob("*/record.json")):
+                gate_dir = record_path.parent
+                if not (gate_dir / "weights" / "gate_weights.pt").is_file():
+                    continue
+                try:
+                    score = json.loads(record_path.read_text(encoding="utf-8")).get("score") or {}
+                except (OSError, ValueError):
+                    continue
+                value = score.get("mean_of_epoch_yields")
+                if not isinstance(value, float):
+                    continue
+                if best is None or value > best["yield"]:
+                    best = {"arm": arm, "dir": gate_dir, "yield": value,
+                            "n_measured": score.get("n_measured"), "n_attempted": score.get("n_attempted")}
+    return best
+
+
+def v_plan(L: list[str]) -> list[Arm]:
+    q1 = OUT / "q1"
+    v = lambda name, args, notes: Arm("v1", name, [*SEEDS_V, *V_MEASURE, *args, *MEASURE_ONLY_V],  # noqa: E731
+                                      seed_file=VERIFY, notes=notes, common=COMMON_Q)
+    arms = [
+        v("frozen", ["--gate-spec", "none"], "4-bit model, no change"),
+        v("native_loop", [*L, "--gate-spec", "native", "--gate-weights", str(q1 / "native_loop" / "final_gate")],
+          "q1 native router after 3 loop rounds (saved weights)"),
+        v("cat02_loop", [*L, "--gate-spec", "catalog:02-bottleneck-quarter-gelu",
+                         "--gate-weights", str(q1 / "cat02_loop" / "final_gate")],
+          "q1 catalog-02 router after 3 loop rounds (saved weights)"),
+        v("qlora_loop", ["--gate-spec", "none", "--lora-weights", str(q1 / "qlora_loop" / "final_lora.pt")],
+          "q1 QLoRA adapter after 3 loop rounds (saved weights)"),
+    ]
+    winner = q2_winner()
+    if winner is not None:
+        arms.append(v("q2_best", [*L, "--gate-spec", f"file:{winner['dir'] / 'gate.py'}",
+                                  "--gate-weights", str(winner["dir"] / "weights")],
+                      f"q2 winner by held-out yield: {winner['arm']}/{winner['dir'].name} "
+                      f"(yield {winner['yield']:.4f}, {winner['n_measured']}/{winner['n_attempted']})"))
+    return arms
+
+
+#: Which pair set each arm was tuned on (for the copy check); frozen has none.
+TRAINED_ON = {
+    "q1/native_loop": OUT / "q1" / "native_loop" / "pairs.jsonl",
+    "q1/cat02_loop": OUT / "q1" / "cat02_loop" / "pairs.jsonl",
+    "q1/qlora_loop": OUT / "q1" / "qlora_loop" / "pairs.jsonl",
+    "v1/native_loop": OUT / "q1" / "native_loop" / "pairs.jsonl",
+    "v1/cat02_loop": OUT / "q1" / "cat02_loop" / "pairs.jsonl",
+    "v1/qlora_loop": OUT / "q1" / "qlora_loop" / "pairs.jsonl",
+    "v1/q2_best": PAIRS_SNAPSHOT,
+}
+
+
+def novelty_rows(arms: dict, rows: list[dict]) -> list[dict]:
+    """Slot rows where a measured model only counts if it is new.
+
+    A valid model whose code is an exact copy of a pair the arm was tuned on, of
+    a network that was in LEMUR before the study (not ``gx-``), or of an earlier
+    slot in the same arm and round counts as a failure.  The generated networks
+    of this model always look alike, so only exact copies are flagged.
+    """
+    import sqlite3
+
+    from moe_cycle.lemur_pairs import lemur_db_file, nn_id
+
+    with sqlite3.connect(lemur_db_file()) as db:
+        pre_study = {row[0] for row in db.execute("select id from nn where name not like 'gx-%'")}
+    trained_on = dict(TRAINED_ON)
+    for key in arms:
+        if key.startswith("x3/") and key != "x3/frozen":
+            # every gate was trained on the q1 pair snapshot; the q1 router on q1's own pairs
+            trained_on[key] = (OUT / "q1" / "native_loop" / "pairs.jsonl" if key == "x3/q1_native_loop"
+                               else PAIRS_SNAPSHOT)
+    trained: dict[str, set] = {}
+    for key, path in trained_on.items():
+        ids = set()
+        if Path(path).is_file():
+            for line in Path(path).read_text(encoding="utf-8").splitlines():
+                if line.strip():
+                    ids.add(json.loads(line).get("gen_id"))
+        trained[key] = ids
+    paths = {}
+    for key, data in arms.items():
+        for record in data.get("rounds", []):
+            measured_path = (record.get("measurement") or {}).get("path")
+            if measured_path:
+                paths[(key, record.get("round"))] = Path(measured_path)
+    seen: dict[tuple, set] = {}
+    out = []
+    for row in rows:
+        row = dict(row)
+        if row["accuracy"] is not None:
+            code_file = paths.get((row["arm"], row["round"]), Path("/nonexistent")) / "synth_nn" / str(row["slot"]) / "new_nn.py"
+            try:
+                identity = nn_id(code_file.read_text(encoding="utf-8"))
+            except OSError:
+                identity = None
+            bucket = seen.setdefault((row["arm"], row["round"]), set())
+            if identity is None or identity in pre_study or identity in trained.get(row["arm"], ()) \
+                    or identity in bucket:
+                row["accuracy"] = None
+            if identity is not None:
+                bucket.add(identity)
+        out.append(row)
+    return out
+
+
+def write_report() -> Path:
+    from moe_experiments.analyze import contrast_line, load_arms, slot_table
+
+    arms = load_arms(OUT)
+    rows = slot_table(arms)
+    lines = ["# On-policy gate study (out/gatex)", "",
+             "Paired per (sampling seed, prompt); cells: mean A−B, 95% bootstrap CI over prompts, "
+             "sign-flip permutation p, n. **yield** = accuracy with failures as 0, **valid** = "
+             "trained-and-measured rate, **acc** = accuracy where both arms produced a model.", "",
+             "## Arms by round", "",
+             "| arm | round | valid | mean acc | yield | train loss first→last | experience rows | min |",
+             "|---|---|---|---|---|---|---|---|"]
+    for key, data in sorted(arms.items()):
+        for record in data.get("rounds", []):
+            summary = (record.get("measurement") or {}).get("summary") or {}
+            training = record.get("training") or {}
+            exp = training.get("experience") or {}
+            fmt = lambda v: "—" if v is None else f"{v:.4f}"  # noqa: E731
+            loss = (f"{training['loss_first10']:.3f}→{training['loss_last10']:.3f}"
+                    if training.get("loss_first10") is not None else "—")
+            minutes = round(((summary.get("seconds") or 0) + (training.get("seconds") or 0)) / 60)
+            lines.append(f"| {key} | {record.get('round')} | {fmt(summary.get('valid_rate'))} | "
+                         f"{fmt(summary.get('mean_accuracy'))} | {fmt(summary.get('yield_accuracy'))} | "
+                         f"{loss} | {exp.get('rows', '—')} | {minutes} |")
+    lines += ["", "## p1 — held-out prompts (rounds 1–2 pooled)", "",
+              "| contrast (A − B) | yield | valid | acc |", "|---|---|---|---|"]
+    trained = {1, 2}
+    for label, a, b in (
+        ("native_exp − frozen", "p1/native_exp", "p1/frozen"),
+        ("native_corpus − frozen", "p1/native_corpus", "p1/frozen"),
+        ("native_exp − native_corpus", "p1/native_exp", "p1/native_corpus"),
+        ("cat02_exp − frozen", "p1/cat02_exp", "p1/frozen"),
+        ("cat02_exp − native_exp", "p1/cat02_exp", "p1/native_exp"),
+    ):
+        line = contrast_line(rows, label, a, b, trained)
+        if line:
+            lines.append(line)
+    lines += ["", "### round 2 only", "", "| contrast (A − B) | yield | valid | acc |", "|---|---|---|---|"]
+    for label, a, b in (
+        ("native_exp − frozen", "p1/native_exp", "p1/frozen"),
+        ("cat02_exp − frozen", "p1/cat02_exp", "p1/frozen"),
+        ("cat02_exp − native_exp", "p1/cat02_exp", "p1/native_exp"),
+    ):
+        line = contrast_line(rows, label, a, b, {2})
+        if line:
+            lines.append(line)
+    lines += ["", "## q-stages — closed loop on successful LEMUR pairs (4-bit NF4, plain LoRA)", "",
+              "Harvest = generation on the T2 prompts with the arm's current model; a pair is "
+              "kept only if confirmed against the reference re-measured under the same protocol "
+              "and saved to LEMUR by nn-dataset. Tuning uses the arm's accumulated pairs.", "",
+              "| arm | round | harvest valid | candidates | successful (new in LEMUR) | "
+              "pairs trained on | steps | held-out valid | held-out mean | held-out yield |",
+              "|---|---|---|---|---|---|---|---|---|---|"]
+    for key, data in sorted(arms.items()):
+        if not key.startswith("q"):
+            continue
+        for record in data.get("rounds", []):
+            harvest = record.get("harvest") or {}
+            hsum = harvest.get("summary") or {}
+            pairs = harvest.get("lemur_pairs") or {}
+            training = record.get("training") or {}
+            exp = training.get("experience") or {}
+            summary = (record.get("measurement") or {}).get("summary") or {}
+            fmt = lambda v: "—" if v is None else f"{v:.4f}"  # noqa: E731
+            hv = (f"{hsum.get('n_measured')}/{hsum.get('n_slots')}" if hsum else "—")
+            succ = (f"{pairs.get('successful_saved')} ({pairs.get('new_in_lemur')})"
+                    if pairs.get("successful_saved") is not None else "—")
+            lines.append(
+                f"| {key} | {record.get('round')} | {hv} | {pairs.get('candidates', '—')} | {succ} | "
+                f"{exp.get('rows', '—')} | {training.get('steps', '—')} | "
+                f"{fmt(summary.get('valid_rate'))} | {fmt(summary.get('mean_accuracy'))} | "
+                f"{fmt(summary.get('yield_accuracy'))} |")
+    lines += ["", "### q1 — held-out prompts, rounds 1–3 pooled", "",
+              "| contrast (A − B) | yield | valid | acc |", "|---|---|---|---|"]
+    for label, a, b in (
+        ("native_loop − frozen", "q1/native_loop", "q1/frozen"),
+        ("cat02_loop − frozen", "q1/cat02_loop", "q1/frozen"),
+        ("qlora_loop − frozen", "q1/qlora_loop", "q1/frozen"),
+        ("cat02_loop − native_loop", "q1/cat02_loop", "q1/native_loop"),
+        ("native_loop − qlora_loop", "q1/native_loop", "q1/qlora_loop"),
+    ):
+        line = contrast_line(rows, label, a, b, {1, 2, 3})
+        if line:
+            lines.append(line)
+    lines += ["", "### q1 — round 3 only (after the most self-generated data)", "",
+              "| contrast (A − B) | yield | valid | acc |", "|---|---|---|---|"]
+    for label, a, b in (
+        ("native_loop − frozen", "q1/native_loop", "q1/frozen"),
+        ("cat02_loop − frozen", "q1/cat02_loop", "q1/frozen"),
+        ("qlora_loop − frozen", "q1/qlora_loop", "q1/frozen"),
+    ):
+        line = contrast_line(rows, label, a, b, {3})
+        if line:
+            lines.append(line)
+    novel = novelty_rows(arms, rows)
+    lines += ["", "### q1 — NEW networks only, rounds 1–3 pooled", "",
+              "A valid model that is an exact copy of a pair the arm was tuned on, of a "
+              "pre-study LEMUR network, or of an earlier slot in the same round counts as a failure.", "",
+              "| contrast (A − B) | yield | valid | acc |", "|---|---|---|---|"]
+    for label, a, b in (
+        ("native_loop − frozen", "q1/native_loop", "q1/frozen"),
+        ("cat02_loop − frozen", "q1/cat02_loop", "q1/frozen"),
+        ("qlora_loop − frozen", "q1/qlora_loop", "q1/frozen"),
+        ("native_loop − qlora_loop", "q1/native_loop", "q1/qlora_loop"),
+    ):
+        line = contrast_line(novel, label, a, b, {1, 2, 3})
+        if line:
+            lines.append(line)
+    for stage in ("q3", "q3s"):
+        lines += _gate_section(stage)
+    for exam in ("v1", "x3"):
+        lines += _exam_section(exam, arms, rows, novel)
+    report = OUT / "report.md"
+    report.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return report
+
+
+def _gate_records(stage: str, arm: str) -> list[dict]:
+    out = []
+    for path in (OUT / stage / arm / "gate_store").glob("*/record.json"):
+        try:
+            out.append(json.loads(path.read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            continue
+    return sorted(out, key=lambda r: r.get("gate_id") or 0)
+
+
+def _score(record: dict) -> float | None:
+    if record.get("failure"):
+        return None
+    value = (record.get("score") or {}).get("accuracy")
+    return value if isinstance(value, float) else None
+
+
+def _gate_section(stage: str) -> list[str]:
+    """Gate-level results of a q3 stage: bank, noise, outer loops (inner-loop scores = yield)."""
+    import statistics as st
+
+    root = OUT / stage
+    if not root.is_dir():
+        return []
+    lines = ["", f"## {stage} — gates (inner-loop score = yield over the CV models written with the gate)"]
+    bank = [(r.get("seed_name"), _score(r)) for r in _gate_records(stage, "bank") if r.get("kind") == "seed"]
+    scored = sorted([v for _, v in bank if v is not None])
+    if bank:
+        lines += ["", f"**bank**: {len(scored)}/{len(bank)} gates scored; "
+                  + (f"min {scored[0]:.4f}, median {st.median(scored):.4f}, max {scored[-1]:.4f}, "
+                     f"sd {st.pstdev(scored):.4f}; saved to LEMUR: "
+                     f"{sum(1 for r in _gate_records(stage, 'bank') if (r.get('lemur') or {}).get('status') == 'saved')}"
+                     if scored else "none scored")]
+        top = sorted([b for b in bank if b[1] is not None], key=lambda b: -b[1])[:5]
+        lines.append("top: " + ", ".join(f"{n} {v:.4f}" for n, v in top))
+    repeats: dict[str, list[float]] = {}
+    bank_scores = dict(bank)
+    for arm in ("noise_r0", "noise_r1", "noise_r2"):
+        for r in _gate_records(stage, arm):
+            if r.get("kind") == "seed":
+                repeats.setdefault(r.get("seed_name"), []).append(_score(r) or 0.0)
+    if repeats:
+        lines += ["", "**noise** (same gate, new seeds; bank score first where it exists):", "",
+                  "| gate | scores | mean | sd |", "|---|---|---|---|"]
+        for name, values in sorted(repeats.items()):
+            all_values = ([bank_scores[name]] if bank_scores.get(name) is not None else []) + values
+            lines.append(f"| {name} | {', '.join(f'{v:.3f}' for v in all_values)} | "
+                         f"{st.mean(all_values):.4f} | {st.pstdev(all_values):.4f} |")
+    loops = [a for a in ("loop_nosft", "loop_off", "loop_frozen", "loop_persist", "loop_stack")
+             if (root / a / "gate_store").is_dir()]
+    if loops:
+        lines += ["", "**outer loops** — per cycle: gate designs attempted / valid (scored) / saved; "
+                  "score mean and best of the valid designs; bank median for reference "
+                  + (f"{st.median(scored):.4f}" if scored else "n/a"), "",
+                  "| loop | cycle | designs | valid | saved | mean | best | > bank median |", "|---|---|---|---|---|---|---|---|"]
+        for arm in loops:
+            designs = [r for r in _gate_records(stage, arm) if r.get("kind") in ("llm", "pool")]
+            for cycle in sorted({r.get("outer_cycle") for r in designs if r.get("outer_cycle") is not None}):
+                group = [r for r in designs if r.get("outer_cycle") == cycle]
+                values = [v for v in (_score(r) for r in group) if v is not None]
+                saved = sum(1 for r in group if (r.get("lemur") or {}).get("status") == "saved")
+                above = sum(1 for v in values if scored and v > st.median(scored))
+                lines.append(f"| {arm} | {cycle} | {len(group)} | {len(values)} | {saved} | "
+                             f"{st.mean(values):.4f} | {max(values):.4f} | {above} |" if values else
+                             f"| {arm} | {cycle} | {len(group)} | 0 | 0 | — | — | 0 |")
+        for arm in ("loop_persist", "loop_stack"):
+            state_path = root / arm / "gate_store" / "persisted_gate.json"
+            if state_path.is_file():
+                state = json.loads(state_path.read_text(encoding="utf-8"))
+                lines.append("")
+                lines.append(f"{arm} persisted gate: {state.get('name')} (mean {state.get('mean', 0):.4f}); "
+                             f"promotions: {len(state.get('history') or [])}; "
+                             f"rejected: {len(state.get('rejected') or [])}")
+    return lines
+
+
+def _exam_section(exam: str, arms: dict, rows: list[dict], novel: list[dict]) -> list[str]:
+    from moe_experiments.analyze import contrast_line
+
+    lines: list[str] = []
+    v_arms = sorted(key for key in arms if key.startswith(f"{exam}/"))
+    if v_arms:
+        v_rounds = {0, 1, 2}
+        lines += ["", f"## {exam} — final test on V (48 never-used prompts × 3 sampling seed sets)", "",
+                  "Every contender re-measured from saved weights, no further training.", "",
+                  "| arm | valid (all) | NEW valid | mean acc (NEW) | yield (NEW) |", "|---|---|---|---|---|"]
+        for key in v_arms:
+            all_rows = [r for r in rows if r["arm"] == key and r["round"] in v_rounds]
+            new_rows = [r for r in novel if r["arm"] == key and r["round"] in v_rounds]
+            n = len(all_rows) or 1
+            new_acc = [r["accuracy"] for r in new_rows if r["accuracy"] is not None]
+            lines.append(
+                f"| {key} | {sum(r['accuracy'] is not None for r in all_rows)}/{len(all_rows)} | "
+                f"{len(new_acc)}/{len(new_rows)} | "
+                f"{(sum(new_acc) / len(new_acc)) if new_acc else 0:.4f} | {sum(new_acc) / n:.4f} |")
+        for title, table in (("all valid models", rows), ("NEW models only", novel)):
+            lines += ["", f"### v1 contrasts — {title}", "",
+                      "| contrast (A − B) | yield | valid | acc |", "|---|---|---|---|"]
+            for reference in (f"{exam}/frozen", f"{exam}/baseline_retrained"):
+                if reference not in arms:
+                    continue
+                for key in v_arms:
+                    if key in (f"{exam}/frozen", reference):
+                        continue
+                    line = contrast_line(table, f"{key.split('/')[1]} − {reference.split('/')[1]}",
+                                         key, reference, v_rounds)
+                    if line:
+                        lines.append(line)
+            if f"{exam}/q2_best" in arms and f"{exam}/native_loop" in arms:
+                line = contrast_line(table, "q2_best − native_loop", f"{exam}/q2_best",
+                                     f"{exam}/native_loop", v_rounds)
+                if line:
+                    lines.append(line)
+    return lines
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--plan", action="store_true")
+    parser.add_argument("--report", action="store_true")
+    parser.add_argument("--stages", default="p1")
+    parser.add_argument("--only", nargs="*")
+    parser.add_argument("--retries", type=int, default=1)
+    args = parser.parse_args()
+    arms = [arm for arm in plan() if arm.stage in set(args.stages.split(","))]
+    if args.only:
+        arms = [arm for arm in arms if f"{arm.stage}/{arm.name}" in set(args.only)]
+    if args.report:
+        print(write_report())
+        return
+    if args.plan:
+        for arm in arms:
+            state = "complete" if arm.complete() else "pending"
+            print(f"{arm.stage}/{arm.name:16s} [{state}] {arm.notes}\n    {' '.join(arm.args)}")
+        return
+    os.chdir(ROOT)
+    if any(arm.stage == "q2" for arm in arms):
+        # Every q2 candidate trains on one frozen pair set: q1's confirmed pairs.
+        count = snapshot_q1_pairs()
+        print(f"[GATEX] q2 pair snapshot: {count} confirmed pair(s) -> {PAIRS_SNAPSHOT}", flush=True)
+        if count == 0:
+            print("[GATEX] no confirmed pairs from q1; q2 not started", flush=True)
+            arms = [arm for arm in arms if arm.stage != "q2"]
+    run(arms, args.retries)
+
+
+if __name__ == "__main__":
+    main()

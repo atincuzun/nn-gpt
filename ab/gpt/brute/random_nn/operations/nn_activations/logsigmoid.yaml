@@ -1,0 +1,70 @@
+operation: torch.nn.LogSigmoid
+namespace: torch.nn
+group: Non-linear Activations (weighted sum, nonlinearity)
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.LogSigmoid.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.LogSigmoid/default
+    description: "Element-wise log of the logistic sigmoid: -log(1 + exp(-x)), computed stably."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "any, including 0"
+        shape: "[*]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "same as input"
+        shape: "[*]"
+    settings: {}
+    shape_rules:
+      - "output shape equals input shape for every rank, including 0-dim and empty tensors"
+    dtype_rules:
+      - "float16, bfloat16, float32, float64 verified on CPU"
+      - "integer, bool, and complex inputs rejected"
+    layout_rules:
+      - "any strided layout accepted"
+      - "non-contiguous input returns a contiguous output (verified 2-D transpose), unlike the stride-preserving elementwise ops"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "any tensor producer with a supported floating dtype"
+      consumers:
+        - "any consumer accepting negative real values"
+    representation:
+      rule_ids:
+        - elementwise_unary_same_shape
+        - logsigmoid_stable
+      notes: "Unary elementwise op with no settings and no inplace form. Output is <= 0 and approaches 0 for large positive x. The kernel is numerically stable for large negative x (verified x=-30 gives -30 rather than an overflow)."
+    witness:
+      inputs:
+        - "input: [-30, 0, 30] float32"
+      checks:
+        - "output is approximately [-30, -0.6931, -9.36e-14]"
+        - "output shape equals input shape"
+        - "output is finite for the tested extreme values"
+        - "gradient reaches input and is bounded by one"
+
+combination_notes:
+  - "LogSigmoid is the numerically stable log of Sigmoid; use it instead of log(sigmoid(x)) when composing with a log-probability loss."
+  - "It is shape-preserving and can sit between any compatible producer and consumer."
+  - "The output is non-positive; a following exponential recovers the sigmoid but may lose precision in half precision."
+  - "No inplace form, so no aliasing conflicts."
+
+open_questions:
+  - "CUDA, MPS, float8, and quantized behavior not tested; only a CPU build was available."
+  - "Second-order gradients and functorch/vmap/torch.compile behavior not tested."
+  - "Exact behavior at float16 extremes was not profiled beyond finiteness of moderate values."

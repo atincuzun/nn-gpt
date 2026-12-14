@@ -1,0 +1,153 @@
+operation: torch.nn.Linear
+namespace: torch.nn
+group: Linear Layers
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.Linear.html
+status: forward_operation
+
+lazy_form:
+  status: deferred
+  module: torch.nn.LazyLinear
+  reason: "Catalog section 7 defers all lazy modules because input sizes are known to the generator; LazyLinear is not represented as a separate operation."
+
+forms:
+  - id: torch.nn.Linear/batched
+    description: "Affine map of the last axis: y = x A^T + b, applied independently to every leading index tuple."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: ">= 2"
+        shape: "[..., in_features]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "same as input"
+        shape: "[..., out_features]"
+    settings:
+      in_features:
+        type: int
+        domain: ">= 1"
+      out_features:
+        type: int
+        domain: ">= 1"
+      bias:
+        type: bool
+        default: true
+    shape_rules:
+      - "last input axis must equal in_features"
+      - "last output axis equals out_features; every leading axis is unchanged"
+      - "no broadcasting is needed or performed on the leading axes"
+    dtype_rules:
+      - "float16, bfloat16, float32 and float64 verified on CPU"
+      - "parameters and input must share a floating dtype"
+      - "integer and bool inputs rejected; complex64 is accepted with a warning but is outside the real gate scope"
+    layout_rules:
+      - "any strided layout accepted; non-contiguous input verified"
+    effects:
+      alias: fresh
+      mutation: none
+      state:
+        - "weight of shape (out_features, in_features)"
+        - "bias of shape (out_features) when bias=true"
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "tensor whose last axis equals in_features"
+      consumers:
+        - "any consumer accepting last axis out_features"
+    representation:
+      rule_ids:
+        - linear_last_axis_affine
+        - linear_weight_shape
+      notes: "Bind in_features and out_features at construction. The module owns weight and optional bias; the operation itself is a fixed affine contraction over the last axis."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 4]"
+        - "module: torch.nn.Linear(4, 5)"
+      checks:
+        - "output shape [2, 3, 5]"
+        - "finite output"
+        - "gradient reaches weight and bias"
+        - "bias=false leaves only weight in parameters()"
+
+  - id: torch.nn.Linear/single
+    description: "Unbatched affine map from one in_features vector to one out_features vector."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "1"
+        shape: "[in_features]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "1"
+        shape: "[out_features]"
+    settings:
+      in_features:
+        type: int
+        domain: ">= 1"
+      out_features:
+        type: int
+        domain: ">= 1"
+      bias:
+        type: bool
+        default: true
+    shape_rules:
+      - "input length must equal in_features"
+      - "output length equals out_features"
+    dtype_rules:
+      - "same as the batched form"
+    layout_rules:
+      - "rank-1 strided tensor"
+    effects:
+      alias: fresh
+      mutation: none
+      state:
+        - "weight of shape (out_features, in_features)"
+        - "bias of shape (out_features) when bias=true"
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "one per-token vector of length in_features"
+      consumers:
+        - "consumers of a per-token vector of length out_features"
+    representation:
+      rule_ids:
+        - linear_last_axis_affine
+        - linear_single_vector
+      notes: "This is the per-token gate form; it is the rank-1 specialization of the batched form."
+    witness:
+      inputs:
+        - "input: float32[4]"
+        - "module: torch.nn.Linear(4, 5)"
+      checks:
+        - "output shape [5]"
+        - "output equals the batched result for the same vector"
+        - "gradient reaches weight and bias"
+
+combination_notes:
+  - "The producing operation must place in_features on the last axis; a transpose or flatten may be required upstream."
+  - "The rank-1 form is per-token and has token_mixing none; the batched form applies the same map independently to each leading index."
+  - "A downstream operation that expects out_features on the last axis can consume either form."
+  - "bias=false removes the bias parameter, so do not require a bias gradient in that configuration."
+  - "Linear owns parameters, so the same module instance cannot be used with two different in_features values."
+
+open_questions:
+  - "Complex input is accepted with a PyTorch warning and complex backward worked on CPU, but complex gate semantics are not defined and were not tested further."
+  - "CUDA, MPS, float8, quantized and sparse behavior not tested; only torch 2.12.0+cpu was available."
+  - "Second-order gradients and torch.compile/vmap behavior not tested."

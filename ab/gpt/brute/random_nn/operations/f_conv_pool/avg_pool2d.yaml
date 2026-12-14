@@ -1,0 +1,99 @@
+operation: torch.nn.functional.avg_pool2d
+namespace: torch.nn.functional
+group: Pooling functions
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.functional.avg_pool2d.html
+status: forward_operation
+forms:
+  - id: torch.nn.functional.avg_pool2d/default
+    description: Averages each 2-D pooling window with optional zero padding, ceil-mode extent, and padded-value counting.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: floating point or integer
+        rank: 3 or 4
+        shape: (N, C, H_in, W_in) or (C, H_in, W_in)
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: same as input
+        shape: (N, C, H_out, W_out) or (C, H_out, W_out)
+    settings:
+      kernel_size:
+        type: int or tuple of 2 ints
+        domain: each entry >= 1
+      stride:
+        type: int or tuple of 2 ints
+        default: kernel_size
+        domain: each entry >= 1; None means kernel_size
+      padding:
+        type: int or tuple of 2 ints
+        default: 0
+        domain: each entry >= 0 and <= kernel_size/2
+      ceil_mode:
+        type: bool
+        default: false
+        domain: True uses ceil for the output extent and may drop a trailing window that starts in the right padded region
+      count_include_pad:
+        type: bool
+        default: true
+        domain: True includes zero-padding in the averaging divisor
+      divisor_override:
+        type: int or None
+        default: null
+        domain: if set, used as the divisor instead of the window size; 0 is rejected (verified)
+    shape_rules:
+      - H_out = floor((H_in + 2*padding[0] - kernel_size[0])/stride[0] + 1)
+      - W_out = floor((W_in + 2*padding[1] - kernel_size[1])/stride[1] + 1)
+      - padding entries must be at most half of the corresponding kernel entry (verified RuntimeError otherwise)
+      - rank and channel axes are unchanged; the number of channels is preserved
+      - when ceil_mode=True, compute the extent with ceil and drop the last window if it would start in the right padded region
+      - output rank equals input rank
+    dtype_rules:
+      - float16, bfloat16, float32 and float64 verified on CPU
+      - int64 accepted on CPU and returns int64 (verified, undocumented); complex and bool rejected
+    layout_rules:
+      - dense strided input accepted; axis 1 is the channel axis
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real; integer input produces integer-valued means
+      gradient: differentiable for floating inputs; integer inputs are non-differentiable
+      data_dependent: false
+      token_mixing: fixed-window
+    needs:
+      producers:
+        - 'input: any tensor producer with rank 3 or 4 whose axis 1 is the channel axis'
+      consumers:
+        - activation, normalization, dropout, convolution, another pooling op, or reshape/flatten consumers that accept the reduced spatial extent
+    representation:
+      rule_ids:
+        - avg_pool2d_shape
+        - avg_pool2d_ceil_padding
+      notes: Encode kernel_size, stride, padding, ceil_mode and count_include_pad. The divisor is the window size unless divisor_override is set (2-D and 3-D only). The padding bound and ceil-mode drop rule are hard shape constraints.
+    witness:
+      inputs:
+        - float32[2, 3, 8, 8]
+        - kernel_size=3, stride=2, padding=1
+      checks:
+        - output shape [2, 3, 4, 4]
+        - output equals the mean of each window
+        - count_include_pad=False excludes padded zeros from the divisor
+        - padding = kernel_size/2 + 1 raises RuntimeError
+        - gradient reaches the input for floating input
+        - divisor_override=0 raises RuntimeError
+combination_notes:
+  - Pooling reduces the spatial extent; every downstream shape that depends on the spatial size must be updated from the output formula.
+  - Padding is implicit zero padding; if a reflected or replicated border is required, produce it with F.pad first.
+  - count_include_pad changes the divisor only when padding is non-zero; with padding=0 the setting has no effect.
+  - divisor_override replaces the per-window divisor; with it set, count_include_pad no longer changes the result.
+  - When the kernel covers the whole spatial extent, the operation becomes sequence-wide rather than a local fixed window.
+  - Length-1 tuples are accepted as an undocumented broadcast for kernel_size, stride, padding and dilation in the probed 2-D/3-D cases; the type field records the documented int-or-D-tuple form.
+open_questions:
+  - CUDA, MPS, float8, quantized dtypes, torch.compile, functorch/vmap, and second-order gradients were not tested; only a 2.12.0+cpu build was available.
+  - The exact integer arithmetic of avg_pool for integer inputs (truncation vs floor) is not documented; only one small case was probed.
+  - Non-contiguous and channels_last layouts were not exhaustively probed.

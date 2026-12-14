@@ -1,0 +1,73 @@
+operation: concatenate
+namespace: torch
+group: Indexing, Slicing, Joining, Mutating Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.concatenate.html
+status: forward_operation
+verified_against: torch 2.12.0+cpu CPU runtime probe; PyTorch 2.12 docs
+forms:
+- id: torch.concatenate/alias_cat
+  description: Alias of torch.cat with the parameter name axis and a positional out argument.
+  inputs:
+  - name: tensors
+    kind: tensor_sequence
+    dtype: same dtype after promotion
+    rank: same rank
+    shape: '[...]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: promoted dtype of all inputs
+    rank: same as inputs
+    shape: '[... with axis extent summed]'
+  settings:
+    axis:
+      type: int
+      default: 0
+      domain: '[-rank, rank-1]'
+  shape_rules:
+  - identical shape and promotion rules as torch.cat
+  - axis is the cat dimension; out is accepted positionally in the signature
+  - output axis extent is the sum of input extents
+  dtype_rules:
+  - joint dtype promotion, same as cat
+  layout_rules:
+  - fresh contiguous output unless out= is supplied
+  effects:
+    alias: fresh
+    mutation: none by default; out= destination when supplied
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: false
+    token_mixing: none
+    role_axis_change: 'same as cat: axis role preserved and summed; other roles positional'
+  needs:
+    producers:
+    - same as cat
+    consumers:
+    - same as cat
+  representation:
+    rule_ids:
+    - shape_axis_roles
+    - shape_broadcast_join
+    - shape_alias_effect
+    notes: 'Registry entry: alias of cat with axis/out naming. Share the cat descriptor and record the parameter alias.'
+  witness:
+    inputs:
+    - 'tensors: two float32[2, 2] tensors'
+    - axis=1
+    checks:
+    - output shape is [2, 4]
+    - axis and dim select the same behavior
+    - out= fills the supplied destination
+combination_notes:
+- concatenate is exactly cat in 2.12 (docs); the only difference is the axis keyword and positional out.
+- A binding that requires the keyword dim must not be routed to concatenate without a parameter-name translation.
+- Downstream shape rules are identical to cat.
+open_questions:
+- The alias may disappear in a later build; no removal timeline is stated.
+- Sparse, quantized, and CUDA behavior was not tested.
+- Whether out is keyword-accepted as well as positional was not probed.

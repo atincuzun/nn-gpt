@@ -1,0 +1,163 @@
+operation: torch.nn.RNNCell
+namespace: torch.nn
+group: Recurrent Layers
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.nn.RNNCell.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.RNNCell/batched
+    description: "One Elman RNN step over a batch of tokens: h' = nonlinearity(x W_ih^T + b_ih + h W_hh^T + b_hh)."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "2"
+        shape: "(N, input_size)"
+        required: true
+      - name: hidden
+        kind: tensor
+        dtype: float
+        rank: "2"
+        shape: "(N, hidden_size)"
+        required: false
+    outputs:
+      - name: h_prime
+        kind: tensor
+        dtype: float
+        rank: "2"
+        shape: "(N, hidden_size)"
+    settings:
+      input_size:
+        type: int
+        domain: ">= 1"
+      hidden_size:
+        type: int
+        domain: ">= 1"
+      bias:
+        type: bool
+        default: true
+      nonlinearity:
+        type: str
+        domain: "'tanh' or 'relu'"
+        default: tanh
+    shape_rules:
+      - "input rank must be 2"
+      - "last input axis must equal input_size"
+      - "hidden defaults to zeros when omitted and must have last axis hidden_size"
+      - "no sequence axis is accepted; 3D input raises ValueError (verified)"
+      - "output rank and batch extent match input"
+    dtype_rules:
+      - "input, hidden, and parameters must share dtype and device"
+      - "floating point only; integer input raises ValueError"
+      - "float32, float64, float16, and bfloat16 verified on CPU in torch 2.12.0+cpu"
+    layout_rules:
+      - "any strided 2D layout accepted; non-contiguous input verified on CPU"
+      - "output is a fresh contiguous tensor"
+    effects:
+      alias: fresh
+      mutation: none
+      state:
+        - "parameters: weight_ih, weight_hh, bias_ih, bias_hh"
+        - "hidden is an input, not a persistent buffer"
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "input last axis equals input_size"
+        - "hidden last axis equals hidden_size"
+      consumers:
+        - "output has last axis hidden_size and can feed the next cell step"
+    representation:
+      rule_ids:
+        - rnn_cell_batched
+      notes: "Encode as a per-token operation with no sequence axis; one invocation equals one recurrent step."
+    witness:
+      inputs:
+        - "input: float32[3, 4]; hidden omitted; RNNCell(4, 6, nonlinearity='relu')"
+      checks:
+        - "output shape [3, 6]"
+        - "output is finite"
+        - "gradient reaches weight_ih and weight_hh"
+
+  - id: torch.nn.RNNCell/unbatched
+    description: "One Elman RNN step over a single token."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "1"
+        shape: "(input_size)"
+        required: true
+      - name: hidden
+        kind: tensor
+        dtype: float
+        rank: "1"
+        shape: "(hidden_size)"
+        required: false
+    outputs:
+      - name: h_prime
+        kind: tensor
+        dtype: float
+        rank: "1"
+        shape: "(hidden_size)"
+    settings:
+      input_size:
+        type: int
+        domain: ">= 1"
+      hidden_size:
+        type: int
+        domain: ">= 1"
+      bias:
+        type: bool
+        default: true
+      nonlinearity:
+        type: str
+        domain: "'tanh' or 'relu'"
+        default: tanh
+    shape_rules:
+      - "input rank must be 1"
+      - "hidden defaults to zeros and must have length hidden_size"
+      - "output rank is 1 with length hidden_size"
+    dtype_rules:
+      - "same dtype/device rules as the batched form"
+    layout_rules:
+      - "any strided 1D layout accepted"
+    effects:
+      alias: fresh
+      mutation: none
+      state:
+        - "parameters: weight_ih, weight_hh, bias_ih, bias_hh"
+        - "hidden is an input, not a persistent buffer"
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "input length equals input_size"
+      consumers:
+        - "output length hidden_size and can feed the next cell step"
+    representation:
+      rule_ids:
+        - rnn_cell_unbatched
+      notes: "The 1D form is separate because the docs list both (batch, hidden_size) and (hidden_size) shapes."
+    witness:
+      inputs:
+        - "input: float32[4]; RNNCell(4, 6)"
+      checks:
+        - "output shape [6]"
+        - "output is finite"
+
+combination_notes:
+  - "This operation mixes no tokens; sequence-level behavior is built by feeding h' back as hidden."
+  - "Input rank and hidden rank must match: 1D with 1D, 2D with 2D."
+  - "3D input is rejected, so a sequence axis must be looped outside the cell."
+
+open_questions:
+  - "No unrestricted-shape behavior remains: only 1D and 2D inputs were accepted in torch 2.12.0+cpu."

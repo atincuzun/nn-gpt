@@ -1,0 +1,129 @@
+operation: all
+namespace: torch
+group: Reduction Ops
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.all.html
+status: forward_operation
+forms:
+- id: torch.all/global
+  description: Tests whether every element of the flattened input is truthy.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: any dtype
+    rank: '>= 0'
+    shape: '[*]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: bool (uint8 for uint8 input)
+    rank: 0; [1]*input.rank when keepdim=True without dim
+    shape: '[]'
+  settings:
+    keepdim:
+      type: bool
+      default: false
+    out:
+      type: tensor or tuple of tensors or null
+      default: null
+  shape_rules:
+  - With no dim the whole input is reduced to a 0-D tensor
+  - keepdim=True without dim is accepted on 2.12 CPU and returns shape [1]*input.rank
+  dtype_rules:
+  - Output dtype is bool for every input dtype except uint8, which returns uint8
+  - NaN is truthy; an empty input returns True (identity)
+  layout_rules:
+  - any strided layout accepted
+  effects:
+    alias: fresh
+    mutation: out= destination (optional)
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: mask
+    gradient: non-differentiable
+    data_dependent: boolean value depends on every input element
+    token_mixing: sequence-wide
+  needs:
+    producers: []
+    consumers:
+    - boolean scalar; cast uint8 outputs before using them as a mask
+  representation:
+    rule_ids:
+    - reduction_all_global
+    notes: Record the uint8 output-dtype exception and the undocumented keepdim-without-dim shape.
+  witness:
+    inputs:
+    - 'input: bool[2,2] = [[True, True], [True, False]]'
+    - 'input: uint8[2] = [1, 0]'
+    checks:
+    - torch.all(input) returns 0-D False
+    - uint8 input returns dtype uint8
+    - empty bool input returns True
+- id: torch.all/dim
+  description: Tests whether every element along each reduced slice is truthy.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: any dtype
+    rank: '>= 0'
+    shape: '[*]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: bool (uint8 for uint8 input)
+    rank: same as input with reduced dims removed or size 1
+    shape: '[*]'
+  settings:
+    dim:
+      type: int or tuple of ints
+      required: true
+    keepdim:
+      type: bool
+      default: false
+    out:
+      type: tensor or tuple of tensors or null
+      default: null
+  shape_rules:
+  - Reduces the selected dim or tuple of dims
+  - keepdim=True keeps each reduced dim with size 1
+  dtype_rules:
+  - Output dtype follows the same bool/uint8 rule as the global form
+  - 'dim=() reduces nothing: the output keeps the input shape (verified with and without keepdim)'
+  layout_rules:
+  - any strided layout accepted
+  effects:
+    alias: fresh
+    mutation: out= destination (optional)
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: mask
+    gradient: non-differentiable
+    data_dependent: boolean values depend on data
+    token_mixing: sequence-wide
+  needs:
+    producers: []
+    consumers:
+    - mask with reduced rank; keepdim is needed to broadcast with the input
+  representation:
+    rule_ids:
+    - reduction_all_dim
+    notes: Encode dim as a tuple internally and record keepdim; empty-tuple dim is a no-op for this op.
+  witness:
+    inputs:
+    - 'input: bool[2,2] = [[True, True], [True, False]]'
+    checks:
+    - dim=1 returns [True, False]
+    - dim=1, keepdim=True returns [[True], [False]]
+    - dim=() returns the input mask unchanged
+combination_notes:
+- keepdim must be preserved when the mask is broadcast with the unreduced tensor
+- uint8 output is not a bool mask; consumers that require bool need an explicit cast
+- dim=() is a no-op here, unlike amax/amin where dim=() reduces all dimensions
+- empty slices have identity True, so all() on an empty reduced dim is True
+open_questions:
+- Docs do not document keepdim without dim; 2.12 CPU accepts it and returns an all-ones rank-preserving shape
+- dim=() semantics are not documented and differ across reduction ops
+- CUDA behavior for keepdim-without-dim and dim=() was not verified

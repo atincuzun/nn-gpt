@@ -1,0 +1,129 @@
+operation: any
+namespace: torch
+group: Reduction Ops
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.any.html
+status: forward_operation
+forms:
+- id: torch.any/global
+  description: Tests whether any element of the flattened input is truthy.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: any dtype
+    rank: '>= 0'
+    shape: '[*]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: bool (uint8 for uint8 input)
+    rank: 0; [1]*input.rank when keepdim=True without dim
+    shape: '[]'
+  settings:
+    keepdim:
+      type: bool
+      default: false
+    out:
+      type: tensor or tuple of tensors or null
+      default: null
+  shape_rules:
+  - With no dim the whole input is reduced to a 0-D tensor
+  - keepdim=True without dim is accepted on 2.12 CPU and returns shape [1]*input.rank
+  dtype_rules:
+  - Output dtype is bool for every input dtype except uint8, which returns uint8
+  - NaN is truthy; an empty input returns False (identity)
+  layout_rules:
+  - any strided layout accepted
+  effects:
+    alias: fresh
+    mutation: out= destination (optional)
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: mask
+    gradient: non-differentiable
+    data_dependent: boolean value depends on every input element
+    token_mixing: sequence-wide
+  needs:
+    producers: []
+    consumers:
+    - boolean scalar; cast uint8 outputs before using them as a mask
+  representation:
+    rule_ids:
+    - reduction_any_global
+    notes: Mirror all() with the False identity and the same uint8 exception.
+  witness:
+    inputs:
+    - 'input: bool[2,2] = [[False, False], [False, True]]'
+    - 'input: bool[0] = []'
+    checks:
+    - torch.any(input) returns 0-D True
+    - empty bool input returns False
+    - uint8 input returns dtype uint8
+- id: torch.any/dim
+  description: Tests whether any element along each reduced slice is truthy.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: any dtype
+    rank: '>= 0'
+    shape: '[*]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: bool (uint8 for uint8 input)
+    rank: same as input with reduced dims removed or size 1
+    shape: '[*]'
+  settings:
+    dim:
+      type: int or tuple of ints
+      required: true
+    keepdim:
+      type: bool
+      default: false
+    out:
+      type: tensor or tuple of tensors or null
+      default: null
+  shape_rules:
+  - Reduces the selected dim or tuple of dims
+  - keepdim=True keeps each reduced dim with size 1
+  - 'dim=() reduces nothing: the output keeps the input shape (verified with and without keepdim)'
+  dtype_rules:
+  - Output dtype follows the same bool/uint8 rule as the global form
+  layout_rules:
+  - any strided layout accepted
+  effects:
+    alias: fresh
+    mutation: out= destination (optional)
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: mask
+    gradient: non-differentiable
+    data_dependent: boolean values depend on data
+    token_mixing: sequence-wide
+  needs:
+    producers: []
+    consumers:
+    - mask with reduced rank; keepdim is needed to broadcast with the input
+  representation:
+    rule_ids:
+    - reduction_any_dim
+    notes: Empty reduced slices have identity False.
+  witness:
+    inputs:
+    - 'input: bool[2,2] = [[False, False], [False, True]]'
+    checks:
+    - dim=1 returns [False, True]
+    - dim=1, keepdim=True returns [[False], [True]]
+    - dim=() returns the input mask unchanged
+combination_notes:
+- keepdim must be preserved when the mask is broadcast with the unreduced tensor
+- uint8 output is not a bool mask
+- dim=() is a no-op here, unlike amax/amin
+- empty slices have identity False
+open_questions:
+- Docs do not document keepdim without dim; 2.12 CPU accepts it
+- dim=() semantics are not documented and differ across reduction ops
+- CUDA behavior was not verified

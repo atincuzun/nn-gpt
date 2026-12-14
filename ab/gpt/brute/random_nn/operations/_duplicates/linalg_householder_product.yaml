@@ -1,0 +1,145 @@
+operation: torch.linalg.householder_product
+namespace: torch.linalg
+group: BLAS and LAPACK Operations
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.linalg.householder_product.html
+status: forward_operation
+
+forms:
+  - id: torch.linalg.householder_product/default
+    description: "Reconstructs the first n columns of a product of Householder matrices from packed reflectors (A, tau)."
+    inputs:
+      - name: A
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "[..., m, n] packed reflector data"
+        required: true
+      - name: tau
+        kind: tensor
+        dtype: "same as A"
+        rank: "one less than A"
+        shape: "[..., k] with k <= n"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as A"
+        rank: "same as A"
+        shape: "[..., m, n]"
+    settings: {}
+    shape_rules:
+      - "A must have m >= n; m < n raises (verified)"
+      - "tau must have one dimension less than A and a last-axis length k <= n"
+      - "a tau length shorter than min(m, n) is accepted and uses only the first k reflectors (verified for k = 0, 1, 2, 3 with A [5, 3])"
+      - "all leading axes are batch axes and are preserved"
+      - "output has the same shape as A"
+    dtype_rules:
+      - "float32, float64, complex64 and complex128 are supported"
+      - "integer, float16 and bfloat16 are rejected by the CPU orgqr kernel (verified)"
+      - "complex input uses the unitary Householder convention with conjugate transposes"
+    layout_rules:
+      - "the last two axes are the matrix; leading axes are batch"
+      - "A is interpreted as packed reflector storage, not as an ordinary dense matrix"
+      - "any strided layout is accepted; output is fresh"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "torch.geqrf"
+      consumers: []
+    representation:
+      rule_ids:
+        - householder_shape
+        - householder_packed
+        - householder_grad_nan
+      notes: "Encode the m >= n and k <= n constraints, the packed-reflector input contract, and the gradient NaN warning."
+    witness:
+      inputs:
+        - "A: float32[5, 3] packed from geqrf"
+        - "tau: float32[3] from the same geqrf call"
+      checks:
+        - "output shape [5, 3]"
+        - "output approximates the Q factor of torch.linalg.qr"
+        - "gradient reaches A and tau"
+      failure_checks:
+        - "A [3, 5] raises because m < n (verified)"
+        - "gradient can contain NaN when tau_i equals 1 / ||a_i||^2 (documented warning)"
+
+  - id: torch.linalg.householder_product/out
+    description: "Same reconstruction with a caller-provided output tensor."
+    inputs:
+      - name: A
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "[..., m, n]"
+        required: true
+      - name: tau
+        kind: tensor
+        dtype: "same as A"
+        rank: "one less than A"
+        shape: "[..., k] with k <= n"
+        required: true
+      - name: out
+        kind: tensor
+        dtype: "same as A"
+        rank: "same as A"
+        shape: "[..., m, n]"
+        required: true
+    outputs:
+      - name: out
+        kind: tensor
+        dtype: "same as A"
+        rank: "same as A"
+        shape: "[..., m, n]"
+    settings: {}
+    shape_rules:
+      - "same as torch.linalg.householder_product/default; out must match A's shape"
+    dtype_rules:
+      - "out dtype must equal A's dtype"
+    layout_rules:
+      - "out may be any strided tensor of the exact shape; its storage is written in place"
+    effects:
+      alias: "alias of an input"
+      mutation: "out= destination"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "torch.geqrf"
+      consumers: []
+    representation:
+      rule_ids:
+        - householder_out
+      notes: "Model out as a destination port; the returned tensor aliases out."
+    witness:
+      inputs:
+        - "A: float64[2, 4, 3]"
+        - "tau: float64[2, 3]"
+        - "out: float64[2, 4, 3]"
+      checks:
+        - "returned tensor is out"
+        - "out contains the reconstructed Q columns"
+
+combination_notes:
+  - "A and tau must come from the same geqrf call; mixing them across calls produces a meaningless unitary product."
+  - "The output is not a complete orthogonal matrix unless m = n and k = n."
+  - "orgqr is an alias of this operation and inherits the same constraints."
+  - "Autograd is implemented, but it is only well-defined when tau_i != 1 / ||a_i||^2 for every reflector."
+
+open_questions:
+  - "The precise numerical tolerance at which m < n or k > n is enforced was not characterized beyond the verified shape checks."
+  - "The exact behavior of the backward pass for complex inputs was not measured."

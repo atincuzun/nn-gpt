@@ -1,0 +1,70 @@
+operation: torch.tril
+namespace: torch
+group: Other Operations
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.tril.html
+status: forward_operation
+
+forms:
+  - id: torch.tril/default
+    description: "Zeros the elements above a selected diagonal of the last two dimensions."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "any"
+        rank: ">= 2"
+        shape: "[..., r, c]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "same as input"
+    settings:
+      diagonal:
+        type: int
+        default: 0
+      out:
+        type: "tensor or None"
+        default: null
+    shape_rules:
+      - "input must have at least 2 dimensions; 1-D and 0-D inputs raise RuntimeError"
+      - "the last two dimensions form the matrix; leading dimensions are batched"
+      - "output shape always equals input shape"
+    dtype_rules:
+      - "dtype is preserved; complex and integer dtypes are supported"
+    layout_rules:
+      - "fresh strided tensor; masked entries are zero"
+    effects:
+      alias: fresh
+      mutation: "none (out= destination when out is provided)"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "2-D or batched matrix"
+      consumers: []
+    representation:
+      rule_ids:
+        - tril_rule
+      notes: "Keeps entries with column index <= row index + diagonal. Equivalent to applying a lower-triangular mask."
+    witness:
+      inputs:
+        - "input: float32[3, 4], diagonal: 0"
+      checks:
+        - "output shape [3, 4]"
+        - "entries above the main diagonal are zero"
+        - "diagonal=-1 also zeros the main diagonal"
+        - "int32 input preserves int32"
+        - "a 1-D input raises RuntimeError"
+
+combination_notes:
+  - "Acts independently on each batched matrix; it does not mix batch or token axes."
+  - "out= is rejected when the input requires grad."
+
+open_questions: []

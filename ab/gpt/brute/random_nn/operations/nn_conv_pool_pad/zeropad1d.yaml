@@ -1,0 +1,71 @@
+operation: torch.nn.ZeroPad1d
+namespace: torch.nn
+group: Padding Layers
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.nn.ZeroPad1d.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.ZeroPad1d/default
+    description: Pads the trailing axis with zeros, or crops it when padding is negative.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "floating point, integer, or complex64"
+        rank: ">= 1 (docs document 2 or 3)"
+        shape: "(C, W_in) or (N, C, W_in); F.pad accepts higher ranks"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "(..., W_out) with W_out = W_in + padding[0] + padding[1]"
+    settings:
+      padding:
+        type: "int or tuple[int]"
+        domain: "documented 1-D form is int or 2-tuple; even-length 4-/6-tuples pad additional trailing axes"
+    shape_rules:
+      - "the documented 2-tuple pads (left, right) on the last axis"
+      - "an int pads left and right by the same amount"
+      - "negative padding crops; the resulting axis length must be non-negative"
+      - "a longer even-length tuple pads extra trailing axes"
+    dtype_rules:
+      - "float16, bfloat16, float32, float64, int32, int64, complex64 verified"
+      - "the fill is the scalar zero matching the input dtype"
+    layout_rules:
+      - "any strided layout accepted; the result is a fresh dense copy even when padding is zero"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "any tensor whose last axis is the intended padded axis"
+      consumers:
+        - "ops that expect the new last-axis length"
+    representation:
+      rule_ids:
+        - zeropad1d_shape
+        - pad_tuple_axis_map
+      notes: "Equivalent to ConstantPad1d with value 0.0; verified equal on the same input. Pin the documented int or 2-tuple form."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 10]"
+      checks:
+        - "ZeroPad1d((1, 2)) -> float32[2, 3, 13]"
+        - "output equals ConstantPad1d((1, 2), 0.0)"
+        - "gradient reaches the input interior"
+
+combination_notes:
+  - "Changes only the last-axis length; downstream shapes must be recomputed."
+  - "Longer tuples pad extra axes, including channels."
+  - "Negative padding crops."
+
+open_questions:
+  - "Higher rank and 4-/6-tuple padding are accepted by 2.12 but undocumented for this module."

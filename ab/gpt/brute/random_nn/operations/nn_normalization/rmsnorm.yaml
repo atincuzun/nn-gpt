@@ -1,0 +1,154 @@
+operation: torch.nn.RMSNorm
+namespace: torch.nn
+group: Normalization Layers
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.RMSNorm.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.RMSNorm/default
+    description: "Divides each element by the root mean square of the trailing normalized axes, then applies an optional per-element weight; no mean subtraction and no bias."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: ">= len(normalized_shape)"
+        shape: "(*, normalized_shape)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "same as input"
+        shape: "(*, normalized_shape)"
+    settings:
+      normalized_shape:
+        type: "int, list of int, or torch.Size"
+        domain: "every entry >= 1; an int is treated as a one-element shape"
+      eps:
+        type: "float or None"
+        default: null
+        domain: "None selects the machine epsilon of the computation type: float32 eps for float16, bfloat16 and float32; float64 eps for float64"
+      elementwise_affine:
+        type: bool
+        default: true
+    shape_rules:
+      - "the trailing axes of the input must exactly equal normalized_shape"
+      - "the input rank may equal len(normalized_shape)"
+      - "a trailing-shape mismatch raises RuntimeError"
+      - "output shape equals input shape"
+    dtype_rules:
+      - "float16, bfloat16, float32 and float64 accepted on CPU"
+      - "the module weight defaults to float32; a float64 input with a float32 weight emits a warning and falls back instead of raising"
+      - "complex64 input is accepted and produces complex64 output (verified; semantics undocumented)"
+      - "integer input rejected"
+    layout_rules:
+      - "dense strided input; trailing shape must match normalized_shape"
+    effects:
+      alias: fresh
+      mutation: none
+      state:
+        - "weight if elementwise_affine"
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: "none when normalized_shape covers only token-internal axes; sequence-wide if normalized_shape includes a sequence axis"
+    needs:
+      producers:
+        - "tensor whose trailing axes match normalized_shape"
+      consumers:
+        - "any consumer accepting the same shape and dtype"
+    representation:
+      rule_ids:
+        - rms_norm_module
+      notes: "Only one affine parameter (weight); there is no bias attribute. The epsilon is added to the mean square before the square root, inside the denominator."
+    witness:
+      inputs:
+        - "input: float32[2, 5, 3]"
+        - "normalized_shape: 3"
+      checks:
+        - "output shape [2, 5, 3]"
+        - "output matches x / sqrt(mean(x^2 over trailing axes) + eps) * weight"
+        - "gradient reaches input and weight"
+        - "module has no bias parameter"
+
+  - id: torch.nn.functional.rms_norm/default
+    description: "Functional RMS normalization with explicit normalized_shape, optional weight and optional eps."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: ">= len(normalized_shape)"
+        shape: "(*, normalized_shape)"
+        required: true
+      - name: weight
+        kind: "tensor or None"
+        dtype: same as input
+        rank: "same as normalized_shape"
+        shape: "normalized_shape"
+        required: false
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "same as input"
+        shape: "(*, normalized_shape)"
+    settings:
+      normalized_shape:
+        type: "list of int"
+        domain: "every entry >= 1"
+      eps:
+        type: "float or None"
+        default: null
+        domain: "None selects the machine epsilon of the computation type"
+    shape_rules:
+      - "the trailing axes of the input must exactly equal normalized_shape"
+      - "weight, when given, must have shape normalized_shape"
+    dtype_rules:
+      - "floating point and complex64 inputs accepted; weight must share the input dtype"
+      - "mixed input/weight dtypes warn and fall back instead of raising"
+      - "integer input rejected"
+    layout_rules:
+      - "dense strided input; trailing shape must match"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: "none when normalized_shape covers only token-internal axes; sequence-wide if normalized_shape includes a sequence axis"
+    needs:
+      producers:
+        - "tensor whose trailing axes match normalized_shape"
+      consumers:
+        - "any consumer accepting the same shape and dtype"
+    representation:
+      rule_ids:
+        - rms_norm_functional
+      notes: "The functional takes the weight explicitly; weight=None is equivalent to elementwise_affine=false."
+    witness:
+      inputs:
+        - "input: float32[2, 5, 3]"
+        - "normalized_shape: [3]"
+        - "weight: float32[3] ones"
+      checks:
+        - "output shape [2, 5, 3]"
+        - "output equals the module form with elementwise_affine=true"
+        - "gradient reaches input and weight"
+
+combination_notes:
+  - "RMSNorm has no mean subtraction and no bias, so it is not a drop-in replacement for LayerNorm."
+  - "Putting a sequence axis inside normalized_shape mixes all tokens along that axis; per-token use must restrict normalized_shape to token-internal axes."
+  - "eps=None gives a dtype-dependent default, so the numeric result depends on the computation dtype even with identical weights."
+  - "The module has a single weight tensor; affine parameters that assume a bias must add one separately."
+  - "The warning-and-fallback path for mixed input/weight dtype differs from BatchNorm and LayerNorm, which raise."
+
+open_questions:
+  - "Complex64 input is accepted and produces complex64 output; the intended complex semantics are not documented."
+  - "The mixed input/weight dtype path only warns; whether it always avoids fused kernels and how that affects gradients is not documented."
+  - "CUDA, fused-kernel selection, float8, and quantized behavior not tested; only a CPU build was available."
+  - "Second-order gradients and functorch/vmap/torch.compile behavior not tested."

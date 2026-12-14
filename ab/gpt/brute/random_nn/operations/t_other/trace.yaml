@@ -1,0 +1,69 @@
+operation: torch.trace
+namespace: torch
+group: Other Operations
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.trace.html
+status: forward_operation
+
+forms:
+  - id: torch.trace/default
+    description: "Sums the main diagonal of a 2-D matrix."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "numeric or complex; bool is rejected"
+        rank: "2"
+        shape: "[r, c]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "input dtype, or int64 for integral/bool input"
+        rank: "0"
+        shape: "[]"
+    settings:
+      out:
+        type: "tensor or None"
+        default: null
+    shape_rules:
+      - "input must be exactly 2-D; 1-D and 3-D inputs raise RuntimeError"
+      - "the matrix may be rectangular; the sum runs over min(r, c) diagonal entries"
+      - "output is a 0-D scalar tensor"
+    dtype_rules:
+      - "floating and complex dtypes are preserved"
+      - "integral inputs produce int64 output; bool input raises NotImplementedError"
+    layout_rules:
+      - "strided; fresh 0-D output unless out= is provided"
+    effects:
+      alias: fresh
+      mutation: "none (out= destination when out is provided)"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: "sequence-wide across diagonal positions"
+    needs:
+      producers:
+        - "2-D matrix"
+      consumers: []
+    representation:
+      rule_ids:
+        - trace_rule
+      notes: "Equivalent to torch.diagonal(input).sum() for a 2-D input. Integral inputs are promoted to int64, so int32 does not stay int32; bool is not supported."
+    witness:
+      inputs:
+        - "input: float32[3, 4]"
+      checks:
+        - "output shape []"
+        - "equals the sum of the first three diagonal entries"
+        - "int32 input yields int64"
+        - "complex64 input yields complex64"
+        - "bool input raises NotImplementedError"
+        - "a 3-D input raises RuntimeError"
+
+combination_notes:
+  - "Only the main diagonal is used; use torch.diagonal with an offset for other diagonals."
+  - "out= is rejected when the input requires grad."
+
+open_questions: []

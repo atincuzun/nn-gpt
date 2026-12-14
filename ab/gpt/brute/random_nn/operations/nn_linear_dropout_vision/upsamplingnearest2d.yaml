@@ -1,0 +1,143 @@
+operation: torch.nn.UpsamplingNearest2d
+namespace: torch.nn
+group: Vision Layers
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.UpsamplingNearest2d.html
+status: forward_operation
+
+lazy_form:
+  status: none
+  module: null
+  reason: "No lazy variant exists; UpsamplingNearest2d is a deprecated wrapper around Upsample with mode='nearest'."
+
+forms:
+  - id: torch.nn.UpsamplingNearest2d/default
+    description: "Deprecated rank-4 nearest-neighbor upsampling with an explicit size or scale factor."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "4"
+        shape: "(N, C, H, W)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "4"
+        shape: "(N, C, H_out, W_out)"
+    settings:
+      size:
+        type: "int or tuple[int, int] or None"
+        default: "none"
+        domain: "exactly one of size and scale_factor must be set"
+      scale_factor:
+        type: "float or tuple[float, float] or None"
+        default: "none"
+        domain: "positive; exactly one of size and scale_factor must be set"
+    shape_rules:
+      - "output H and W equal size when size is given"
+      - "otherwise output H = floor(H * scale_factor) and W = floor(W * scale_factor)"
+      - "channel count and batch size are unchanged"
+    dtype_rules:
+      - "float16, bfloat16, float32 and float64 verified on CPU"
+      - "integer, bool and complex inputs rejected"
+    layout_rules:
+      - "any strided layout accepted; a fresh output is returned"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "rank-4 NCHW tensor"
+      consumers:
+        - "consumers expecting the enlarged H and W"
+    representation:
+      rule_ids:
+        - upsamplingnearest2d_deprecated
+        - upsample_floor_scale
+      notes: "Equivalent to Upsample(mode='nearest'). The class is deprecated in favor of functional interpolate; keep it only for catalog completeness."
+    witness:
+      inputs:
+        - "input: float32[1, 1, 2, 2] containing [[1,2],[3,4]]"
+        - "scale_factor=2"
+      checks:
+        - "output shape [1, 1, 4, 4]"
+        - "output matches the documented nearest replication"
+        - "size=(6, 8) gives exactly [1, 1, 6, 8]"
+        - "gradient reaches the input"
+
+  - id: torch.nn.UpsamplingNearest2d/rank_3_undocumented
+    description: "Verified but undocumented rank-3 nearest upsampling inherited from Upsample's nearest mode."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "3"
+        shape: "(N, C, W)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "3"
+        shape: "(N, C, W_out)"
+    settings:
+      size:
+        type: "int or None"
+        default: "none"
+        domain: "exactly one of size and scale_factor"
+      scale_factor:
+        type: "float or None"
+        default: "none"
+        domain: "positive"
+    shape_rules:
+      - "the docs state rank 4 only, but the inherited nearest path accepts rank 3"
+      - "output W equals size or floor(W * scale_factor)"
+    dtype_rules:
+      - "same as the default form"
+    layout_rules:
+      - "any strided layout accepted"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "rank-3 tensor"
+      consumers:
+        - "consumers expecting the enlarged trailing axis"
+    representation:
+      rule_ids:
+        - upsamplingnearest2d_deprecated
+        - upsample_mode_rank
+      notes: "Do not prefer this form; it exists because the installed implementation accepts it despite the 4D documentation."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 4]"
+        - "scale_factor=2"
+      checks:
+        - "output shape [2, 3, 8]"
+
+combination_notes:
+  - "This is a deprecated spelling of Upsample(mode='nearest'); prefer the Upsample form or functional interpolate for new wiring."
+  - "Only nearest resampling is available; there is no align_corners or recompute_scale_factor setting."
+  - "Spatial sizes change but channels and batch size do not."
+  - "The 3D form is undocumented and may disappear when the deprecated class is removed."
+
+open_questions:
+  - "High risk: the docs specify 4D input only, but 3D input works today; the intended lifetime of that behavior is unknown."
+  - "The class is deprecated; removal timing in a future PyTorch release is unknown."
+  - "CUDA, MPS, channels_last and float8 behavior not tested; only torch 2.12.0+cpu was available."

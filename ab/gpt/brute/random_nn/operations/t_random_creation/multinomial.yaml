@@ -1,0 +1,165 @@
+operation: torch.multinomial
+namespace: torch
+group: Random sampling
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.multinomial.html
+status: forward_operation
+
+forms:
+  - id: torch.multinomial/default
+    description: "Samples category indices from one or more rows of non-negative weights."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "floating; not integer"
+        rank: "1 or 2"
+        shape: '[C] or [N, C]'
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "int64"
+        rank: "1 or 2"
+        shape: '[num_samples] for a 1-D input, or [N, num_samples] for a 2-D input'
+    settings:
+      num_samples:
+        type: int
+        domain: ">= 1"
+      replacement:
+        type: bool
+        default: false
+      generator:
+        type: torch.Generator
+        default: "None (global default generator)"
+        requirement: "use an explicitly seeded generator; otherwise the global RNG state is consumed"
+      in_place_form:
+        value: none
+      like_form:
+        value: none
+    shape_rules:
+      - "1-D input produces a 1-D output of length num_samples"
+      - "2-D input produces [N, num_samples]"
+      - "3-D and higher input are rejected"
+    dtype_rules:
+      - "input must be float16, bfloat16, float32, or float64"
+      - "integer input is rejected"
+      - "input values must be finite, non-negative, and have a non-zero row sum"
+      - "num_samples must be positive"
+      - "without replacement, num_samples must not exceed the number of non-zero weights per row"
+    layout_rules:
+      - "strided CPU tensor verified; other layouts and devices unverified on the installed CPU-only build"
+    effects:
+      alias: fresh
+      mutation: none
+      state: "generator state"
+      randomness: "seeded random"
+      mode: invariant
+      value_semantics: index
+      gradient: non-differentiable
+      data_dependent: "no output-shape dependence on values; the without-replacement validity bound depends on the number of non-zero weights"
+      token_mixing: none
+    needs:
+      producers:
+        - "floating weight tensor with finite non-negative entries and a non-zero row sum"
+      consumers:
+        - "index consumers only; the score path must not depend on these indices"
+    representation:
+      rule_ids:
+        - random_seeded_factory
+        - multinomial_index_sample
+        - data_dependent_validity
+      notes: "Index-producing sampler. The output is not differentiable and must feed a non-training branch. Record the seeded generator. Sampling is row-local; it does not mix rows."
+    witness:
+      inputs:
+        - "input: float32[2, 5] ones"
+        - "num_samples: 3"
+        - "replacement: false"
+        - "generator: manual_seed(0)"
+      checks:
+        - "output dtype is int64 and shape is [2, 3]"
+        - "indices lie in [0, 4]"
+        - "same generator seed reproduces identical values"
+        - "num_samples=0 raises"
+        - "negative, NaN, or zero-sum weights raise"
+        - "3-D input raises"
+        - "without replacement and num_samples greater than non-zero weights raises"
+
+  - id: torch.multinomial/out
+    description: "Samples category indices into a caller-provided int64 output tensor."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "floating; not integer"
+        rank: "1 or 2"
+        shape: '[C] or [N, C]'
+        required: true
+      - name: out
+        kind: tensor
+        dtype: "int64"
+        rank: "1 or 2"
+        shape: "same as the default output"
+        required: true
+    outputs:
+      - name: out
+        kind: tensor
+        dtype: "int64"
+        rank: "same as out"
+        shape: "same as out"
+    settings:
+      num_samples:
+        type: int
+        domain: ">= 1"
+      replacement:
+        type: bool
+        default: false
+      generator:
+        type: torch.Generator
+        default: "None (global default generator)"
+        requirement: "use an explicitly seeded generator; otherwise the global RNG state is consumed"
+    shape_rules:
+      - "out shape must match the default output shape"
+    dtype_rules:
+      - "out must be int64"
+      - "input follows the same dtype and value rules as the default form"
+    layout_rules:
+      - "strided CPU tensors verified; other layouts and devices unverified on the installed CPU-only build"
+    effects:
+      alias: "alias of an input"
+      mutation: "out= destination"
+      state: "generator state"
+      randomness: "seeded random"
+      mode: invariant
+      value_semantics: index
+      gradient: non-differentiable
+      data_dependent: "no output-shape dependence on values; the without-replacement validity bound depends on the number of non-zero weights"
+      token_mixing: none
+    needs:
+      producers:
+        - "floating weight tensor with finite non-negative entries and a non-zero row sum"
+        - "distinct int64 out tensor"
+      consumers:
+        - "consumers of out must be ordered after the write"
+    representation:
+      rule_ids:
+        - random_seeded_out
+        - multinomial_index_sample
+      notes: "Out-destination form. Reject storage overlap between out and input."
+    witness:
+      inputs:
+        - "input: float32[5] ones"
+        - "out: int64[2] zeros"
+        - "num_samples: 2"
+        - "generator: manual_seed(0)"
+      checks:
+        - "returns the supplied out object"
+        - "out dtype and shape are preserved"
+        - "same generator seed reproduces identical values"
+
+combination_notes:
+  - "Use an explicit generator; do not rely on global RNG consumption order."
+  - "Indices are allowed only on a non-training branch; never feed them into the score path."
+  - "Reject out aliasing input or any live view of input."
+  - "Without replacement, validate num_samples against the per-row non-zero count, which is data-dependent."
+
+open_questions:
+  - "Exact CUDA and non-strided behavior is unverified on the installed torch 2.12.0+cpu build."
+  - "The docs say num_samples must be lower than the non-zero count; the installed kernel accepted equality in probes, so the exact boundary is recorded as 'must not exceed'."

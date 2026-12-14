@@ -1,0 +1,76 @@
+operation: torch.nn.functional.pixel_shuffle
+namespace: torch.nn.functional
+group: Vision functions
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.functional.pixel_shuffle.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.functional.pixel_shuffle/default
+    description: "Rearranges a channel axis of size C*r^2 into a C-channel image with spatial extents multiplied by r."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "numeric"
+        rank: ">= 3"
+        shape: "(*, C*r^2, H, W); the channel axis is -3"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "(*, C, H*r, W*r)"
+    settings:
+      upscale_factor:
+        type: int
+        domain: ">= 1; the channel extent must be divisible by r^2"
+    shape_rules:
+      - "input must have at least 3 dimensions; a 2D input raises (verified)"
+      - "input.size(-3) must be divisible by upscale_factor^2; a non-divisor raises (verified)"
+      - "output.size(-3) is input.size(-3) / r^2"
+      - "output.size(-2) is H_in * r and output.size(-1) is W_in * r"
+      - "leading axes before -3 are preserved"
+    dtype_rules:
+      - "float32 and int64 verified on CPU"
+      - "float16 and bfloat16 are expected to follow the same kernel but were not probed"
+    layout_rules:
+      - "strided, non-contiguous and channels-last inputs are accepted (verified)"
+      - "output is a fresh tensor"
+      - "the channel axis is always -3; there is no explicit channel-dim setting"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "tensor with a channel-axis extent that is a perfect square multiple"
+      consumers:
+        - "conv/pool or reshape accepting the enlarged spatial extents"
+    representation:
+      rule_ids:
+        - pixel_shuffle_rank
+        - pixel_shuffle_divisibility
+      notes: "This is a deterministic data movement. Encode the channel divisor as r^2, not r."
+    witness:
+      inputs:
+        - "input: float32[2, 9, 4, 4]; upscale_factor=3"
+      checks:
+        - "output shape [2, 1, 12, 12]"
+        - "output equals the documented pixel rearrangement"
+        - "gradient reaches the input"
+
+combination_notes:
+  - "The channel divisor is r^2; a conv producer must emit C*r^2 channels."
+  - "The spatial extents are multiplied by r; a downstream fixed-size head needs the new extents."
+  - "The leading axes are not inspected, so this operation can be applied inside one token only if the caller declares the spatial axes inside that token."
+  - "pixel_unshuffle with the same factor is the inverse value transform but returns a fresh tensor."
+
+open_questions:
+  - "float16, bfloat16, bool and complex support were not probed."
+  - "CUDA/MPS behavior and determinism were not tested."

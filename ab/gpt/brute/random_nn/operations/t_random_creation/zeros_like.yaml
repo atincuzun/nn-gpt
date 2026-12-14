@@ -1,0 +1,87 @@
+operation: torch.zeros_like
+namespace: torch
+group: Creation Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.zeros_like.html
+status: forward_operation
+
+forms:
+  - id: torch.zeros_like/default
+    description: "Returns a tensor shaped like the input, filled with zeros and defaulting to the input dtype, layout, and device."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "any dtype; values are not read"
+        rank: "any"
+        shape: "any"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "input dtype unless dtype is overridden"
+        rank: "same as input"
+        shape: "same as input"
+    settings:
+      dtype:
+        type: torch.dtype
+        default: "None (input dtype)"
+      layout:
+        type: torch.layout
+        default: "None (input layout)"
+      device:
+        type: torch.device
+        default: "None (input device)"
+      requires_grad:
+        type: bool
+        default: false
+      memory_format:
+        type: torch.memory_format
+        default: torch.preserve_format
+      in_place_form:
+        value: "torch.Tensor.zero_ exists but is not listed in this catalog group"
+      like_form:
+        value: "this form is the like-form of torch.zeros"
+    shape_rules:
+      - "output shape equals input shape"
+      - "input values are not read; only shape, dtype, layout, device, and memory format are used"
+    dtype_rules:
+      - "default output dtype is the input dtype"
+      - "any real, integer, bool, or complex dtype is accepted"
+    layout_rules:
+      - "default layout and memory format follow the input"
+      - "strided CPU tensors verified; other layouts and devices unverified"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: non-differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "any tensor used only as a shape/dtype/device/layout source"
+      consumers:
+        - "downstream consumers of the filled tensor"
+    representation:
+      rule_ids:
+        - creation_like
+        - constant_fill
+      notes: "Like-form. The input is a metadata source only. Record any dtype/layout/device/memory_format overrides."
+    witness:
+      inputs:
+        - "input: float32[2, 3] filled with NaN"
+      checks:
+        - "output shape is [2, 3] and dtype is float32"
+        - "all values equal 0"
+        - "int64 input keeps int64"
+        - "bool input gives all False"
+        - "input values do not affect the result"
+        - "complex64 input keeps complex64"
+
+combination_notes:
+  - "The input is a metadata source only; no producer value dependency is created."
+
+open_questions:
+  - "Exact CUDA and non-strided behavior is unverified on the installed torch 2.12.0+cpu build."

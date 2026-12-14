@@ -210,11 +210,17 @@ def gate_proposal_prompt(
 def gate_prompt_scope(chat_bot):
     """Isolate the gate proposal from any CV system prompt on the chatbot."""
     previous = getattr(chat_bot, "system_prompt", None)
+    previous_temperature = getattr(chat_bot, "temperature", None)
+    gate_temperature = getattr(chat_bot, "gate_temperature", None)
     chat_bot.system_prompt = GATE_SYSTEM_PROMPT
+    if gate_temperature is not None:
+        chat_bot.temperature = gate_temperature
     try:
         yield
     finally:
         chat_bot.system_prompt = previous
+        if gate_temperature is not None:
+            chat_bot.temperature = previous_temperature
 
 
 _TOKEN_RE = re.compile(r"[A-Za-z_]\w*|[^\s]")

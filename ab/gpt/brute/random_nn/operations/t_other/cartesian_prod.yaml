@@ -1,0 +1,111 @@
+operation: torch.cartesian_prod
+namespace: torch
+group: Other Operations
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.cartesian_prod.html
+status: forward_operation
+
+forms:
+  - id: torch.cartesian_prod/multiple
+    description: "Returns the Cartesian product of two or more 1-D tensors as rows."
+    inputs:
+      - name: tensors
+        kind: "tensor sequence"
+        dtype: "all inputs must share one dtype"
+        rank: "1"
+        shape: "each [n_i]"
+        required: true
+    outputs:
+      - name: product
+        kind: tensor
+        dtype: "common input dtype"
+        rank: "2"
+        shape: "[prod(n_i), k] for k inputs"
+    settings: {}
+    shape_rules:
+      - "every input must be 1-D; 0-D and 2-D inputs raise RuntimeError"
+      - "output row count is the product of input lengths"
+      - "output column count is the number of inputs"
+      - "all inputs must have the same dtype"
+    dtype_rules:
+      - "dtype is preserved; complex and bool are supported"
+    layout_rules:
+      - "fresh strided 2-D tensor"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers:
+        - "indexing or pairwise value consumers"
+    representation:
+      rule_ids:
+        - cartesian_prod_shape
+      notes: "Rows enumerate the product in row-major order with the last input varying fastest. Equivalent to meshgrid followed by reshape."
+    witness:
+      inputs:
+        - "tensors: int64[2] = [1, 2], int64[3] = [3, 4, 5]"
+      checks:
+        - "output shape [6, 2]"
+        - "rows [[1,3], [1,4], [1,5], [2,3], [2,4], [2,5]]"
+        - "mixed float32/float64 inputs raise RuntimeError"
+
+  - id: torch.cartesian_prod/single
+    description: "Single-input form; returns the 1-D input unchanged."
+    inputs:
+      - name: tensor
+        kind: tensor
+        dtype: "any"
+        rank: "1"
+        shape: "[n]"
+        required: true
+    outputs:
+      - name: product
+        kind: tensor
+        dtype: "same as input"
+        rank: "1"
+        shape: "[n]"
+    settings: {}
+    shape_rules:
+      - "single 1-D input is returned unchanged, not as an [n, 1] matrix"
+      - "0-D input raises RuntimeError"
+    dtype_rules:
+      - "dtype preserved"
+    layout_rules:
+      - "returns the same tensor object"
+    effects:
+      alias: "alias of an input"
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - cartesian_prod_single
+      notes: "Verified in 2.12.0+cpu: torch.cartesian_prod(x) returns x itself, with shape [n]."
+    witness:
+      inputs:
+        - "tensor: int64[3] = [1, 2, 3]"
+      checks:
+        - "output shape [3]"
+        - "output data_ptr equals the input data_ptr"
+
+combination_notes:
+  - "All inputs must be 1-D and share a dtype; unlike tensor ops there is no broadcasting between input collections."
+  - "For a single input the output has no column axis, so downstream consumers must handle both ranks."
+
+open_questions:
+  - "The single-input identity behavior is verified but not stated in the docs."

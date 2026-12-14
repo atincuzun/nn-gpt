@@ -1,0 +1,178 @@
+operation: torch.nn.functional.fractional_max_pool3d_with_indices
+namespace: torch.nn.functional
+group: Source-only functional forms
+docs: https://github.com/pytorch/pytorch/blob/v2.12.0/torch/nn/functional.py#L552
+status: forward_operation
+
+forms:
+  - id: torch.nn.functional.fractional_max_pool3d_with_indices/random
+    description: "Source-only 3D fractional max pooling with internally generated random step samples; returns values and int64 indices."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "4 or 5"
+        shape: "(N, C, D_in, H_in, W_in) or unbatched (C, D_in, H_in, W_in)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "(N, C, D_out, H_out, W_out) or (C, D_out, H_out, W_out)"
+      - name: indices
+        kind: tensor
+        dtype: int64
+        rank: "same as output"
+        shape: "same shape as output; values index the flattened D_in*H_in*W_in spatial extent"
+    settings:
+      kernel_size:
+        type: "int or tuple[int, int, int]"
+        domain: "each entry >= 1 and <= the matching input extent"
+      output_size:
+        type: "int or tuple[int, int, int]"
+        default: null
+        domain: "one of output_size or output_ratio is required; int means a cubic output"
+      output_ratio:
+        type: "tuple[float, float, float]"
+        default: null
+        domain: "(0, 1) per axis; a bare float is not accepted"
+      return_indices:
+        type: bool
+        default: false
+        domain: "ignored by this function; both values return the (values, indices) tuple (verified)"
+    shape_rules:
+      - "input must be 4D unbatched or 5D batched"
+      - "output_size int applies to all three spatial axes (verified)"
+      - "output_ratio is a 3-tuple and the output extent is floor(input_extent * ratio)"
+      - "kernel and output extents must fit the input; probes are consistent with output_size <= input_extent - kernel_size per axis (input 8, kernel 3, outputs 2 and 4 worked; input 4, kernel 3, output 2 failed on the time axis); this bound is probe-derived, not documented"
+      - "indices are flattened offsets into D_in*H_in*W_in; for an 8x8x8 input the values lie in [0, 511]"
+    dtype_rules:
+      - "floating input; float32 verified on CPU"
+      - "indices are always int64"
+    layout_rules:
+      - "strided and channels-last inputs are accepted; the last three axes are spatial"
+      - "preceding axes are N and C"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: unseeded random
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: "random step samples and index values depend on the RNG/data; output shapes are static given the settings"
+      token_mixing: none
+    needs:
+      producers:
+        - "volume input with a legal fractional pooling geometry"
+      consumers:
+        - "index-only branch; standard max_unpool geometry does not apply"
+    representation:
+      rule_ids:
+        - fractional_max_pool_with_indices_3d
+        - fractional_pool_random_samples
+        - fractional_max_pool_indices_flat
+      notes: "Stochastic form: two calls on the same input differ. Use the explicit-samples form for replay."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 8, 8, 8]; kernel_size=3; output_size=(4, 4, 4); torch.manual_seed(0)"
+      checks:
+        - "output and indices shapes are both [2, 3, 4, 4, 4]"
+        - "indices are int64 with values in [0, 511]"
+        - "two unseeded calls differ"
+        - "two seeded calls produce identical output"
+        - "gradient reaches the input values"
+
+  - id: torch.nn.functional.fractional_max_pool3d_with_indices/explicit_samples
+    description: "Same 3D fractional max pooling with caller-provided random samples, making the result deterministic."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "4 or 5"
+        shape: "(N, C, D_in, H_in, W_in) or unbatched (C, D_in, H_in, W_in)"
+        required: true
+      - name: _random_samples
+        kind: tensor
+        dtype: "same as input"
+        rank: "3"
+        shape: "(N, C, 3)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "(N, C, D_out, H_out, W_out) or (C, D_out, H_out, W_out)"
+      - name: indices
+        kind: tensor
+        dtype: int64
+        rank: "same as output"
+        shape: "same shape as output"
+    settings:
+      kernel_size:
+        type: "int or tuple[int, int, int]"
+        domain: "each entry >= 1 and <= the matching input extent"
+      output_size:
+        type: "int or tuple[int, int, int]"
+        default: null
+        domain: "one of output_size or output_ratio is required"
+      output_ratio:
+        type: "tuple[float, float, float]"
+        default: null
+        domain: "(0, 1) per axis"
+      return_indices:
+        type: bool
+        default: false
+        domain: "ignored; the tuple is always returned"
+    shape_rules:
+      - "identical geometry rules to the random form"
+      - "_random_samples must be (N, C, 3) for batched input or (1, C, 3) for unbatched input and match the input's C and dtype; a wrong last extent or dtype raises (verified for the 2D sibling and the 3D shape contract)"
+      - "sample values are used as supplied and are not clipped to [0, 1)"
+      - "the same samples and input produce the same output"
+    dtype_rules:
+      - "input and _random_samples must share a floating dtype; float32 verified"
+      - "indices are always int64"
+    layout_rules:
+      - "same as the random form"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: "step offsets depend on the supplied samples and index values depend on the input; shapes are static"
+      token_mixing: none
+    needs:
+      producers:
+        - "volume input and a (N, C, 3) sample tensor of the same dtype"
+      consumers:
+        - "same as the random form"
+    representation:
+      rule_ids:
+        - fractional_max_pool_with_indices_3d
+        - fractional_pool_explicit_samples
+        - fractional_max_pool_indices_flat
+      notes: "Use this form when the graph must be deterministic or replayable; the sample tensor becomes an explicit input port."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 8, 8, 8]; kernel_size=3; output_size=(4, 4, 4); _random_samples: float32[2, 3, 3] filled with 0.5"
+      checks:
+        - "output and indices shapes are both [2, 3, 4, 4, 4]"
+        - "two calls with the same samples produce identical output"
+        - "a (2, 3, 2) sample tensor raises"
+
+combination_notes:
+  - "The exact admissibility bound between kernel_size, output_size and input extents is undocumented; a valid geometry must be witnessed per shape."
+  - "Fractional pooling is stochastic unless the explicit-samples form is used."
+  - "Indices are flattened over D*H*W; they are not compatible with max_unpool3d's fixed geometry without a proof."
+  - "output_ratio must be a 3-tuple; a scalar is not accepted."
+
+open_questions:
+  - "The exact geometry bound for 3D fractional pooling is not documented; only boundary probes were done."
+  - "No generated docs page exists; the docs link points to the v2.12.0 source docstring."
+  - "Whether output_size and output_ratio can be combined in 3D was not probed; the 2D sibling accepted both and preferred output_size."
+  - "float16/bfloat16 input and CUDA/MPS behavior were not tested."

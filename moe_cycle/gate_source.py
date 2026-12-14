@@ -175,7 +175,10 @@ def _validate_gate_source(
     class_name: str = "Net",
     *,
     require_base: bool = True,
+    require_new_capacity: bool = True,
 ) -> None:
+    """``require_new_capacity=False`` only for the baseline gate (the original
+    router architecture measured as a reference), never for proposals."""
     import torch
     import torch.nn as nn
 
@@ -211,6 +214,15 @@ def _validate_gate_source(
         raise ValueError(
             "Generated gate must define module-level supported_hyperparameters()"
         )
+    # Random calls are fine while constructing parameters (the base is
+    # overwritten by the native router and the step-zero check proves the
+    # initial function); anywhere else they make routing stochastic.
+    init_nodes = {
+        id(inner)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.FunctionDef) and node.name == "__init__"
+        for inner in ast.walk(node)
+    }
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             if any(alias.name.split(".")[0] != "torch" for alias in node.names):
@@ -221,7 +233,7 @@ def _validate_gate_source(
             if node.func.attr in {
                 "bernoulli", "dropout", "multinomial", "normal",
                 "rand", "rand_like", "randn", "randn_like",
-            }:
+            } and id(node) not in init_nodes:
                 raise ValueError("Generated gate forward must be deterministic")
     # The gate runs inside the frozen model, on the model's device. A forward
     # that moves its input elsewhere installs cleanly and then dies in the
@@ -285,7 +297,7 @@ def _validate_gate_source(
                     "Generated gate must return raw router logits; the host applies "
                     "softmax/sigmoid, so returning probabilities is invalid"
                 )
-        if require_base:
+        if require_base and require_new_capacity:
             # Reject degenerate proposals: the architecture must add trainable
             # parameters that participate in forward. Connectivity (grad is not
             # None), not magnitude: a silent branch (zero-initialised last
@@ -398,7 +410,11 @@ def _generate_gate(
                         "LLM kept re-emitting a duplicate gate architecture; "
                         "cannot build a distinct candidate"
                     )
-        previous_error = "; ".join(errors) or "No usable <gate> source was found"
+        # Every truncated prefix of one bad answer reports its own error, so the
+        # raw list repeats one syntax error dozens of times; the model is shown
+        # the first few distinct ones.
+        distinct = list(dict.fromkeys(error[:200] for error in errors))
+        previous_error = "; ".join(distinct[:3]) or "No usable <gate> source was found"
     if not harvested:
         raise RuntimeError(f"LLM did not generate a valid gate after {attempts} attempts: {previous_error}")
     if write_artifacts:

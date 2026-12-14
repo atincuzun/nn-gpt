@@ -1,0 +1,77 @@
+operation: vsplit
+namespace: torch
+group: Indexing, Slicing, Joining, Mutating Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.vsplit.html
+status: forward_operation
+verified_against: torch 2.12.0+cpu CPU runtime probe; PyTorch 2.12 docs
+forms:
+- id: torch.vsplit/default
+  description: Splits a rank >= 2 tensor along dim 0, requiring integer divisibility.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: any dtype
+    rank: '>= 2'
+    shape: '[size0, ...]'
+    required: true
+  outputs:
+  - name: parts
+    kind: tensor_tuple
+    dtype: same as input
+    rank: same as input
+    shape: '[... with dim 0 partitioned]'
+    count: len(indices)+1 or the integer section count
+  settings:
+    indices_or_sections:
+      type: int or sequence[int]
+      domain: int > 0 that divides size(dim0), or nondecreasing indices
+  shape_rules:
+  - 'input must have at least 2 dimensions (probe: 1-D raises)'
+  - the split dimension is 0
+  - an integer sections value must evenly divide size(dim0) or a RuntimeError is raised (probe)
+  - indices lists follow tensor_split semantics; each output is a view
+  dtype_rules:
+  - all outputs have the input dtype
+  layout_rules:
+  - views share input storage; writes alias input
+  effects:
+    alias: view
+    mutation: none
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: false
+    token_mixing: none
+    role_axis_change: dim 0 becomes a partition axis; other roles are preserved
+  needs:
+    producers:
+    - rank >= 2
+    - integer sections must divide size(dim0)
+    consumers:
+    - consumers get multiple view ports; boundaries must be retained
+  representation:
+    rule_ids:
+    - shape_split_partition
+    - shape_multi_output
+    - shape_alias_effect
+    notes: 'Registry entry: vertical split. Fixed dim=0, rank>=2, integer divisibility requirement, views.'
+  witness:
+    inputs:
+    - 'input: float32[4, 3]'
+    - indices_or_sections=2
+    checks:
+    - two outputs of shape [2,3]
+    - 1-D input raises
+    - sections=2 with size 3 raises
+combination_notes:
+- vsplit is tensor_split at dim 0 with an integer divisibility restriction.
+- The outputs are views; an in-place consumer mutates input.
+- cat of the parts restores input only with the same partition.
+- For rank < 2 the form is invalid, not an empty split.
+open_questions:
+- CUDA and compile behavior were not tested.
+- Zero-length dim 0 and empty sections were not fully probed.
+- Sparse and quantized behavior were not tested.
+- The exact behavior for non-monotonic indices is shared with tensor_split and is not settled here.

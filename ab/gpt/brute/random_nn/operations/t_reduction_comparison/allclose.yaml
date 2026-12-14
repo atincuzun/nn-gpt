@@ -1,0 +1,82 @@
+operation: allclose
+namespace: torch
+group: Comparison Ops
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.allclose.html
+status: forward_operation
+forms:
+- id: torch.allclose/pair
+  description: Returns a Python bool indicating whether two same-shaped tensors satisfy the rtol/atol closeness test elementwise for all elements.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: any dtype
+    rank: '>= 0'
+    shape: same shape as other
+    required: true
+  - name: other
+    kind: tensor
+    dtype: any dtype
+    rank: '>= 0'
+    shape: same shape as input
+    required: true
+  outputs:
+  - name: output
+    kind: python_bool
+    dtype: bool
+    rank: n/a
+    shape: '[]'
+  settings:
+    rtol:
+      type: float
+      default: 1.0e-05
+    atol:
+      type: float
+      default: 1.0e-08
+    equal_nan:
+      type: bool
+      default: false
+  shape_rules:
+  - Both inputs must have the same shape on 2.12 CPU; a shape mismatch returns False even if the shapes are broadcastable
+  - All elements are combined into one Python bool
+  dtype_rules:
+  - Integer, bool and complex inputs are accepted
+  - NaNs are not close unless equal_nan=True
+  - Non-finite values are close only when equal
+  layout_rules:
+  - any strided layout accepted
+  effects:
+    alias: not_applicable
+    mutation: none
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: mask
+    gradient: non-differentiable
+    data_dependent: scalar boolean depends on every element pair
+    token_mixing: sequence-wide
+  needs:
+    producers:
+    - two tensors with identical shapes
+    consumers:
+    - Python bool, not a tensor; it cannot be used directly in a tensor graph
+  representation:
+    rule_ids:
+    - comparison_allclose
+    notes: Record the same-shape requirement and the Python-bool return type; this is not a broadcasting predicate.
+  witness:
+    inputs:
+    - 'input: float32[2] = [1,2]'
+    - 'other: float32[2] = [1,2.00001]'
+    checks:
+    - default tolerances return True
+    - nan vs nan returns False
+    - equal_nan=True returns True for matching NaNs
+    - shape mismatch returns False
+combination_notes:
+- Returns a Python bool, so it cannot be a tensor input to another operation
+- Unlike isclose, allclose does not broadcast in 2.12 CPU; require identical shapes
+- NaN never matches by default
+open_questions:
+- The docs do not state the same-shape/broadcast rule; 2.12 CPU returns False for broadcastable but unequal shapes
+- Behavior on other backends and future versions may differ
+- Complex closeness follows the same formula but was only spot-checked

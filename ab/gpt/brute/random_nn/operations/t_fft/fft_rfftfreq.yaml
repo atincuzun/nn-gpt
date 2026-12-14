@@ -1,0 +1,92 @@
+operation: torch.fft.rfftfreq
+namespace: torch.fft
+group: torch.fft
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.fft.rfftfreq.html
+status: support
+
+forms:
+  - id: torch.fft.rfftfreq/factory
+    description: "Builds the one-sided positive sample-frequency grid used by rfft for a signal of length n."
+    inputs: []
+    outputs:
+      - name: frequencies
+        kind: tensor
+        dtype: "floating point (default dtype unless dtype is given)"
+        rank: "1"
+        shape: "[(n + 1)//2]"
+    settings:
+      n:
+        type: int
+        domain: ">= 1 for the documented formula; n=0 has undocumented runtime behavior"
+        required: true
+      d:
+        type: float
+        default: 1.0
+        domain: "sample spacing; d=0 is not validated and produces inf/nan"
+      dtype:
+        type: "torch.dtype?"
+        default: "torch.get_default_dtype()"
+        domain: "floating point or complex; integer dtype raises"
+      layout:
+        type: "torch.layout"
+        default: torch.strided
+        domain: "strided; sparse layout raises NotImplementedError"
+      device:
+        type: "torch.device?"
+        default: "current default device"
+      requires_grad:
+        type: bool
+        default: false
+      out:
+        type: "Tensor?"
+        domain: "1-D floating tensor of length (n + 1)//2"
+    shape_rules:
+      - "output length is (n + 1)//2 = floor(n/2) + 1 for n >= 1"
+      - "values are torch.arange((n + 1)//2) / (d * n)"
+      - "for even n the Nyquist term is positive, unlike fftfreq"
+      - "there is no tensor input; n is the only length parameter"
+    dtype_rules:
+      - "dtype=None uses the current default floating dtype"
+      - "explicit floating dtype and bfloat16/float16 were accepted on CPU; integer dtype is rejected"
+      - "no complex transform is performed; output is a frequency grid"
+    layout_rules:
+      - "returns a new 1-D strided tensor"
+      - "out=, dtype, layout, device, and requires_grad are factory keyword arguments"
+    effects:
+      alias: fresh
+      mutation: "none; out= destination when out is supplied"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: non-differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers:
+        - "frequency-axis consumers paired with rfft/rfft2/rfftn output"
+    representation:
+      rule_ids:
+        - rfftfreq_grid
+      notes: "Support factory, not a tensor transform. Store n and d; output is a deterministic positive-frequency grid matching the last-axis extent of rfft output."
+    witness:
+      inputs:
+        - "n: 4, d: 1.0"
+      checks:
+        - "rfftfreq(4) equals [0, 0.25, 0.5]"
+        - "rfftfreq(5) equals [0, 0.2, 0.4]"
+        - "rfftfreq(4, d=0.5) equals [0, 0.5, 1.0]"
+        - "rfftfreq(4, dtype=torch.float64) has dtype float64"
+        - "output length equals rfft(torch.randn(4)).shape[0]"
+
+combination_notes:
+  - "Use with rfft/rfft2/rfftn, whose last transformed extent is n//2 + 1."
+  - "All returned frequencies are non-negative; fftshift is not needed to center them."
+  - "fftfreq is the full two-sided counterpart used with fft."
+  - "The frequency grid is metadata for interpretation; it is not mixed into the transform automatically."
+
+open_questions:
+  - "n=0 returns [nan] and n<0 returns undocumented values at runtime; only n>=1 is defined by the docs."
+  - "d=0 and negative d are accepted by the factory but produce non-finite or reversed frequencies; the domain is mathematically d>0."
+  - "CUDA, MPS, and sparse behavior were not tested beyond the CPU sparse error."

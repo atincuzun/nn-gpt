@@ -1,0 +1,148 @@
+operation: torch.max
+namespace: torch
+group: Pointwise Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.max.html
+status: forward_operation
+value_domain:
+  - NaN in either operand propagates; ties keep the common value.
+index_mask:
+  - No index or mask inputs; no data-dependent indexing or masking.
+forms:
+  - id: torch.max/tensor_other
+    description: Computes the elementwise maximum of input and other.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: bool, int or float
+        rank: '>= 0'
+        shape: broadcastable
+        required: true
+      - name: other
+        kind: tensor
+        dtype: bool, int or float tensor
+        rank: '>= 0'
+        shape: broadcastable
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: promoted result dtype
+        rank: '>= 0'
+        shape: same as broadcast shape
+    settings: {}
+    shape_rules:
+      - input and other broadcast to a common shape
+      - output shape is the broadcast shape
+    dtype_rules:
+      - Bool, integer and floating dtypes are supported and follow standard promotion; complex is rejected.
+      - The elementwise form requires a tensor other; a Python number in the second position is interpreted as dim.
+      - NaN in either operand propagates to the result.
+    layout_rules:
+      - any strided CPU layout is accepted; operands are broadcast
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - producer must supply a tensor of a dtype accepted by dtype_rules
+      consumers:
+        - consumer must accept the promoted result dtype
+    representation:
+      rule_ids:
+        - max_elementwise
+        - broadcast_elementwise
+        - dtype_promotion
+        - nan_propagation
+        - no_index_or_mask
+      notes: Elementwise form only; the reduction overloads belong to the Reduction Ops plan. A Python int in the second position
+        is dim, not an elementwise operand.
+    witness:
+      inputs:
+        - 'input: float32[2, 1]'
+        - 'other: float32[1, 3]'
+      checks:
+        - output shape [2, 3]
+        - NaN in either operand yields NaN
+        - ties keep the common value
+        - gradient splits 0.5/0.5 on ties
+  - id: torch.max/out
+    description: 'out= form: computes the elementwise maximum of input and other.'
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: bool, int or float
+        rank: '>= 0'
+        shape: broadcastable
+        required: true
+      - name: other
+        kind: tensor
+        dtype: bool, int or float tensor
+        rank: '>= 0'
+        shape: broadcastable
+        required: true
+      - name: out
+        kind: tensor
+        dtype: preallocated; dtype per dtype_rules
+        rank: '>= 0'
+        shape: result shape
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: out dtype
+        rank: '>= 0'
+        shape: same as out
+    settings: {}
+    shape_rules:
+      - out shape must equal the broadcast result shape
+      - a mismatched out shape may be resized by 2.12, changing identity
+    dtype_rules:
+      - out dtype must be safely castable from the result dtype; cross-kind casts such as float to int or bool raise.
+      - Bool, integer and floating dtypes are supported and follow standard promotion; complex is rejected.
+      - The elementwise form requires a tensor other; a Python number in the second position is interpreted as dim.
+      - NaN in either operand propagates to the result.
+    layout_rules:
+      - out must be writable; aliasing an input is not allowed
+    effects:
+      alias: alias of out
+      mutation: out= destination
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - out must be fresh or graph-owned and must not alias an input
+      consumers:
+        - consume out, not the input, as the result
+    representation:
+      rule_ids:
+        - out_destination
+        - out_no_alias
+        - nan_propagation
+      notes: Caller-provided out; NaN propagation is unchanged.
+    witness:
+      inputs:
+        - 'input: float32[2, 1]'
+        - 'other: float32[1, 3]'
+        - 'out: float32[2, 3]'
+      checks:
+        - out holds the elementwise result
+        - cross-kind out dtype raises
+        - NaN propagates
+combination_notes:
+  - The broadcast shape must match the consumer's expected shape; the op does not restore the input shape after broadcasting.
+  - Only the elementwise tensor-other form is covered here; torch.max/min reduction and dim forms belong to the Reduction
+    Ops plan. A Python int second argument means dim, not other.
+open_questions:
+  - Reduction and dim overloads are intentionally excluded from this file; confirm the Reduction Ops file owns them.

@@ -1,0 +1,79 @@
+operation: transpose
+namespace: torch
+group: Indexing, Slicing, Joining, Mutating Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.transpose.html
+status: forward_operation
+verified_against: torch 2.12.0+cpu CPU runtime probe; PyTorch 2.12 docs
+forms:
+- id: torch.transpose/default
+  description: Returns a view with dim0 and dim1 swapped.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: any dtype
+    rank: any
+    shape: '[...]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor_view
+    dtype: same as input
+    rank: same as input
+    shape: '[... with dim0 and dim1 swapped]'
+  settings:
+    dim0:
+      type: int
+      domain: '[-rank(input), rank(input)-1]'
+    dim1:
+      type: int
+      domain: '[-rank(input), rank(input)-1]'
+  shape_rules:
+  - dim0 and dim1 are normalized; out-of-range dims raise (probe)
+  - if dim0 == dim1 the output is a view with the same shape (probe)
+  - output rank equals input rank; extents are swapped
+  dtype_rules:
+  - output dtype equals input dtype
+  layout_rules:
+  - dense strided input returns a view sharing storage with swapped strides (probe)
+  - sparse input does not share storage (docs); compressed sparse layouts may change layout
+  effects:
+    alias: view
+    mutation: none
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: false
+    token_mixing: none
+    role_axis_change: the two axis roles are swapped; other axes keep their positions
+  needs:
+    producers:
+    - dim0 and dim1 must be in range
+    consumers:
+    - consumers must remap positional dims after the swap
+  representation:
+    rule_ids:
+    - shape_permutation
+    - shape_axis_roles
+    - shape_alias_effect
+    notes: 'Registry entry: two-axis transpose view. Record dim0/dim1 and the swapped role map.'
+  witness:
+    inputs:
+    - 'input: float32[2, 3]'
+    - dim0=0, dim1=1
+    checks:
+    - output shape is [3, 2]
+    - output shares input storage
+    - dim0==dim1 returns a same-shape view
+    - out-of-range dim raises
+combination_notes:
+- transpose is a view for dense tensors; a downstream view/reshape may fail or copy.
+- Sparse transpose has different alias and layout behavior; do not reuse the dense rule.
+- A downstream linear/softmax must use the role map, not a hard-coded dim.
+- Transpose after reshape can silently reinterpret token/feature roles if the axis map is not recorded.
+open_questions:
+- Sparse and compressed-layout behavior details were not probed.
+- CUDA and compile behavior were not tested.
+- Higher-order gradients were not tested.
+- The exact strides for zero-size extents were not exhaustively checked.

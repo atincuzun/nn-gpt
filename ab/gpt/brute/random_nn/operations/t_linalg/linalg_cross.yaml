@@ -1,0 +1,93 @@
+operation: torch.linalg.cross
+namespace: torch.linalg
+group: torch.linalg
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.linalg.cross.html
+status: forward_operation
+
+forms:
+  - id: torch.linalg.cross/default
+    description: "Cross product of batches of three-element vectors along a chosen dimension, with broadcasting over the other dimensions."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "float16, bfloat16, float32, float64, complex64, complex128, or integer"
+        rank: ">= 1"
+        shape: "(*, 3, *) with size 3 on dim"
+        required: true
+      - name: other
+        kind: tensor
+        dtype: same as input
+        rank: ">= 1"
+        shape: "broadcastable to input, with size 3 on dim"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "broadcast batch rank + 1"
+        shape: "broadcast(input, other) with size 3 on dim"
+    settings:
+      dim:
+        type: int
+        default: -1
+        domain: "valid axis of both inputs; the extent on that axis must be exactly 3"
+      out:
+        type: "tensor or None"
+        default: null
+        domain: "optional destination matching the broadcast shape"
+    shape_rules:
+      - "the selected axis must have length 3 in both inputs"
+      - "all other axes broadcast by the usual rule"
+      - "output rank equals the broadcast input rank"
+      - "cost is linear in the output size"
+    dtype_rules:
+      - "float16, bfloat16, float32, float64, complex64 and complex128 verified on CPU"
+      - "integer tensors work and return the promoted integer dtype; bool is rejected"
+      - "the two inputs must have the same dtype; mixed float32/float64 raises RuntimeError"
+      - "complex inputs use plain bilinear multiplication; the first argument is not conjugated"
+    layout_rules:
+      - "dense strided inputs; broadcasting does not require contiguous operands"
+    effects:
+      alias: fresh
+      mutation: "out= destination when out is provided; otherwise none"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: "real for real input, complex for complex input, integer for integer input"
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "two tensors with the same dtype and a shared axis of length 3"
+      consumers:
+        - "any consumer of a rank-preserving vector field"
+    representation:
+      rule_ids:
+        - cross_axis_size_three
+        - cross_broadcast_batch
+        - cross_complex_bilinear
+      notes: "The axis named by dim is the vector axis and must be fixed to length 3; every other axis is a batch axis and participates in broadcasting. Do not insert a conjugation for complex inputs."
+    witness:
+      inputs:
+        - "input: float32[4, 3]"
+        - "other: float32[4, 3]"
+        - "input_b: float32[1, 3], other_b: float32[4, 3]"
+      checks:
+        - "output shape [4, 3] for the first pair"
+        - "output shape [4, 3] for the broadcast pair"
+        - "dim=0 on float32[3, 2] returns [3, 2]"
+        - "an axis of length 2 raises RuntimeError"
+        - "float32/complex64 cross equals the plain determinant expansion without conjugation"
+        - "gradient reaches both inputs"
+
+combination_notes:
+  - "Both vector axes must be inside one token; if dim selects the sequence axis, the op couples token positions."
+  - "The batch broadcast can create large intermediate shapes; the output rank is the maximum input rank."
+  - "Mixed dtypes are rejected, so an explicit cast node is required before combining differently typed producers."
+  - "dim is part of the form identity because output axis order is unchanged but the contracted axis moves."
+
+open_questions:
+  - "The docs list float, double, cfloat and cdouble only; float16, bfloat16 and integral support were verified on CPU but are not documented."
+  - "CUDA, MPS, float8, quantized and sparse behavior were not tested."
+  - "Second-order gradients and torch.compile/vmap behavior were not tested."

@@ -1,0 +1,93 @@
+operation: diagonal_scatter
+namespace: torch
+group: Indexing, Slicing, Joining, Mutating Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.diagonal_scatter.html
+status: forward_operation
+verified_against: torch 2.12.0+cpu CPU runtime probe; PyTorch 2.12 docs
+forms:
+- id: torch.diagonal_scatter/default
+  description: Returns a fresh tensor with src written into the selected diagonal of input.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: any dtype
+    rank: '>= 2'
+    shape: '[..., d1, ..., d2, ...]'
+    required: true
+  - name: src
+    kind: tensor
+    dtype: same as input
+    rank: one less than input
+    shape: '[...]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: same as input
+    rank: same as input
+    shape: same as input
+  settings:
+    offset:
+      type: int
+      default: 0
+    dim1:
+      type: int
+      default: 0
+    dim2:
+      type: int
+      default: 1
+  shape_rules:
+  - 'input must be at least 2-D (probe: 1-D raises)'
+  - 'dim1 and dim2 are normalized and must be distinct (probe: identical dims raise)'
+  - src shape must equal torch.diagonal(input, offset, dim1, dim2) exactly
+  - offset=0 is the main diagonal; positive is above, negative is below
+  - output shape equals input shape; input is not mutated
+  dtype_rules:
+  - input and src must have the same dtype and device; output dtype equals input dtype
+  layout_rules:
+  - dense strided input accepted; output has fresh storage; in the probe it followed the transposed input memory format (non-contiguous output), while contiguous input gave contiguous output
+  - input may be non-contiguous
+  effects:
+    alias: fresh
+    mutation: none
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: false
+    token_mixing: none
+    role_axis_change: none; rank and axis roles are preserved; only diagonal elements change
+  needs:
+    producers:
+    - src shape must match the extracted diagonal
+    - dim1 and dim2 must be distinct and in range
+    consumers:
+    - consumers get an independent tensor; no alias with input or src
+  representation:
+    rule_ids:
+    - shape_axis_roles
+    - shape_axis_index
+    - shape_alias_effect
+    notes: 'Registry entry: diagonal write. Record offset, dim1, dim2, the diagonal-shape constraint, and fresh output.'
+  witness:
+    inputs:
+    - 'input: float32[3, 3] zeros'
+    - 'src: float32[3] ones'
+    - offset=0, dim1=0, dim2=1
+    checks:
+    - output is the 3x3 identity
+    - input remains zeros
+    - offset=1 with src length 2 fills the superdiagonal
+    - identical dim1/dim2 raises
+    - 1-D input raises
+combination_notes:
+- src is consumed only for the diagonal shape; a shape-legal src with the wrong length raises.
+- The output is fresh, so an in-place consumer cannot mutate input through it.
+- After permute/transpose, dim1/dim2 must be remapped to the new axis positions.
+- Negative dims and negative offsets are accepted; normalize them before binding.
+open_questions:
+- Sparse, quantized, complex, and zero-length diagonal cases were not tested.
+- Out-of-range offsets that produce an empty diagonal were not fully characterized.
+- CUDA and compile behavior were not tested.
+- The exact behavior for batched dim1/dim2 beyond one 3-D witness was not exhaustively checked.

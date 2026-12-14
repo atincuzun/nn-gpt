@@ -1,0 +1,76 @@
+operation: torch.nn.functional.threshold_
+namespace: torch.nn.functional
+group: Source-only functional forms
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.functional.threshold_.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.functional.threshold_/default
+    description: "In-place threshold: values <= threshold are replaced by value, all other values are kept."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "floating or integer; bool unsupported"
+        rank: "any"
+        shape: "any shape"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "same as input"
+    settings:
+      threshold:
+        type: float
+        domain: "any finite scalar"
+      value:
+        type: float
+        domain: "any finite scalar"
+    shape_rules:
+      - "elementwise; output shape equals input shape"
+      - "no broadcasting and no rank change"
+    dtype_rules:
+      - "float16, bfloat16, float32, float64, int32 and int64 verified on CPU"
+      - "bool raises NotImplementedError (verified)"
+    layout_rules:
+      - "strided, non-contiguous and channels-last inputs are accepted (verified)"
+      - "the returned tensor is the input object; storage and strides are unchanged"
+    effects:
+      alias: alias of an input
+      mutation: "in-place on owned storage"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "writable non-leaf tensor that the graph owns"
+      consumers:
+        - "no other live port may observe the pre-mutation values"
+    representation:
+      rule_ids:
+        - threshold_inplace
+        - inplace_mutates_input
+      notes: "The returned object is the input. A leaf tensor that requires grad raises RuntimeError; use the out-of-place threshold when the producer must stay observable."
+    witness:
+      inputs:
+        - "input: float32[2, 3] containing values in [-2, 2]; threshold=0.5; value=-1.0"
+      checks:
+        - "returned tensor is the same object as input"
+        - "elements <= 0.5 equal -1.0; elements > 0.5 are unchanged"
+        - "gradient reaches a non-leaf source of input"
+        - "a leaf requiring grad raises"
+
+combination_notes:
+  - "Only legal on graph-owned storage with no observable alias."
+  - "Do not apply after a view that another live port still reads; the mutation is visible through the alias."
+  - "Prefer the out-of-place threshold by default."
+  - "An int tensor is allowed, but the threshold/value are still floating settings cast to the input dtype."
+
+open_questions:
+  - "0-dim tensors and empty tensors were not probed."
+  - "CUDA/MPS behavior and determinism were not tested."

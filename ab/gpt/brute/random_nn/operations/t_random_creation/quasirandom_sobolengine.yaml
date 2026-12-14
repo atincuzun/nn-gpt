@@ -1,0 +1,97 @@
+operation: torch.quasirandom.SobolEngine
+namespace: torch
+group: Random sampling
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.quasirandom.SobolEngine.html
+status: support
+
+forms:
+  - id: torch.quasirandom.SobolEngine/draw
+    description: "Stateful Sobol sequence engine that returns the next n points of dimension `dimension`."
+    inputs: []
+    outputs:
+      - name: points
+        kind: tensor
+        dtype: "float32 by default; float64 via dtype; out may override"
+        rank: "2"
+        shape: "[n, dimension]"
+    settings:
+      dimension:
+        type: int
+        domain: "[1, 21201]"
+      scramble:
+        type: bool
+        default: false
+        note: "the installed signature and docs both default to false; scrambling is what uses the seed"
+      seed:
+        type: int
+        default: "None (random seed for scrambling)"
+        requirement: "set a seed whenever scramble=true; seed=None is unseeded"
+      n:
+        type: int
+        default: 1
+        domain: ">= 0"
+      dtype:
+        type: torch.dtype
+        default: torch.float32
+        domain: "float32 or float64 in draw; float16 is accepted only through out"
+      out:
+        type: "optional tensor"
+        default: none
+        shape: "[n, dimension]"
+      in_place_form:
+        value: none
+      like_form:
+        value: none
+    shape_rules:
+      - "draw(n) returns [n, dimension]"
+      - "draw_base2(m) returns [2^m, dimension]"
+      - "the sequence position advances after each draw; reset() restores the base state"
+    dtype_rules:
+      - "draw dtype is float32 or float64"
+      - "draw_base2 returns float32"
+      - "out may be float16, float32, or float64 in probes"
+    layout_rules:
+      - "CPU only in practice; the engine has no device argument and the installed build is CPU-only"
+    effects:
+      alias: fresh
+      mutation: "none when out is omitted; out= destination when out is supplied"
+      state: "generator state"
+      randomness: "seeded random when scramble=true with a seed; deterministic stateful sequence when scramble=false"
+      mode: invariant
+      value_semantics: real
+      gradient: non-differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers:
+        - "downstream consumers of the sampled points"
+    representation:
+      rule_ids:
+        - sobol_stateful_support
+        - quasi_random_seeded
+      notes: "Support node, not a tensor-to-tensor forward op. Construct per graph with dimension, scramble, and seed recorded. scramble=false is deterministic and ignores the seed. scramble=true with seed=None is unseeded and must be rejected. Also expose reset(), fast_forward(n), draw_base2(m), and state tracking."
+    witness:
+      inputs:
+        - "dimension: 3"
+        - "scramble: true"
+        - "seed: 123"
+        - "n: 4"
+      checks:
+        - "draw(4) has shape [4, 3] and dtype float32"
+        - "two engines with the same seed produce identical draws"
+        - "reset() followed by draw(4) reproduces the first draw"
+        - "consecutive draws without reset differ"
+        - "dimension 0 and 21202 raise"
+        - "draw dtype float16 and int64 raise"
+        - "scramble=false gives the deterministic sequence beginning with all zeros"
+
+combination_notes:
+  - "The engine is stateful; representation must record the draw count and forbid sharing an engine between independent candidate graphs unless the sequence is intentionally shared."
+  - "Do not construct a scrambled engine with seed=None in a candidate; it consumes an unrecorded random seed."
+  - "draw_base2 has no dtype or out argument and always returns float32."
+
+open_questions:
+  - "The docs describe seed as the scrambling seed; probes confirm scramble=false ignores the seed, but cross-process default-seed behavior was not exhaustively tested."
+  - "CUDA behavior is unverified because the installed build is CPU-only."
+  - "The full supported dtype set for out= was spot-checked only for float16, float32, and float64."

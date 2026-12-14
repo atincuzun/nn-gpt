@@ -1,0 +1,72 @@
+operation: torch.lcm
+namespace: torch
+group: Other Operations
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.lcm.html
+status: forward_operation
+
+forms:
+  - id: torch.lcm/default
+    description: "Elementwise least common multiple of two integer tensors."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "integer (signed or unsigned)"
+        rank: ">= 0"
+        shape: "[...]"
+        required: true
+      - name: other
+        kind: tensor
+        dtype: "integer"
+        rank: ">= 0"
+        shape: "broadcast-compatible with input"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "promoted integer dtype"
+        rank: "broadcast rank"
+        shape: "broadcast shape"
+    settings:
+      out:
+        type: "tensor or None"
+        default: null
+    shape_rules:
+      - "standard broadcasting applies to both operands"
+      - "output shape is the broadcast shape"
+    dtype_rules:
+      - "integer dtypes only; float, bool, and complex raise NotImplementedError"
+      - "result keeps the promoted integer dtype"
+    layout_rules:
+      - "strided; fresh output unless out= is provided"
+    effects:
+      alias: fresh
+      mutation: "none (out= destination when out is provided)"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: other
+      gradient: non-differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - lcm_rule
+      notes: "Result is non-negative; lcm(0, x) = 0. Negative inputs are accepted (lcm(-6, 4) = 12), and the sign is discarded."
+    witness:
+      inputs:
+        - "input: int64[2, 3] = [[1, 2, 3], [4, 5, 6]], other: int64[3] = [2, 4, 8]"
+      checks:
+        - "output shape [2, 3]"
+        - "values [[2, 4, 24], [4, 20, 24]]"
+        - "lcm(-6, 4) = 12"
+        - "float input raises NotImplementedError"
+
+combination_notes:
+  - "Integral-only op; cannot participate in float gradient paths."
+  - "Intermediate products can overflow small integer dtypes."
+
+open_questions:
+  - "Mixed signed/unsigned promotion rules were not exhaustively tested."

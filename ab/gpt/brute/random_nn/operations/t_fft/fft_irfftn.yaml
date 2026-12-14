@@ -1,0 +1,96 @@
+operation: torch.fft.irfftn
+namespace: torch.fft
+group: torch.fft
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.fft.irfftn.html
+status: forward_operation
+
+forms:
+  - id: torch.fft.irfftn/default
+    description: "Inverse of rfftn: interprets a one-sided Hermitian spectrum over an arbitrary set of axes and returns a real signal."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "complex64, complex128 (real input also accepted)"
+        rank: ">= 1; at least one transformed axis required"
+        shape: "[*]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "float32 or float64"
+        rank: "same as input"
+        shape: "[*] with transformed axes expanded and the last restored in full"
+    settings:
+      s:
+        type: "tuple[int]?"
+        domain: "len(s) == len(dim) when dim is given; each entry >= 1, or -1 for no padding"
+        default: "input sizes, with last transformed extent 2*(M_last - 1)"
+      dim:
+        type: "int | tuple[int]?"
+        default: "all axes, or the last len(s) axes when s is given"
+        domain: "unique axes in [-rank, rank - 1]; non-empty"
+      norm:
+        type: "str?"
+        domain: "None | backward | forward | ortho"
+        default: backward
+      out:
+        type: "Tensor?"
+        domain: "real tensor with the expected output dtype"
+    shape_rules:
+      - "D = dim; if dim is None and s is None, D is every axis; if dim is None and s is given, D is the last len(s) axes"
+      - "D must contain at least one axis; dim=() and 0-dim input raise 'irfftn must transform at least one axis'"
+      - "if s is given and dim is given, len(s) must equal len(dim); otherwise RuntimeError"
+      - "for i < k-1, E[i] = input.size(D[i]) when s is None or s[i] == -1, else s[i]"
+      - "for the last transformed axis, E[k-1] = 2*(input.size(D[k-1]) - 1) when s is None or s[-1] == -1, else s[-1]"
+      - "input is trimmed or zero-padded to E[i] along earlier transformed axes and to E[k-1]//2 + 1 along the last transformed axis"
+      - "output shape equals input shape with D[i] replaced by E[i]"
+      - "normalization length is product(E)"
+    dtype_rules:
+      - "complex64 and float32 -> float32; complex128 and float64 -> float64"
+      - "real input is accepted as a zero-imaginary complex spectrum"
+      - "bool and integer input follow the default floating dtype"
+      - "CPU backend rejects float16, bfloat16, and complex32"
+      - "imaginary components at self-conjugate bins are ignored"
+    layout_rules:
+      - "dense strided input; non-contiguous input is accepted"
+      - "fresh output unless out= is supplied"
+    effects:
+      alias: fresh
+      mutation: "none; out= destination when out is supplied"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: sequence-wide
+    needs:
+      producers:
+        - "rfftn output with a known original shape"
+      consumers:
+        - "real-only consumers"
+    representation:
+      rule_ids:
+        - irfft_nd_half_to_real
+        - fft_norm_backward
+      notes: "General inverse real transform. The last transformed axis D[-1] is the compressed half-Hermitian axis; its output extent defaults to 2*(M_last-1). norm=None/backward scales by 1/prod(E); norm='forward' applies no scaling; norm='ortho' by 1/sqrt(prod(E))."
+    witness:
+      inputs:
+        - "input: complex64[3, 4, 5] representing a compressed spectrum"
+      checks:
+        - "irfftn(input) has shape [3, 4, 8]"
+        - "irfftn(input, s=(6, 7, 8)) has shape [6, 7, 8]"
+        - "irfftn(input, s=(-1, 7, 8)) has shape [3, 7, 8]"
+        - "irfftn(rfftn(x), s=x.shape) is close to x"
+        - "gradient reaches input"
+
+combination_notes:
+  - "s must match the original rfftn shape; without it the inverse assumes an even last transformed extent."
+  - "Only D[-1] is expanded from the compressed half spectrum; earlier transformed axes are full complex."
+  - "dim=() and 0-dim inputs are rejected because at least one axis must be transformed."
+  - "Every transformed axis mixes all positions along it; a token axis in D makes the form sequence-wide."
+
+open_questions:
+  - "CUDA half/chalf support is documented for SM53+ with power-of-two lengths; only the CPU build was verified."
+  - "s without dim selects the trailing len(s) axes; this implicit selection is runtime-verified but should be recorded explicitly."
+  - "Sparse and other non-strided layouts were not tested."

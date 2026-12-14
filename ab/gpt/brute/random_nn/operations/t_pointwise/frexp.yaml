@@ -1,0 +1,141 @@
+operation: torch.frexp
+namespace: torch
+group: Pointwise Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.frexp.html
+status: forward_operation
+value_domain:
+  - Finite nonzero x = mantissa * 2^exponent with 0.5 <= |mantissa| < 1.
+  - Zero, inf and nan return exponent 0 and the original mantissa.
+index_mask:
+  - No index or mask inputs; no data-dependent indexing or masking.
+forms:
+  - id: torch.frexp/tensor
+    description: Decomposes input into a mantissa and an integer exponent.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: floating
+        rank: '>= 0'
+        shape: any
+        required: true
+    outputs:
+      - name: mantissa
+        kind: tensor
+        dtype: same as input
+        rank: '>= 0'
+        shape: same as input
+      - name: exponent
+        kind: tensor
+        dtype: int32
+        rank: '>= 0'
+        shape: same as input
+    settings: {}
+    shape_rules:
+      - mantissa and exponent have input shape
+    dtype_rules:
+      - Only floating dtypes are accepted; the mantissa has the input dtype.
+      - The exponent is always int32.
+      - Integer, bool and complex inputs are rejected.
+    layout_rules:
+      - any strided CPU layout is accepted
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: other
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - producer must supply a floating tensor
+      consumers:
+        - consumer must unpack the (mantissa, exponent) tuple
+    representation:
+      rule_ids:
+        - frexp_tuple
+        - dtype_promotion
+        - no_index_or_mask
+      notes: 'Two outputs: floating mantissa and int32 exponent. No index or mask inputs.'
+    witness:
+      inputs:
+        - 'input: float32[3]'
+      checks:
+        - output is a 2-tuple
+        - mantissa dtype float32
+        - exponent dtype int32
+        - 1.0 -> (0.5, 1)
+  - id: torch.frexp/out
+    description: 'out= tuple form: decomposes input into a mantissa and an integer exponent.'
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: floating
+        rank: '>= 0'
+        shape: any
+        required: true
+      - name: mantissa_out
+        kind: tensor
+        dtype: preallocated float tensor
+        rank: '>= 0'
+        shape: same as input
+        required: true
+      - name: exponent_out
+        kind: tensor
+        dtype: preallocated int32 tensor
+        rank: '>= 0'
+        shape: same as input
+        required: true
+    outputs:
+      - name: mantissa
+        kind: tensor
+        dtype: out dtype
+        rank: '>= 0'
+        shape: same as out
+      - name: exponent
+        kind: tensor
+        dtype: int32
+        rank: '>= 0'
+        shape: same as out
+    settings: {}
+    shape_rules:
+      - out tensors have input shape
+    dtype_rules:
+      - mantissa_out must be floating and exponent_out must be int32; other dtypes raise.
+    layout_rules:
+      - out tensors must be writable; aliasing is not allowed
+    effects:
+      alias: alias of out
+      mutation: out= destination
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: other
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - out tensors must be fresh or graph-owned
+      consumers:
+        - consumer must use both out tensors
+    representation:
+      rule_ids:
+        - out_destination
+        - frexp_tuple
+        - out_no_alias
+      notes: The out= form requires a tuple of two tensors with matching dtypes.
+    witness:
+      inputs:
+        - 'input: float32[3]'
+        - 'mantissa_out: float32[3]'
+        - 'exponent_out: int32[3]'
+      checks:
+        - out tuple is returned
+        - exponent_out float32 raises
+        - storage is written
+combination_notes:
+  - The result is a tuple; the exponent is int32 and has no gradient. Consumers must unpack both outputs.
+open_questions: []

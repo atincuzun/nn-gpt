@@ -1,0 +1,167 @@
+operation: torch.nn.PairwiseDistance
+namespace: torch.nn
+group: Distance Functions
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.PairwiseDistance.html
+status: forward_operation
+
+lazy_form:
+  status: none
+  module: null
+  reason: "No lazy variant exists; PairwiseDistance has no parameters or input-size state."
+
+forms:
+  - id: torch.nn.PairwiseDistance/documented
+    description: "p-norm distance between paired vectors: ||x1 - x2 + eps||_p, reducing the last vector axis."
+    inputs:
+      - name: x1
+        kind: tensor
+        dtype: float
+        rank: "1 or 2"
+        shape: "(N, D) or (D)"
+        required: true
+      - name: x2
+        kind: tensor
+        dtype: float
+        rank: "same as x1"
+        shape: "same as x1"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as inputs
+        rank: "0 or 1"
+        shape: "(N) or scalar"
+    settings:
+      p:
+        type: float
+        default: 2.0
+        domain: "any real, including 0 and negative values"
+      eps:
+        type: float
+        default: 1.0e-06
+        domain: "added to the difference before the norm"
+      keepdim:
+        type: bool
+        default: false
+        domain: "true gives (N,1) for the 2D form or (1) for the 1D form"
+    shape_rules:
+      - "documented inputs are (N,D) or (D), with both inputs the same shape"
+      - "output is (N) or scalar; keepdim=true adds a trailing axis of size 1"
+    dtype_rules:
+      - "float16, bfloat16, float32 and float64 verified on CPU"
+      - "integer inputs are promoted to float32 and complex inputs produce a real output, but neither is represented as a supported gate dtype"
+    layout_rules:
+      - "any strided layout accepted; a fresh output is returned"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "two tensors of the same token and identical shape"
+      consumers:
+        - "consumers of one distance value per leading index"
+    representation:
+      rule_ids:
+        - pairwise_distance_last_axis
+        - pairwise_distance_input_pair
+      notes: "This is the documented two-input form. Require identical shapes; do not rely on implicit broadcasting."
+    witness:
+      inputs:
+        - "x1: float32[2, 3]"
+        - "x2: float32[2, 3]"
+        - "p=2, eps=1e-6"
+      checks:
+        - "output shape [2]"
+        - "equal inputs give a value near zero but not exactly zero because eps is added"
+        - "keepdim=true gives [2, 1]"
+        - "rank-1 input gives a scalar and keepdim gives [1]"
+        - "gradient reaches both inputs"
+
+  - id: torch.nn.PairwiseDistance/general_last_axis
+    description: "Undocumented extension: reduction over the last axis for any rank, keeping the leading axes."
+    inputs:
+      - name: x1
+        kind: tensor
+        dtype: float
+        rank: ">= 3"
+        shape: "[..., D]"
+        required: true
+      - name: x2
+        kind: tensor
+        dtype: float
+        rank: "same as x1"
+        shape: "[..., D]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as inputs
+        rank: "one less than inputs"
+        shape: "[...]"
+    settings:
+      p:
+        type: float
+        default: 2.0
+        domain: "any real"
+      eps:
+        type: float
+        default: 1.0e-06
+      keepdim:
+        type: bool
+        default: false
+        domain: "true keeps a trailing axis of size 1"
+    shape_rules:
+      - "verified: rank 3 and higher inputs reduce the last axis"
+      - "output shape equals the input shape without the last axis, or with that axis set to 1 when keepdim=true"
+      - "the docs do not describe this form"
+    dtype_rules:
+      - "same as the documented form"
+    layout_rules:
+      - "any strided layout accepted"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "two tensors with identical leading axes and last-axis feature vectors"
+      consumers:
+        - "consumers of a distance across the leading axes"
+    representation:
+      rule_ids:
+        - pairwise_distance_last_axis
+        - pairwise_distance_general_rank
+      notes: "Verified on torch 2.12.0+cpu but not documented; keep it out of the default registry unless the census confirms stability."
+    witness:
+      inputs:
+        - "x1: float32[2, 3, 4]"
+        - "x2: float32[2, 3, 4]"
+      checks:
+        - "output shape [2, 3]"
+        - "keepdim=true gives [2, 3, 1]"
+        - "gradient reaches both inputs"
+
+combination_notes:
+  - "Both inputs must come from the same token; a distance between different tokens is a different operation."
+  - "The last axis is the feature axis and is removed, so downstream shape rules must account for the lower rank."
+  - "Require identical input shapes. The implementation subtracts the tensors, so mismatched shapes can broadcast silently even though the docs say the shapes are the same."
+  - "eps is added to the difference before the norm, so equal inputs do not produce exactly zero."
+  - "p=0 counts nonzero differences rather than applying a literal 0-norm formula; negative p uses the eps constant to avoid division by zero."
+
+open_questions:
+  - "High risk: the docs restrict inputs to (N,D)/(D) and same shape, but rank>=3 and mismatched-shape broadcasting both execute; gate validation must enforce the documented contract."
+  - "Integer inputs are promoted and complex inputs return a real tensor; those behaviors are not part of the represented gate forms."
+  - "CUDA, MPS, float8 and torch.compile behavior not tested; only torch 2.12.0+cpu was available."

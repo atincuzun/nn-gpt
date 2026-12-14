@@ -1,0 +1,75 @@
+operation: torch.nn.ConstantPad1d
+namespace: torch.nn
+group: Padding Layers
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.nn.ConstantPad1d.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.ConstantPad1d/default
+    description: Pads the trailing axis with a constant value, or crops it when padding is negative.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "floating point, integer, or complex64"
+        rank: ">= 1 (docs document 2 or 3)"
+        shape: "(C, W_in) or (N, C, W_in); F.pad accepts higher ranks and pads trailing axes"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "(..., W_out) with W_out = W_in + padding[0] + padding[1]"
+    settings:
+      padding:
+        type: "int or tuple[int]"
+        domain: "documented 1-D form is int or 2-tuple; F.pad also accepts even-length 4-/6-tuples, which pad additional trailing axes"
+      value:
+        type: "float"
+        domain: "required; a complex fill value is rejected"
+    shape_rules:
+      - "the documented 2-tuple pads (left, right) on the last axis"
+      - "an int pads left and right by the same amount"
+      - "negative padding crops; the resulting axis length must be non-negative"
+      - "a longer even-length tuple pads additional trailing axes, which can include the channel axis"
+    dtype_rules:
+      - "float16, bfloat16, float32, float64, int32, int64, complex64 verified"
+      - "the fill value is a Python float; complex inputs receive a real-valued fill only"
+    layout_rules:
+      - "any strided layout accepted; the result is a fresh dense copy, never a view"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "any tensor whose last axis is the intended padded axis"
+      consumers:
+        - "ops that expect the new last-axis length"
+    representation:
+      rule_ids:
+        - constantpad1d_shape
+        - pad_tuple_axis_map
+      notes: "Pads within one token only. Pin the padding to the documented int or 2-tuple form; a 4-/6-tuple silently pads extra trailing axes."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 10]"
+      checks:
+        - "ConstantPad1d((1, 2), 0.5) -> float32[2, 3, 13]"
+        - "left and right border values equal 0.5"
+        - "gradient reaches the input interior and is zero on the fill region"
+
+combination_notes:
+  - "Changes only the last-axis length; downstream shape contracts must be recomputed."
+  - "Negative padding crops, so the op can also be used as a length reducer."
+  - "A longer tuple pads extra axes and can alter the channel count, which downstream conv/pool will reject."
+
+open_questions:
+  - "Arbitrary rank and 4-/6-tuple padding are accepted by 2.12 but undocumented for the 1-D module."
+  - "Whether a net-zero output length is allowed is not documented; negative lengths raise."

@@ -1,0 +1,125 @@
+operation: torch.diag
+namespace: torch
+group: Other Operations
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.diag.html
+status: forward_operation
+
+forms:
+  - id: torch.diag/vector_to_matrix
+    description: "Builds a square matrix with the 1-D input on a selected diagonal."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "any"
+        rank: "1"
+        shape: "[n]"
+        required: true
+    outputs:
+      - name: matrix
+        kind: tensor
+        dtype: "same as input"
+        rank: "2"
+        shape: "[n + |diagonal|, n + |diagonal|]"
+    settings:
+      diagonal:
+        type: int
+        default: 0
+      out:
+        type: "tensor or None"
+        default: null
+    shape_rules:
+      - "output is square with size n + |diagonal|"
+      - "positive diagonal places the vector above the main diagonal; negative below"
+    dtype_rules:
+      - "dtype is preserved, including integer and complex dtypes"
+    layout_rules:
+      - "fresh strided matrix; all off-diagonal entries are zero"
+    effects:
+      alias: fresh
+      mutation: "none (out= destination when out is provided)"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers:
+        - "matrix consumers"
+    representation:
+      rule_ids:
+        - diag_vector_shape
+      notes: "Construction op; equivalent to diag_embed on a 1-D input."
+    witness:
+      inputs:
+        - "input: float32[3], diagonal: 1"
+      checks:
+        - "output shape [4, 4]"
+        - "input values lie one position above the main diagonal"
+        - "diagonal=-1 gives shape [4, 4] with values one position below"
+
+  - id: torch.diag/matrix_to_vector
+    description: "Extracts a selected diagonal from a 2-D matrix."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "any"
+        rank: "2"
+        shape: "[r, c]"
+        required: true
+    outputs:
+      - name: diagonal
+        kind: tensor
+        dtype: "same as input"
+        rank: "1"
+        shape: "[max(0, min(r + min(diagonal, 0), c - max(diagonal, 0)))]"
+    settings:
+      diagonal:
+        type: int
+        default: 0
+      out:
+        type: "tensor or None"
+        default: null
+    shape_rules:
+      - "input must be exactly 2-D; 3-D raises RuntimeError"
+      - "output length is the number of elements on the requested diagonal"
+      - "a diagonal beyond the matrix bounds yields an empty 1-D tensor"
+    dtype_rules:
+      - "dtype is preserved"
+    layout_rules:
+      - "returns a fresh 1-D copy, not a view"
+    effects:
+      alias: fresh
+      mutation: "none (out= destination when out is provided)"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "2-D matrix"
+      consumers: []
+    representation:
+      rule_ids:
+        - diag_matrix_shape
+      notes: "torch.diag on a matrix copies the diagonal; use torch.diagonal when a view is required."
+    witness:
+      inputs:
+        - "input: float32[2, 4], diagonal: 1"
+      checks:
+        - "output shape [2]"
+        - "output shape [1] for diagonal=-1"
+        - "diagonal=4 gives an empty shape [0] on a [2, 4] matrix"
+        - "a 3-D input raises RuntimeError"
+        - "output has no base tensor"
+
+combination_notes:
+  - "Only ranks 1 and 2 are accepted; batched diagonal extraction must use torch.diagonal."
+  - "out= is rejected when the input requires grad."
+
+open_questions: []

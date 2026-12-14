@@ -1,0 +1,167 @@
+operation: torch.nn.FractionalMaxPool2d
+namespace: torch.nn
+group: Pooling layers
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.nn.FractionalMaxPool2d.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.FractionalMaxPool2d/output_size
+    description: Takes maxima over randomly placed fractional 2-D windows with an explicit output size.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "floating point"
+        rank: "3 or 4"
+        shape: "(C, H_in, W_in) or (N, C, H_in, W_in)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "(C, H_out, W_out) or (N, C, H_out, W_out)"
+      - name: indices
+        kind: tensor
+        dtype: int64
+        rank: "same as output"
+        shape: "same shape as output; present only when return_indices=true"
+        required: false
+    settings:
+      kernel_size:
+        type: "int or tuple[int, int]"
+        domain: ">= 1"
+      output_size:
+        type: "int or tuple[int, int]"
+        domain: ">= 1; exactly one of output_size and output_ratio must be set"
+      output_ratio:
+        type: "float or tuple[float, float]"
+        default: none
+        domain: "must be unset in this form"
+      return_indices:
+        type: bool
+        default: false
+      _random_samples:
+        type: "tensor or None"
+        default: none
+        domain: "optional (N, C, 2) tensor; channel count must match; overrides RNG draws"
+    shape_rules:
+      - "output spatial sizes are exactly output_size"
+      - "window positions are chosen by a random sample per output element and per input channel"
+      - "setting both output_size and output_ratio raises ValueError; setting neither raises ValueError"
+      - "output sizes must remain positive"
+    dtype_rules:
+      - "float16, bfloat16, float32, float64 verified on CPU"
+      - "integer and complex inputs are rejected"
+      - "indices, when requested, are int64"
+    layout_rules:
+      - "any strided layout accepted; result is dense and fresh"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: seeded random
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: fixed-window
+    needs:
+      producers:
+        - "a reshape of one token into (C, H_in, W_in)"
+      consumers:
+        - "flatten/reshape back to one vector per token; index branches only when return_indices=true"
+    representation:
+      rule_ids:
+        - fractionalmaxpool2d_shape
+        - fractionalmaxpool_randomness
+      notes: "Catalog tag F with a recorded random form. Encode either output_size or output_ratio, never both. For reproducibility store a seed or a fixed _random_samples tensor."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 10, 10]"
+      checks:
+        - "FractionalMaxPool2d(3, output_size=(5, 5)) -> float32[2, 3, 5, 5]"
+        - "two runs after torch.manual_seed(0) are identical"
+        - "output is finite and gradient reaches the input"
+
+  - id: torch.nn.FractionalMaxPool2d/output_ratio
+    description: Takes maxima over randomly placed fractional 2-D windows with sizes derived from the input ratio.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "floating point"
+        rank: "3 or 4"
+        shape: "(C, H_in, W_in) or (N, C, H_in, W_in)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "(C, floor(H_in*ratio[0]), floor(W_in*ratio[1])) or batched equivalent"
+      - name: indices
+        kind: tensor
+        dtype: int64
+        rank: "same as output"
+        shape: "same shape as output; present only when return_indices=true"
+        required: false
+    settings:
+      kernel_size:
+        type: "int or tuple[int, int]"
+        domain: ">= 1"
+      output_size:
+        type: "int or tuple[int, int]"
+        default: none
+        domain: "must be unset in this form"
+      output_ratio:
+        type: "float or tuple[float, float]"
+        domain: "strictly between 0 and 1 per dimension; 0 and 1 are rejected"
+      return_indices:
+        type: bool
+        default: false
+      _random_samples:
+        type: "tensor or None"
+        default: none
+        domain: "optional (N, C, 2) tensor; channel count must match"
+    shape_rules:
+      - "H_out = floor(H_in*output_ratio[0]); W_out = floor(W_in*output_ratio[1])"
+      - "output ratio must be strictly inside (0, 1); endpoints are rejected"
+      - "window placement is random per output element and channel"
+    dtype_rules:
+      - "same dtype rules as the output_size form"
+    layout_rules:
+      - "any strided layout accepted; result is dense and fresh"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: seeded random
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: fixed-window
+    needs:
+      producers:
+        - "a reshape of one token into (C, H_in, W_in)"
+      consumers:
+        - "flatten/reshape back to one vector per token"
+    representation:
+      rule_ids:
+        - fractionalmaxpool2d_ratio
+      notes: "The ratio form couples the output shape to the producer size; store the ratio and recompute sizes after any upstream shape change."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 10, 10]"
+      checks:
+        - "FractionalMaxPool2d(2, output_ratio=0.5) -> float32[2, 3, 5, 5]"
+        - "output_ratio=1.0 raises ValueError"
+        - "output is finite and gradient reaches the input"
+
+combination_notes:
+  - "Random window placement makes the value mapping nondeterministic across runs unless a seed or _random_samples is fixed."
+  - "Fractional indices are not documented as MaxUnpool-compatible."
+  - "The module accepts _random_samples at construction and forwards it; this is not documented but was verified to match the functional form."
+
+open_questions:
+  - "_random_samples values outside [0, 1) are accepted but their mapping is unspecified."
+  - "Whether _random_samples is a stable public constructor argument is undocumented."

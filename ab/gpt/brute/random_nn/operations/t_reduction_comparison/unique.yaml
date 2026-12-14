@@ -1,0 +1,165 @@
+operation: unique
+namespace: torch
+group: Reduction Ops
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.unique.html
+status: forward_operation
+forms:
+- id: torch.unique/flat
+  description: Returns the distinct scalar values of the flattened input, optionally with inverse indices and counts.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: any dtype
+    rank: '>= 0'
+    shape: '[*]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: same as input
+    rank: '1'
+    shape: '[k]'
+  - name: inverse_indices
+    kind: tensor
+    dtype: int64
+    rank: same shape as input
+    shape: '[*] (only when return_inverse=True)'
+  - name: counts
+    kind: tensor
+    dtype: int64
+    rank: '1'
+    shape: '[k] (only when return_counts=True)'
+  settings:
+    sorted:
+      type: bool
+      default: true
+    return_inverse:
+      type: bool
+      default: false
+    return_counts:
+      type: bool
+      default: false
+  shape_rules:
+  - The output length k equals the number of distinct values and is data-dependent
+  - inverse_indices has the same shape as the input
+  - counts has length k and is present only with return_counts=True
+  dtype_rules:
+  - CPU and CUDA always sort before unique, so sorted=False does not guarantee an unsorted result
+  - Complex input is not implemented on CPU 2.12
+  - Bool and integer inputs are accepted
+  - NaN values are treated as distinct on CPU 2.12, so multiple NaNs produce multiple outputs
+  layout_rules:
+  - any strided layout accepted
+  effects:
+    alias: fresh
+    mutation: none
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: other
+    gradient: non-differentiable
+    data_dependent: output length equals the number of distinct values; optional outputs follow it
+    token_mixing: sequence-wide
+  needs:
+    producers:
+    - input can have any rank and may be empty
+    consumers:
+    - dynamic leading size; downstream ops must not assume the original length
+    - inverse_indices are int64 and non-differentiable
+  representation:
+    rule_ids:
+    - reduction_unique_flat
+    notes: Encode return_inverse/return_counts as output-shape settings. Mark the output size as data-dependent.
+  witness:
+    inputs:
+    - 'input: int64[4] = [3,1,2,1]'
+    checks:
+    - returns [1, 2, 3]
+    - return_inverse=True returns [2, 0, 1, 0]
+    - return_counts=True returns [2, 1, 1]
+    - two NaNs produce two outputs
+- id: torch.unique/dim
+  description: Returns unique sub-tensors along a dimension, optionally with inverse indices and counts.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: any dtype
+    rank: '>= 0'
+    shape: '[*]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: same as input
+    rank: same as input with dim replaced by k
+    shape: same as input except dim=k
+  - name: inverse_indices
+    kind: tensor
+    dtype: int64
+    rank: '1'
+    shape: '[input.size(dim)] (only when return_inverse=True)'
+  - name: counts
+    kind: tensor
+    dtype: int64
+    rank: '1'
+    shape: '[k] (only when return_counts=True)'
+  settings:
+    dim:
+      type: int
+      required: true
+    sorted:
+      type: bool
+      default: true
+    return_inverse:
+      type: bool
+      default: false
+    return_counts:
+      type: bool
+      default: false
+  shape_rules:
+  - Each slice along dim is treated as one element; k is the number of distinct slices
+  - inverse_indices has length input.size(dim) on 2.12 CPU
+  - counts has length k
+  dtype_rules:
+  - CPU and CUDA always sort before unique
+  - Complex input is not implemented on CPU 2.12
+  - Scalar values may repeat in the output because slices, not scalars, are compared
+  layout_rules:
+  - any strided layout accepted
+  effects:
+    alias: fresh
+    mutation: none
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: other
+    gradient: non-differentiable
+    data_dependent: k equals the number of distinct sub-tensors and is data-dependent
+    token_mixing: sequence-wide
+  needs:
+    producers:
+    - dim must be a valid int
+    consumers:
+    - dynamic size along dim; inverse indices are 1-D and non-differentiable
+  representation:
+    rule_ids:
+    - reduction_unique_dim
+    notes: Encode dim plus the optional outputs; do not confuse this with scalar uniqueness.
+  witness:
+    inputs:
+    - 'input: int64[3,2] = [[1,2],[1,2],[3,4]]'
+    checks:
+    - dim=0 returns [[1,2],[3,4]]
+    - return_inverse=True returns [0,0,1]
+    - return_counts=True returns [2,1]
+combination_notes:
+- Output size is data-dependent; graph shape inference must not assume a fixed length
+- inverse_indices are int64 and non-differentiable
+- sorted=False is only a hint and is ignored by the CPU/CUDA implementations
+- NaNs are distinct on CPU, so unique counts are data-dependent in a second way
+- autograd has no derivative for unique
+open_questions:
+- NaN uniqueness is not documented; 2.12 CPU treats each NaN as distinct
+- The docs say inverse_indices has the same shape as input, but the dim form returns a 1-D tensor of length input.size(dim)
+- sorted=False behavior on other backends was not verified
+- Gradient support is absent on CPU; other devices were not verified

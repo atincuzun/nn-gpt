@@ -1,0 +1,95 @@
+operation: index_add
+namespace: torch
+group: Indexing, Slicing, Joining, Mutating Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.index_add.html
+status: forward_operation
+verified_against: torch 2.12.0+cpu CPU runtime probe; PyTorch 2.12 docs
+forms:
+- id: torch.index_add/default
+  description: 'Out-of-place indexed accumulation along dim: output[index[i], ...] += alpha * source[i, ...].'
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: float, integer, bool, or complex
+    rank: any
+    shape: '[...]'
+    required: true
+  - name: index
+    kind: tensor
+    dtype: int32 or int64
+    rank: 1-D
+    shape: '[N]'
+    required: true
+  - name: source
+    kind: tensor
+    dtype: same as input
+    rank: same as input
+    shape: '[..., N at dim, ...]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: same as input
+    rank: same as input
+    shape: '[...]'
+  settings:
+    dim:
+      type: int
+      domain: '[-rank(input), rank(input)-1]'
+    alpha:
+      type: number
+      default: 1
+  shape_rules:
+  - index is 1-D of length N; values in [0, input.size(dim)-1]; negatives rejected
+  - source.size(dim)=N; all other source extents equal input exactly
+  - output shape equals input shape; duplicate indices accumulate
+  dtype_rules:
+  - input and source share a dtype; alpha is cast to it
+  - float32, int64, and bool verified; complex with complex alpha verified
+  - index int32 and int64 verified
+  layout_rules:
+  - any strided layout accepted; output is fresh contiguous storage unless out= is used
+  effects:
+    alias: fresh
+    mutation: none by default; out= destination when supplied
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: false
+    token_mixing: sequence-wide if dim is a token axis, otherwise none
+    role_axis_change: none; dim and axis roles are preserved
+  needs:
+    producers:
+    - source shape must match input except on dim
+    - index must be 1-D and in range
+    consumers:
+    - consumers receive a fresh tensor; duplicate accumulation is order-independent for exact arithmetic but not for floats
+  representation:
+    rule_ids:
+    - shape_axis_index
+    - shape_index_provenance
+    - shape_alias_effect
+    notes: 'Registry entry: non-mutating indexed accumulation. Mirror Tensor.index_add_ without the self-alias.'
+  witness:
+    inputs:
+    - 'input: float32[3, 4] zeros'
+    - 'index: int64[2] = [0,2]'
+    - 'source: float32[2, 4] ones'
+    - dim=0
+    checks:
+    - output rows 0 and 2 are ones
+    - input remains zeros
+    - duplicate index [0,0] sums
+    - source non-dim mismatch raises
+combination_notes:
+- Duplicate indices give additive semantics; this is not index_copy.
+- If dim is the token axis, token contributions are summed at matching feature positions.
+- In-place composition must account for the fresh output; do not assume input is mutated.
+- alpha is part of the node descriptor; alpha=0 still reads source shapes and indices.
+open_questions:
+- CUDA nondeterminism and float accumulation order for duplicates were not tested.
+- Sparse, quantized, and float8 behavior were not tested.
+- Complex alpha with non-complex input was not tested.
+- Higher-order gradients were not tested.

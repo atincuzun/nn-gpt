@@ -1,0 +1,104 @@
+operation: torch.randint_like
+namespace: torch
+group: Random sampling
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.randint_like.html
+status: forward_operation
+
+forms:
+  - id: torch.randint_like/default
+    description: "Returns a tensor shaped like the input, filled with discrete uniform integer samples in [low, high), defaulting to the input dtype."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "integer or floating; not bool or complex"
+        rank: "any"
+        shape: "any"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "input dtype unless dtype is overridden"
+        rank: "same as input"
+        shape: "same as input"
+    settings:
+      low:
+        type: int
+        default: 0
+      high:
+        type: int
+        required: true
+        domain: "> low"
+      generator:
+        type: torch.Generator
+        default: "None (global default generator)"
+        requirement: "use an explicitly seeded generator; torch 2.12 supports generator on this like-form"
+      dtype:
+        type: torch.dtype
+        default: "None (input dtype)"
+      layout:
+        type: torch.layout
+        default: "None (input layout)"
+      device:
+        type: torch.device
+        default: "None (input device)"
+      requires_grad:
+        type: bool
+        default: false
+      memory_format:
+        type: torch.memory_format
+        default: torch.preserve_format
+      in_place_form:
+        value: "torch.Tensor.random_ with from/to is the closest in-place catalog form"
+      like_form:
+        value: "this form is the like-form of torch.randint"
+    shape_rules:
+      - "output shape equals input shape"
+      - "input values are not read; only shape, dtype, layout, device, and memory format are used"
+    dtype_rules:
+      - "default output dtype is the input dtype"
+      - "integer and floating input dtypes are supported; float outputs are integer-valued"
+      - "bool and complex input dtypes are rejected unless overridden"
+    layout_rules:
+      - "default layout and memory format follow the input"
+      - "strided CPU tensors verified; other layouts and devices unverified"
+    effects:
+      alias: fresh
+      mutation: none
+      state: "generator state"
+      randomness: "seeded random"
+      mode: invariant
+      value_semantics: other
+      gradient: non-differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "any tensor used only as a shape/dtype/device/layout source"
+      consumers:
+        - "downstream consumers of the integer samples"
+    representation:
+      rule_ids:
+        - random_seeded_like
+        - discrete_uniform_bounded
+      notes: "Like-form. Unlike torch.randint, the default dtype is the input dtype, not int64. Record the seeded generator, low, high, and overrides."
+    witness:
+      inputs:
+        - "input: float32[2, 3] filled with NaN"
+        - "low: 0"
+        - "high: 10"
+        - "generator: manual_seed(0)"
+      checks:
+        - "output shape is [2, 3] and dtype is float32"
+        - "all values are integer-valued and in [0, 9]"
+        - "same generator seed reproduces identical values regardless of input values"
+        - "int64 input keeps int64 output"
+        - "bool input raises"
+        - "low >= high raises"
+
+combination_notes:
+  - "Use an explicit generator; do not rely on global RNG consumption order."
+  - "The input is a metadata source only; no producer value dependency is created."
+  - "Do not assume torch.randint's int64 default; this like-form follows the input dtype."
+
+open_questions:
+  - "Exact CUDA and non-strided behavior is unverified on the installed torch 2.12.0+cpu build."

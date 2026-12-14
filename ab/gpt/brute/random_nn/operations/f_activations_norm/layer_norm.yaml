@@ -1,0 +1,66 @@
+operation: layer_norm
+namespace: torch.nn.functional
+group: Non-linear activation functions
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.functional.layer_norm.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.functional.layer_norm/default
+    description: "Normalize each sample over its trailing normalized_shape axes; optional element-wise affine transform of the same shape."
+    inputs:
+      - {name: input, kind: tensor, dtype: "float16, bfloat16, float32, float64", rank: ">= len(normalized_shape)", shape: "[..., normalized_shape[0], ..., normalized_shape[-1]]", required: true}
+      - {name: weight, kind: tensor, dtype: "same as input", rank: "same as normalized_shape", shape: "normalized_shape", required: false}
+      - {name: bias, kind: tensor, dtype: "same as input", rank: "same as normalized_shape", shape: "normalized_shape", required: false}
+    outputs:
+      - {name: output, kind: tensor, dtype: "same as input", rank: "same as input", shape: "same as input"}
+    settings:
+      normalized_shape: {type: "list[int], tuple[int], or torch.Size", required: true, domain: ">= 1 dimension; must match trailing input axes exactly"}
+      eps: {type: float, default: 0.00001}
+    shape_rules:
+      - "normalized_shape must contain at least one dimension"
+      - "rank must be at least len(normalized_shape)"
+      - "input.shape[-len(normalized_shape):] must equal normalized_shape exactly"
+      - "statistics are computed over the trailing normalized_shape axes, independently per leading index"
+      - "weight and bias must have shape normalized_shape"
+      - "output shape equals input shape"
+    dtype_rules:
+      - "CPU 2.12.0 supports float16, bfloat16, float32, float64"
+      - "integer, bool, and complex inputs are rejected"
+      - "functional 2.12 accepts a list, tuple, or torch.Size for normalized_shape; a bare int is rejected even though module docs accept it"
+    layout_rules:
+      - "any strided layout accepted; output is contiguous for verified 3D input and is not guaranteed to preserve channels-last"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: "each output depends on all elements in its trailing normalized_shape slice"
+      token_mixing: "none when normalized_shape covers only feature axes; sequence-wide when it includes the token axis"
+    needs:
+      producers:
+        - "optional weight and bias tensors of shape normalized_shape"
+      consumers:
+        - "consumer must accept the same input shape"
+    representation:
+      rule_ids: [f_activations_norm.layer_norm.trailing_shape]
+      notes: "Uses biased variance (correction=0) and an element-wise affine of shape normalized_shape, unlike channel-wise batch/instance affine. No running statistics and no in-place argument."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 4]"
+        - "normalized_shape: [3, 4]"
+        - "weight: float32[3, 4] = ones; bias: float32[3, 4] = zeros"
+      checks:
+        - "output shape [2, 3, 4]"
+        - "per-sample mean over the last two axes is approximately 0 and biased variance approximately 1"
+        - "normalized_shape=[4] normalizes only the last axis"
+        - "a trailing shape mismatch raises RuntimeError"
+
+combination_notes:
+  - "normalized_shape is tied to the current rank and trailing axes; an upstream reshape or transpose must update it."
+  - "A bare int normalized_shape is rejected by the functional form; wrap it in a tuple or torch.Size."
+open_questions:
+  - "CUDA and other device support was not verified in this CPU-only build."
+  - "The functional form rejects a bare Python int for normalized_shape even though the module docs accept int; list, tuple, and torch.Size were verified."

@@ -1,0 +1,79 @@
+operation: torch.nn.functional.native_channel_shuffle
+namespace: torch.nn.functional
+group: Source-only functional forms
+docs: https://github.com/pytorch/pytorch/blob/v2.12.0/torch/nn/functional.py#L4402
+status: forward_operation
+
+forms:
+  - id: torch.nn.functional.native_channel_shuffle/default
+    description: "Source-only kernel-level channel shuffle: divides C channels into g groups and interleaves them while preserving the tensor shape."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "any"
+        rank: "> 2"
+        shape: "(*, C, H, W) with the channel axis at -3"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "same shape as input"
+    settings:
+      groups:
+        type: int
+        domain: ">= 1 and must divide the channel extent C"
+    shape_rules:
+      - "input must have more than 2 dimensions; a 2D input raises (verified)"
+      - "the channel axis is -3; 3D, 4D and 5D inputs were accepted (verified)"
+      - "C must be divisible by groups; a non-divisor raises (verified)"
+      - "groups must be positive; 0 raises (verified)"
+      - "output shape equals input shape"
+    dtype_rules:
+      - "dtype is preserved; float32 and int64 verified on CPU"
+      - "other dtypes were not probed"
+    layout_rules:
+      - "strided, non-contiguous and channels-last inputs were accepted (verified)"
+      - "output is a fresh tensor with the same shape"
+      - "the channel axis is always -3"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: non-differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "tensor with a channel extent divisible by the group count"
+      consumers:
+        - "conv/pool accepting the same shape, or a non-training branch only"
+    representation:
+      rule_ids:
+        - native_channel_shuffle_rank
+        - native_channel_shuffle_divisibility
+        - native_channel_shuffle_no_autograd
+      notes: "The installed build has no autograd derivative for aten::native_channel_shuffle; a backward call raises RuntimeError. It therefore cannot sit on a differentiable score path unless a custom derivative is supplied. The docs also warn the function may become private."
+    witness:
+      inputs:
+        - "input: float32[2, 8, 4, 4]; groups=4"
+      checks:
+        - "output shape [2, 8, 4, 4]"
+        - "output channels are a permutation of the input channels"
+        - "C=7 with groups=4 raises"
+        - "backward raises 'derivative for aten::native_channel_shuffle is not implemented'"
+
+combination_notes:
+  - "A conv producer must emit a channel count divisible by groups."
+  - "The operation is a permutation of channel blocks, so it changes which channel a downstream conv sees but not the shape."
+  - "It cannot carry a training path in 2.12.0+cpu; use the documented channel_shuffle function if a differentiable shuffle is needed."
+  - "The docs describe the output as (*, C/g, g, H, W) before flattening back to (*, C, H, W); the public output shape is unchanged."
+
+open_questions:
+  - "No generated docs page exists; the docs link points to the v2.12.0 source docstring."
+  - "The lack of an autograd derivative is a verified 2.12.0+cpu fact; whether a later release adds one is unknown."
+  - "CUDA/MPS behavior and other dtypes were not tested."

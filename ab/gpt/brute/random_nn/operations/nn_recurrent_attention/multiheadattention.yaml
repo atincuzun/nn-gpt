@@ -1,0 +1,642 @@
+operation: torch.nn.MultiheadAttention
+namespace: torch.nn
+group: Activations
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.nn.MultiheadAttention.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.MultiheadAttention/batched-weights
+    description: "Multi-head scaled dot-product attention over a dense batch, returning the projected output and attention weights."
+    inputs:
+      - name: query
+        kind: tensor
+        dtype: float
+        rank: "3"
+        shape: "(L, N, embed_dim) if batch_first=False; (N, L, embed_dim) if batch_first=True"
+        required: true
+      - name: key
+        kind: tensor
+        dtype: float
+        rank: "3"
+        shape: "(S, N, kdim) if batch_first=False; (N, S, kdim) if batch_first=True"
+        required: true
+      - name: value
+        kind: tensor
+        dtype: float
+        rank: "3"
+        shape: "(S, N, vdim) if batch_first=False; (N, S, vdim) if batch_first=True"
+        required: true
+      - name: key_padding_mask
+        kind: tensor
+        dtype: "bool or float"
+        rank: "2"
+        shape: "(N, S); True positions are ignored"
+        required: false
+      - name: attn_mask
+        kind: tensor
+        dtype: "bool or float"
+        rank: "2 or 3"
+        shape: "(L, S) or (N*num_heads, L, S)"
+        required: false
+    outputs:
+      - name: attn_output
+        kind: tensor
+        dtype: float
+        rank: "3"
+        shape: "(L, N, embed_dim) if batch_first=False; (N, L, embed_dim) if batch_first=True"
+      - name: attn_output_weights
+        kind: tensor
+        dtype: float
+        rank: "3 or 4"
+        shape: "(N, L, S_eff) if average_attn_weights=True; (N, num_heads, L, S_eff) otherwise"
+    settings:
+      embed_dim:
+        type: int
+        domain: ">= 1"
+      num_heads:
+        type: int
+        domain: ">= 1 and divides embed_dim"
+      dropout:
+        type: float
+        domain: "[0, 1)"
+        default: 0.0
+      bias:
+        type: bool
+        default: true
+      add_bias_kv:
+        type: bool
+        default: false
+      add_zero_attn:
+        type: bool
+        default: false
+      kdim:
+        type: int
+        domain: ">= 1; default embed_dim"
+      vdim:
+        type: int
+        domain: ">= 1; default embed_dim"
+      batch_first:
+        type: bool
+        default: false
+      need_weights:
+        type: bool
+        default: true
+      average_attn_weights:
+        type: bool
+        default: true
+      is_causal:
+        type: bool
+        default: false
+    shape_rules:
+      - "embed_dim must be divisible by num_heads"
+      - "query last axis is embed_dim; key/value last axes are kdim/vdim (default embed_dim)"
+      - "key and value must share the same source length S"
+      - "S_eff = S + (1 if add_bias_kv else 0) + (1 if add_zero_attn else 0)"
+      - "add_bias_kv and add_zero_attn append key/value positions internally; masks are padded internally to S_eff (verified: S=3 with both gives weights [3, 3, 5])"
+      - "3D attn_mask first axis must equal N*num_heads"
+      - "is_causal=True requires a non-None attn_mask in torch 2.12 (RuntimeError otherwise, verified)"
+      - "attention weights sum to 1 over S_eff except where masked rows or dropout are involved"
+    dtype_rules:
+      - "query, key, value, and parameters must share dtype and device"
+      - "float32, float64, float16, and bfloat16 verified on CPU in torch 2.12.0+cpu"
+      - "bool masks and floating masks are accepted; integer masks raise AssertionError"
+      - "a floating mask must match the query dtype (float64 mask with float32 query raises RuntimeError)"
+      - "mismatched bool/float attn_mask and key_padding_mask types are accepted with a deprecation warning; docs require matching types"
+    layout_rules:
+      - "non-contiguous query/key/value accepted (verified on CPU)"
+      - "batch_first affects only 3D batched inputs; it is ignored for 2D unbatched inputs"
+      - "sparse inputs were not tested"
+    effects:
+      alias: fresh
+      mutation: none
+      state:
+        - "parameters: in_proj_weight and in_proj_bias when kdim=vdim=embed_dim"
+        - "parameters: q_proj_weight, k_proj_weight, v_proj_weight when kdim or vdim differs from embed_dim"
+        - "parameters: out_proj.weight and out_proj.bias"
+        - "parameters: bias_k and bias_v when add_bias_kv=True"
+      randomness: seeded random
+      mode: different in train and eval
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: sequence-wide
+    needs:
+      producers:
+        - "query last axis equals embed_dim"
+        - "key last axis equals kdim; value last axis equals vdim"
+        - "masks shaped for N, L, S, and num_heads"
+      consumers:
+        - "attn_output last axis is embed_dim"
+        - "attn_output_weights can be consumed as probabilities over S_eff"
+    representation:
+      rule_ids:
+        - mha_batched_layout
+        - mha_mask_shapes
+        - mha_projection_weights
+      notes: "Encode the attention weight output as optional; average_attn_weights changes its rank. Record S_eff so add_bias_kv/add_zero_attn do not silently break mask consumers."
+    witness:
+      inputs:
+        - "query=key=value: float32[4, 3, 8]; MultiheadAttention(8, 2)"
+      checks:
+        - "attn_output shape [4, 3, 8]"
+        - "attn_output_weights shape [3, 4, 4] with defaults"
+        - "attn_output_weights shape [3, 2, 4, 4] with average_attn_weights=False"
+        - "gradient reaches in_proj_weight and out_proj.weight"
+
+  - id: torch.nn.MultiheadAttention/batched-fast
+    description: "Same batched attention with need_weights=False; returns no attention weights and may use scaled_dot_product_attention."
+    inputs:
+      - name: query
+        kind: tensor
+        dtype: float
+        rank: "3"
+        shape: "(L, N, embed_dim) if batch_first=False; (N, L, embed_dim) if batch_first=True"
+        required: true
+      - name: key
+        kind: tensor
+        dtype: float
+        rank: "3"
+        shape: "(S, N, kdim) if batch_first=False; (N, S, kdim) if batch_first=True"
+        required: true
+      - name: value
+        kind: tensor
+        dtype: float
+        rank: "3"
+        shape: "(S, N, vdim) if batch_first=False; (N, S, vdim) if batch_first=True"
+        required: true
+      - name: key_padding_mask
+        kind: tensor
+        dtype: "bool or float"
+        rank: "2"
+        shape: "(N, S)"
+        required: false
+      - name: attn_mask
+        kind: tensor
+        dtype: "bool or float"
+        rank: "2 or 3"
+        shape: "(L, S) or (N*num_heads, L, S)"
+        required: false
+    outputs:
+      - name: attn_output
+        kind: tensor
+        dtype: float
+        rank: "3"
+        shape: "(L, N, embed_dim) if batch_first=False; (N, L, embed_dim) if batch_first=True"
+      - name: attn_output_weights
+        kind: none
+        dtype: none
+        rank: "0"
+        shape: "None"
+    settings:
+      embed_dim:
+        type: int
+        domain: ">= 1"
+      num_heads:
+        type: int
+        domain: ">= 1 and divides embed_dim"
+      dropout:
+        type: float
+        domain: "[0, 1)"
+        default: 0.0
+      bias:
+        type: bool
+        default: true
+      add_bias_kv:
+        type: bool
+        default: false
+      add_zero_attn:
+        type: bool
+        default: false
+      kdim:
+        type: int
+        domain: ">= 1; default embed_dim"
+      vdim:
+        type: int
+        domain: ">= 1; default embed_dim"
+      batch_first:
+        type: bool
+        default: false
+      need_weights:
+        type: bool
+        default: false
+      average_attn_weights:
+        type: bool
+        default: true
+      is_causal:
+        type: bool
+        default: false
+    shape_rules:
+      - "same input and output shapes as the batched-weights form"
+      - "the second tuple element is always None in this form"
+      - "is_causal=True with need_weights=False still requires attn_mask in torch 2.12 (verified)"
+    dtype_rules:
+      - "same dtype/device and mask rules as the batched-weights form"
+    layout_rules:
+      - "same layout rules as the batched-weights form"
+      - "this form is the one that can use scaled_dot_product_attention when masks permit"
+    effects:
+      alias: fresh
+      mutation: none
+      state:
+        - "same projection parameters as the batched-weights form"
+      randomness: seeded random
+      mode: different in train and eval
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: sequence-wide
+    needs:
+      producers:
+        - "same as the batched-weights form"
+      consumers:
+        - "only the attention output is available; no weight consumer is supported"
+    representation:
+      rule_ids:
+        - mha_no_weights_output
+      notes: "Separate form because the output arity is fixed: a 2-tuple whose second element is None."
+    witness:
+      inputs:
+        - "query=key=value: float32[4, 3, 8]; MultiheadAttention(8, 2); need_weights=False"
+      checks:
+        - "attn_output shape [4, 3, 8]"
+        - "attn_output_weights is None"
+        - "gradient reaches in_proj_weight"
+
+  - id: torch.nn.MultiheadAttention/unbatched-weights
+    description: "Attention over a single unbatched query/key/value sequence, returning attention weights."
+    inputs:
+      - name: query
+        kind: tensor
+        dtype: float
+        rank: "2"
+        shape: "(L, embed_dim)"
+        required: true
+      - name: key
+        kind: tensor
+        dtype: float
+        rank: "2"
+        shape: "(S, kdim)"
+        required: true
+      - name: value
+        kind: tensor
+        dtype: float
+        rank: "2"
+        shape: "(S, vdim)"
+        required: true
+      - name: key_padding_mask
+        kind: tensor
+        dtype: "bool or float"
+        rank: "1"
+        shape: "(S)"
+        required: false
+      - name: attn_mask
+        kind: tensor
+        dtype: "bool or float"
+        rank: "2 or 3"
+        shape: "(L, S) or (num_heads, L, S); N is treated as 1"
+        required: false
+    outputs:
+      - name: attn_output
+        kind: tensor
+        dtype: float
+        rank: "2"
+        shape: "(L, embed_dim)"
+      - name: attn_output_weights
+        kind: tensor
+        dtype: float
+        rank: "2 or 3"
+        shape: "(L, S_eff) if average_attn_weights=True; (num_heads, L, S_eff) otherwise"
+    settings:
+      embed_dim:
+        type: int
+        domain: ">= 1"
+      num_heads:
+        type: int
+        domain: ">= 1 and divides embed_dim"
+      dropout:
+        type: float
+        domain: "[0, 1)"
+        default: 0.0
+      bias:
+        type: bool
+        default: true
+      add_bias_kv:
+        type: bool
+        default: false
+      add_zero_attn:
+        type: bool
+        default: false
+      kdim:
+        type: int
+        domain: ">= 1; default embed_dim"
+      vdim:
+        type: int
+        domain: ">= 1; default embed_dim"
+      batch_first:
+        type: bool
+        default: false
+      need_weights:
+        type: bool
+        default: true
+      average_attn_weights:
+        type: bool
+        default: true
+      is_causal:
+        type: bool
+        default: false
+    shape_rules:
+      - "query/key/value ranks must be 2"
+      - "embed_dim must be divisible by num_heads"
+      - "3D attn_mask must be (num_heads, L, S) because N=1 (verified; other first axes raise)"
+      - "key_padding_mask rank is 1 with length S"
+      - "is_causal=True requires a non-None attn_mask in torch 2.12 (verified)"
+    dtype_rules:
+      - "same dtype/device and mask rules as the batched-weights form"
+    layout_rules:
+      - "batch_first is ignored for 2D inputs"
+      - "non-contiguous inputs accepted on CPU"
+    effects:
+      alias: fresh
+      mutation: none
+      state:
+        - "same projection parameters as the batched-weights form"
+      randomness: seeded random
+      mode: different in train and eval
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: sequence-wide
+    needs:
+      producers:
+        - "query last axis equals embed_dim"
+        - "key/value last axes equal kdim/vdim"
+      consumers:
+        - "attn_output last axis is embed_dim"
+        - "weights are probabilities over S_eff without a batch axis"
+    representation:
+      rule_ids:
+        - mha_unbatched_layout
+      notes: "Unbatched form drops the batch axis from both outputs; masks collapse to per-position shapes."
+    witness:
+      inputs:
+        - "query=key=value: float32[4, 8]; MultiheadAttention(8, 2)"
+      checks:
+        - "attn_output shape [4, 8]"
+        - "attn_output_weights shape [4, 4]"
+        - "attn_output_weights shape [2, 4, 4] with average_attn_weights=False"
+
+  - id: torch.nn.MultiheadAttention/unbatched-fast
+    description: "Unbatched attention with need_weights=False; returns no attention weights."
+    inputs:
+      - name: query
+        kind: tensor
+        dtype: float
+        rank: "2"
+        shape: "(L, embed_dim)"
+        required: true
+      - name: key
+        kind: tensor
+        dtype: float
+        rank: "2"
+        shape: "(S, kdim)"
+        required: true
+      - name: value
+        kind: tensor
+        dtype: float
+        rank: "2"
+        shape: "(S, vdim)"
+        required: true
+      - name: key_padding_mask
+        kind: tensor
+        dtype: "bool or float"
+        rank: "1"
+        shape: "(S)"
+        required: false
+      - name: attn_mask
+        kind: tensor
+        dtype: "bool or float"
+        rank: "2 or 3"
+        shape: "(L, S) or (num_heads, L, S)"
+        required: false
+    outputs:
+      - name: attn_output
+        kind: tensor
+        dtype: float
+        rank: "2"
+        shape: "(L, embed_dim)"
+      - name: attn_output_weights
+        kind: none
+        dtype: none
+        rank: "0"
+        shape: "None"
+    settings:
+      embed_dim:
+        type: int
+        domain: ">= 1"
+      num_heads:
+        type: int
+        domain: ">= 1 and divides embed_dim"
+      dropout:
+        type: float
+        domain: "[0, 1)"
+        default: 0.0
+      bias:
+        type: bool
+        default: true
+      add_bias_kv:
+        type: bool
+        default: false
+      add_zero_attn:
+        type: bool
+        default: false
+      kdim:
+        type: int
+        domain: ">= 1; default embed_dim"
+      vdim:
+        type: int
+        domain: ">= 1; default embed_dim"
+      batch_first:
+        type: bool
+        default: false
+      need_weights:
+        type: bool
+        default: false
+      average_attn_weights:
+        type: bool
+        default: true
+      is_causal:
+        type: bool
+        default: false
+    shape_rules:
+      - "same input and output shapes as the unbatched-weights form"
+      - "the second tuple element is always None"
+    dtype_rules:
+      - "same dtype/device and mask rules as the unbatched-weights form"
+    layout_rules:
+      - "batch_first is ignored for 2D inputs"
+    effects:
+      alias: fresh
+      mutation: none
+      state:
+        - "same projection parameters as the batched-weights form"
+      randomness: seeded random
+      mode: different in train and eval
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: sequence-wide
+    needs:
+      producers:
+        - "same as the unbatched-weights form"
+      consumers:
+        - "only the attention output is available"
+    representation:
+      rule_ids:
+        - mha_no_weights_output
+      notes: "Output arity is fixed at two; the second element is None."
+    witness:
+      inputs:
+        - "query=key=value: float32[4, 8]; MultiheadAttention(8, 2); need_weights=False"
+      checks:
+        - "attn_output shape [4, 8]"
+        - "attn_output_weights is None"
+
+  - id: torch.nn.MultiheadAttention/nested-fastpath
+    description: "Inference-only fast path that accepts NestedTensor query/key/value for self-attention and returns a NestedTensor."
+    inputs:
+      - name: query
+        kind: nested_tensor
+        dtype: float
+        rank: "nested"
+        shape: "batch of (L_i, embed_dim) components"
+        required: true
+      - name: key
+        kind: nested_tensor
+        dtype: float
+        rank: "nested"
+        shape: "must be the same tensor object as query"
+        required: true
+      - name: value
+        kind: nested_tensor
+        dtype: float
+        rank: "nested"
+        shape: "must be the same tensor object as query"
+        required: true
+      - name: key_padding_mask
+        kind: none
+        dtype: none
+        rank: "0"
+        shape: "must be None"
+        required: false
+      - name: attn_mask
+        kind: none
+        dtype: none
+        rank: "0"
+        shape: "must be None"
+        required: false
+    outputs:
+      - name: attn_output
+        kind: nested_tensor
+        dtype: float
+        rank: "nested"
+        shape: "batch of (L_i, embed_dim) components; is_nested=True (verified)"
+      - name: attn_output_weights
+        kind: none
+        dtype: none
+        rank: "0"
+        shape: "None"
+    settings:
+      embed_dim:
+        type: int
+        domain: ">= 1"
+      num_heads:
+        type: int
+        domain: ">= 1, divides embed_dim, and must be even"
+      dropout:
+        type: float
+        domain: "[0, 1)"
+        default: 0.0
+      bias:
+        type: bool
+        default: true
+      add_bias_kv:
+        type: bool
+        default: false
+      add_zero_attn:
+        type: bool
+        default: false
+      kdim:
+        type: int
+        domain: "must equal embed_dim"
+      vdim:
+        type: int
+        domain: "must equal embed_dim"
+      batch_first:
+        type: bool
+        default: true
+      need_weights:
+        type: bool
+        default: false
+      average_attn_weights:
+        type: bool
+        default: true
+      is_causal:
+        type: bool
+        default: false
+    shape_rules:
+      - "query, key, and value must be the same NestedTensor object (self-attention)"
+      - "num_heads must be even"
+      - "no masks are allowed in this form"
+      - "fast path requires eval mode and either no_grad/inference_mode or no requires_grad tensors"
+      - "autocast and add_bias_kv/add_zero_attn disable the fast path"
+    dtype_rules:
+      - "dtype/device must match the projection parameters"
+      - "floating-point masks are not supported anywhere on the fast path"
+    layout_rules:
+      - "NestedTensor input only; dense inputs use the other forms"
+      - "batch_first must be True"
+      - "returns a NestedTensor, not a padded dense tensor"
+    effects:
+      alias: fresh
+      mutation: none
+      state:
+        - "same projection parameters as the batched-weights form"
+      randomness: none
+      mode: eval-only
+      value_semantics: real
+      gradient: non-differentiable
+      data_dependent: "component lengths L_i are data-dependent; values do not affect them"
+      token_mixing: sequence-wide
+    needs:
+      producers:
+        - "NestedTensor with last component axis embed_dim"
+        - "same tensor object passed as query, key, and value"
+      consumers:
+        - "NestedTensor consumer or conversion to a padded dense tensor"
+    representation:
+      rule_ids:
+        - mha_nested_fastpath
+      notes: "Represent as eval-only; the same call in training mode raises AssertionError outside the fast path (verified)."
+    witness:
+      inputs:
+        - "NestedTensor components float32[3, 8] and float32[5, 8]; MultiheadAttention(8, 2, batch_first=True).eval(); torch.no_grad(); need_weights=False"
+      checks:
+        - "attn_output.is_nested is True"
+        - "attn_output_weights is None"
+        - "training mode with the same input raises AssertionError"
+
+combination_notes:
+  - "Catalog stage-1 form allows sequence length 1 only; any S>1 mixes tokens sequence-wide."
+  - "embed_dim must be divisible by num_heads; violation raises AssertionError/ValueError at construction."
+  - "is_causal is only a hint: with torch 2.12.0+cpu an explicit attn_mask is required even though the docs describe is_causal as applying the mask."
+  - "With need_weights=True the optimized SDPA path is not used; need_weights=False permits it."
+  - "Fast path additionally requires self-attention (same tensor), 3D batched input, batch_first=True, eval mode, no grad, even head count, no bias_kv/zero_attn, kdim=vdim=embed_dim, bool masks, and no autocast."
+  - "add_bias_kv and add_zero_attn each append one key/value position and internally pad masks; downstream mask consumers must use S_eff."
+  - "A fully masked key set produces NaN outputs through softmax (verified)."
+  - "For attn_mask, bool True means a position cannot be attended; for key_padding_mask, bool True means the key is ignored; both use the same mask semantics."
+  - "NestedTensor support is prototype and only available on the inference fast path."
+
+open_questions:
+  - "The 2.9 and 2.12 docs do not state that is_causal=True requires attn_mask, but torch 2.12.0+cpu raises RuntimeError when it is None; this doc/behavior gap is high risk."
+  - "The docs do not document the unbatched 3D attn_mask first axis; torch 2.12.0+cpu requires num_heads (verified)."
+  - "Fast-path numerical equivalence to the math path was not checked beyond output type and shape."

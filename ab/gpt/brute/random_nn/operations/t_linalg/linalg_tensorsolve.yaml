@@ -1,0 +1,95 @@
+operation: torch.linalg.tensorsolve
+namespace: torch.linalg
+group: torch.linalg
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.linalg.tensorsolve.html
+status: forward_operation
+
+forms:
+  - id: torch.linalg.tensorsolve/default
+    description: "Solves the tensor system tensordot(A, X) = B by reshaping A to a square matrix, optionally moving axes first."
+    inputs:
+      - name: A
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "with prod(A.shape[:B.ndim]) == prod(A.shape[B.ndim:])"
+        required: true
+      - name: B
+        kind: tensor
+        dtype: same as A
+        rank: ">= 1"
+        shape: "A.shape[:B.ndim]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as A
+        rank: "A.ndim - B.ndim"
+        shape: "the trailing shape A.shape[B.ndim:] after any dims move"
+    settings:
+      dims:
+        type: "tuple of ints or None"
+        default: null
+        domain: "distinct axes of A to move to the end before solving"
+      out:
+        type: "tensor or None"
+        default: null
+        domain: "optional destination matching the output shape"
+    shape_rules:
+      - "prod(A.shape[:B.ndim]) must equal prod(A.shape[B.ndim:]); otherwise RuntimeError"
+      - "B.ndim must not exceed A.ndim; a larger B gives a product-mismatch error"
+      - "B's shape must equal A.shape[:B.ndim]"
+      - "output shape is the trailing part of A after the dims move"
+      - "no batch semantics; the whole tensor participates"
+      - "cost is O(m^3) for the reshaped m x m solve, where m = prod(A.shape[:B.ndim])"
+    dtype_rules:
+      - "float32, float64, complex64 and complex128 verified on CPU"
+      - "float16 and bfloat16 rejected on CPU through the solve path"
+      - "integer and bool inputs rejected"
+    layout_rules:
+      - "dense strided input; dims moves may require a copy"
+    effects:
+      alias: fresh
+      mutation: "out= destination when out is provided; otherwise none"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: "real for real input, complex for complex input"
+      gradient: differentiable
+      data_dependent: "success depends on invertibility of the reshaped matrix; output shapes are static"
+      token_mixing: none
+    needs:
+      producers:
+        - "A and B whose leading/trailing products match"
+      consumers:
+        - "consumers of a tensor with the trailing shape of A"
+    representation:
+      rule_ids:
+        - tensorsolve_product_constraint
+        - tensorsolve_dims_move
+        - tensorsolve_no_batch
+      notes: "There is no broadcast and no batch dimension. dims is a permutation-style move that reorders A before the solve; the output shape follows the moved A. This is generally not the same as applying solve to the trailing axes."
+    witness:
+      inputs:
+        - "A: float32[2, 3, 4, 2, 3, 4] identity-like"
+        - "B: float32[2, 3, 4]"
+        - "D: float32[6, 4, 4, 3, 2]"
+        - "Bd: float32[4, 3, 2]"
+      checks:
+        - "output shape [2, 3, 4] for A and B"
+        - "tensordot(A, output, dims=output.ndim) is close to B"
+        - "dims=(0, 2) on D gives output shape [6, 4]"
+        - "a product mismatch raises RuntimeError"
+        - "a singular reshaped matrix raises _LinAlgError"
+        - "gradient reaches A and B"
+
+combination_notes:
+  - "B is not broadcast; its shape must be exactly the leading shape of A."
+  - "dims changes the mathematical system as well as the output shape; it is not a free reshape."
+  - "The whole tensor is one system, so a token axis in the leading or trailing part is contracted."
+  - "Prefer solve or lstsq for ordinary batched matrices; this op is for tensor contractions."
+
+open_questions:
+  - "The exact behavior for repeated or partially overlapping dims beyond a repeated-axis error was not fully characterized."
+  - "The copy behavior and performance of dims moves were not measured."
+  - "Only torch 2.12.0+cpu was probed; CUDA, MPS, float8 and sparse behavior were not tested."

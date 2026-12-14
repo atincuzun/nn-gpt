@@ -1,0 +1,72 @@
+operation: t
+namespace: torch
+group: Indexing, Slicing, Joining, Mutating Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.t.html
+status: forward_operation
+verified_against: torch 2.12.0+cpu CPU runtime probe; PyTorch 2.12 docs
+forms:
+- id: torch.t/default
+  description: Transposes dimensions 0 and 1 for a rank <= 2 tensor; 0-D and 1-D inputs keep their shape, with 1-D sharing storage.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: any dtype
+    rank: <= 2
+    shape: '[...]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor_view
+    dtype: same as input
+    rank: same as input
+    shape: '[...]'
+  settings: {}
+  shape_rules:
+  - 0-D and 1-D inputs keep their shape; 1-D result shares storage with input (probe); 0-D alias behavior was not separately checked
+  - 2-D input swaps dims 0 and 1; output shape is [size1, size0]
+  - rank > 2 raises (probe)
+  dtype_rules:
+  - output dtype equals input dtype
+  layout_rules:
+  - output is a view sharing input storage; 2-D output has swapped strides
+  effects:
+    alias: view
+    mutation: none
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: false
+    token_mixing: none
+    role_axis_change: 2-D swaps the two axis roles; 0-D/1-D keep the same roles and rank
+  needs:
+    producers:
+    - input rank must be <= 2
+    consumers:
+    - consumers must not assume a rank increase; 1-D output is still 1-D
+  representation:
+    rule_ids:
+    - shape_permutation
+    - shape_axis_roles
+    - shape_alias_effect
+    notes: 'Registry entry: rank-conditional transpose. 0-D/1-D are identity views; 2-D swaps axes 0/1.'
+  witness:
+    inputs:
+    - 'input: float32[2, 3]'
+    - 'input: float32[3]'
+    - 'input: float32[]'
+    checks:
+    - 2-D output shape is [3, 2]
+    - 1-D output keeps shape [3]
+    - 0-D output keeps shape []
+    - 3-D input raises
+combination_notes:
+- t is not a general transpose for rank > 2; use transpose/permute for higher ranks.
+- The output is a view; writes alias input.
+- For 1-D input the operation is an identity view, not a copy, so an in-place consumer still mutates input.
+open_questions:
+- The exact alias behavior for 0-D input was not fully probed (identity vs view).
+- Sparse and quantized behavior were not tested.
+- CUDA and compile behavior were not tested.
+- Higher-order gradients were not tested.

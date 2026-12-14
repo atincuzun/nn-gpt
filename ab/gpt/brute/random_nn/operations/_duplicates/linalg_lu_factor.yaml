@@ -1,0 +1,149 @@
+operation: torch.linalg.lu_factor
+namespace: torch.linalg
+group: BLAS and LAPACK Operations
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.linalg.lu_factor.html
+status: forward_operation
+
+forms:
+  - id: torch.linalg.lu_factor/default
+    description: "Partial-pivoting LU factorization returning packed LU data and int32 pivots."
+    inputs:
+      - name: A
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "[..., n, n]"
+        required: true
+    outputs:
+      - name: LU
+        kind: tensor
+        dtype: "same as A"
+        rank: "same as A"
+        shape: "[..., n, n] packed L and U"
+      - name: pivots
+        kind: tensor
+        dtype: "int32"
+        rank: "one less than A"
+        shape: "[..., n]"
+    settings: {}
+    shape_rules:
+      - "the last two axes must be square and equal, n x n"
+      - "all leading axes are batch axes and are preserved"
+      - "pivots has shape [..., n] and dtype int32"
+      - "non-square input raises (the LU factorization is square-only)"
+      - "a singular matrix raises a RuntimeError that points to the zero U diagonal element (verified)"
+    dtype_rules:
+      - "float32, float64, complex64 and complex128 are supported"
+      - "integer, float16 and bfloat16 inputs are rejected by the CPU lu kernel (verified)"
+      - "complex input uses complex arithmetic; pivots remain real int32"
+    layout_rules:
+      - "the packed LU stores L below the diagonal with an implicit unit diagonal and U on and above the diagonal"
+      - "the factorization is partial-pivoting; pivots encode row interchanges as 1-based indices"
+      - "any strided input layout is accepted; outputs are fresh"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: other
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers:
+        - "torch.lu_unpack"
+        - "torch.lu_solve"
+    representation:
+      rule_ids:
+        - lu_factor_shape
+        - lu_factor_pivots
+        - lu_factor_singular
+      notes: "Encode as a packed two-output factorization. The pivot output is index-valued int32, not a value tensor."
+    witness:
+      inputs:
+        - "A: float32[2, 4, 4]"
+      checks:
+        - "LU shape [2, 4, 4] and pivots shape [2, 4] with dtype int32"
+        - "reconstruction through torch.lu_unpack approximately equals A"
+        - "gradient reaches A"
+      failure_checks:
+        - "a singular matrix raises RuntimeError instead of returning info (verified)"
+
+  - id: torch.linalg.lu_factor/out
+    description: "Same factorization with caller-provided output tensors."
+    inputs:
+      - name: A
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "[..., n, n]"
+        required: true
+      - name: out_LU
+        kind: tensor
+        dtype: "same as A"
+        rank: "same as A"
+        shape: "[..., n, n]"
+        required: true
+      - name: out_pivots
+        kind: tensor
+        dtype: "int32"
+        rank: "one less than A"
+        shape: "[..., n]"
+        required: true
+    outputs:
+      - name: out_LU
+        kind: tensor
+        dtype: "same as A"
+        rank: "same as A"
+        shape: "[..., n, n]"
+      - name: out_pivots
+        kind: tensor
+        dtype: "int32"
+        rank: "one less than A"
+        shape: "[..., n]"
+    settings: {}
+    shape_rules:
+      - "same as torch.linalg.lu_factor/default; both out tensors must match their result shapes"
+    dtype_rules:
+      - "out_LU dtype must equal A's dtype; out_pivots must be int32"
+    layout_rules:
+      - "both outputs may be any strided tensors of the exact shapes; their storage is written in place"
+    effects:
+      alias: "alias of an input"
+      mutation: "out= destination"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: other
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers:
+        - "torch.lu_unpack"
+        - "torch.lu_solve"
+    representation:
+      rule_ids:
+        - lu_factor_out
+      notes: "Model both outputs as destination ports; the returned tuple aliases them."
+    witness:
+      inputs:
+        - "A: float64[3, 3]"
+        - "out_LU: float64[3, 3]"
+        - "out_pivots: int32[3]"
+      checks:
+        - "returned tensors are the provided out tensors"
+        - "unpacking out_LU/out_pivots approximates A"
+
+combination_notes:
+  - "lu_solve requires the pivots tensor to be int32 and contiguous; passing an int64 pivot tensor raises."
+  - "The packed LU is not the original matrix; it must be consumed by lu_unpack or lu_solve."
+  - "Without pivoting is not implemented on CPU in 2.12; torch.lu(pivot=False) raises."
+  - "For singular matrices use the experimental lu_factor_ex, which returns info instead of raising; that function is outside this catalog group."
+
+open_questions:
+  - "The exact pivot ordering and tie-breaking for equal-magnitude columns were not characterized."
+  - "The singularity tolerance used before raising was not measured."

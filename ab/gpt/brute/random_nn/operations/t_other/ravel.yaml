@@ -1,0 +1,61 @@
+operation: torch.ravel
+namespace: torch
+group: Other Operations
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.ravel.html
+status: forward_operation
+
+forms:
+  - id: torch.ravel/default
+    description: "Returns a contiguous flattened tensor, copying only when needed."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "any"
+        rank: ">= 0"
+        shape: "[...]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "1"
+        shape: "[numel(input)]"
+    settings: {}
+    shape_rules:
+      - "output is always 1-D with length numel(input)"
+      - "0-D input becomes shape [1]"
+    dtype_rules:
+      - "dtype is preserved; complex is supported"
+    layout_rules:
+      - "returns a view for contiguous inputs and a fresh contiguous copy otherwise"
+    effects:
+      alias: "view when possible; otherwise a fresh copy"
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - ravel_rule
+      notes: "Equivalent to flatten over all dimensions. Verified view behavior on both contiguous and transposed inputs in 2.12.0+cpu; the transposed case copies and returns a contiguous result."
+    witness:
+      inputs:
+        - "input: float32[2, 3]"
+      checks:
+        - "output shape [6]"
+        - "contiguous input output has a base tensor"
+        - "transposed input output is contiguous"
+        - "0-D input gives shape [1]"
+
+combination_notes:
+  - "Because contiguous inputs produce a view, downstream in-place ops can mutate the original storage."
+  - "Flattening a non-contiguous tensor allocates a copy, which changes aliasing assumptions."
+
+open_questions: []

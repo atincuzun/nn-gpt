@@ -1,0 +1,86 @@
+operation: torch.nn.Embedding
+namespace: torch.nn
+group: Sparse Layers
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.Embedding.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.Embedding/default
+    description: "Lookup table from integer indices to dense vectors."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: int64
+        rank: "any"
+        shape: "[*]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as weight
+        rank: "input rank + 1"
+        shape: "[*, embedding_dim]"
+    settings:
+      num_embeddings:
+        type: int
+        domain: ">= 1"
+      embedding_dim:
+        type: int
+        domain: ">= 1"
+      padding_idx:
+        type: "int or None"
+        default: null
+      max_norm:
+        type: "float or None"
+        default: null
+      norm_type:
+        type: float
+        default: 2.0
+      scale_grad_by_freq:
+        type: bool
+        default: false
+      sparse:
+        type: bool
+        default: false
+    shape_rules:
+      - "output rank is input rank plus one; the last axis is embedding_dim"
+      - "all input values must be in [0, num_embeddings) unless padding_idx is used"
+    dtype_rules:
+      - "input must be an integer dtype; int64 is the verified form"
+      - "output dtype follows the weight dtype"
+    layout_rules:
+      - "any strided integer input layout"
+    effects:
+      alias: fresh
+      mutation: none
+      state:
+        - "weight of shape (num_embeddings, embedding_dim)"
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "integer index tensor"
+      consumers:
+        - "any consumer accepting a floating tensor with an extra last axis"
+    representation:
+      rule_ids:
+        - embedding_lookup
+        - embedding_index_bounds
+      notes: "The module owns the lookup table. padding_idx changes the row value and gradient, not the output shape."
+    witness:
+      inputs:
+        - "input: int64[2, 4] with values in [0, num_embeddings)"
+      checks:
+        - "output shape [2, 4, embedding_dim]"
+        - "finite output"
+        - "gradient reaches the weight"
+
+combination_notes:
+  - "Embedding is the contract adapter from token IDs to vectors in the text-classification profile."
+
+open_questions:
+  - "The exact behavior of max_norm on repeated indices is update-order sensitive; the registry records the setting but the builder does not rely on it."

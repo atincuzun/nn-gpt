@@ -1,0 +1,51 @@
+operation: softsign
+namespace: torch.nn.functional
+group: Non-linear activation functions
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.functional.softsign.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.functional.softsign/default
+    description: "Element-wise softsign: x / (1 + |x|)."
+    inputs:
+      - {name: input, kind: tensor, dtype: "uint8, int8, int32, int64, float16, bfloat16, float32, float64, complex64, complex128", rank: ">= 0", shape: "[...]", required: true}
+    outputs:
+      - {name: output, kind: tensor, dtype: "same as input for floating/complex; float32 for integer input", rank: "same as input", shape: "[...]"}
+    settings: {}
+    shape_rules:
+      - "no shape constraint; any rank, including 0-dim"
+      - "output shape equals input shape"
+    dtype_rules:
+      - "CPU 2.12.0 accepts uint8, int8, int32, int64, float16, bfloat16, float32, float64, complex64, complex128"
+      - "bool input is rejected; integer input produces float32 output"
+    layout_rules:
+      - "any strided layout accepted; element-wise output preserves input strides"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: "real; complex when input is complex"
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids: [f_activations_norm.softsign.pointwise_same_shape]
+      notes: "Pointwise unary op with output in (-1, 1). Integer inputs are promoted, so a casting rule is needed when the downstream op requires the original dtype. No in-place argument exists in 2.12."
+    witness:
+      inputs: ["input: float32[3] = [-2.0, 0.0, 2.0]"]
+      checks:
+        - "output shape [3] and dtype float32"
+        - "output equals [-0.666667, 0.0, 0.666667]"
+        - "int64 input produces float32 output"
+        - "gradient reaches floating input"
+
+combination_notes:
+  - "Integer producers must be followed by a cast if the consumer expects an integer tensor."
+open_questions:
+  - "Complex support is accepted on CPU but the exact complex gradient convention was not separately verified."
+  - "Device support beyond CPU was not verified."

@@ -1,0 +1,91 @@
+operation: torch.tensor
+namespace: torch
+group: Creation Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.tensor.html
+status: forward_operation
+
+forms:
+  - id: torch.tensor/default
+    description: "Constructs a leaf tensor by copying the supplied data; never shares storage and never preserves autograd history."
+    inputs:
+      - name: data
+        kind: "tensor, NumPy array, scalar, or array-like"
+        dtype: "any; inferred or overridden"
+        rank: "any"
+        shape: "any"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "data dtype unless dtype is overridden"
+        rank: "data rank"
+        shape: "data shape"
+    settings:
+      dtype:
+        type: torch.dtype
+        default: "None (infer from data)"
+      device:
+        type: torch.device
+        default: "None (current default device)"
+      requires_grad:
+        type: bool
+        default: false
+        note: "marks the new leaf; it does not preserve any upstream graph"
+      pin_memory:
+        type: bool
+        default: false
+        note: "CPU API option, but pin_memory=True raises on the installed 2.12.0+cpu build because no pinned-memory allocator is available"
+      in_place_form:
+        value: none
+      like_form:
+        value: none
+    shape_rules:
+      - "output shape and rank come from the supplied data object"
+      - "no value-dependent size or shape"
+    dtype_rules:
+      - "dtype is inferred from data unless overridden"
+      - "Python ints infer int64 and Python floats infer the global default float dtype"
+      - "a tensor input is copied to a new leaf, with a warning recommending detach().clone()"
+    layout_rules:
+      - "strided CPU tensor verified; other layouts and devices unverified"
+      - "pin_memory=True raises on the installed CPU-only build"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: "inherited from data"
+      gradient: non-differentiable
+      data_dependent: "output shape and dtype come from the data object; values do not determine the shape"
+      token_mixing: none
+    needs:
+      producers:
+        - "a tensor or array-like data object with a known shape and dtype"
+      consumers:
+        - "downstream consumers of the new leaf tensor"
+    representation:
+      rule_ids:
+        - creation_from_data
+        - always_copy
+        - detach_history
+      notes: "Always allocates fresh storage and detaches any upstream autograd history. requires_grad only marks the new leaf. This is the safe ownership choice when an independent tensor is required."
+    witness:
+      inputs:
+        - "data: float32[3] tensor"
+      checks:
+        - "output data_ptr differs from input data_ptr"
+        - "output has no grad_fn even when input is a non-leaf with history"
+        - "requires_grad=True makes the output a leaf requiring grad"
+        - "a NumPy input is copied, not shared"
+        - "Python ints produce int64 and Python floats produce float32"
+        - "pin_memory=True raises on the installed CPU-only build"
+
+combination_notes:
+  - "Because the output is fresh, it is safe for later in-place consumers that own their storage."
+  - "Do not use this to preserve an upstream gradient path; it intentionally detaches history."
+  - "A tensor input is copied; use torch.as_tensor or torch.asarray when sharing is intended."
+
+open_questions:
+  - "Exact CUDA and non-strided behavior is unverified on the installed torch 2.12.0+cpu build."
+  - "The dtype inference table for uncommon Python scalar types is not exhaustively probed."

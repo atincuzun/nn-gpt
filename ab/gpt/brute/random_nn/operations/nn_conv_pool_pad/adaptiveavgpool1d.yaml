@@ -1,0 +1,70 @@
+operation: torch.nn.AdaptiveAvgPool1d
+namespace: torch.nn
+group: Pooling layers
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.nn.AdaptiveAvgPool1d.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.AdaptiveAvgPool1d/default
+    description: Averages each adaptive window so that the last axis becomes exactly output_size.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "floating point or complex64"
+        rank: "2 or 3"
+        shape: "(C, L_in) or (N, C, L_in)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input; complex64 only when output_size is 1"
+        rank: "same as input"
+        shape: "(C, S0) or (N, C, S0)"
+    settings:
+      output_size:
+        type: "int or tuple[int]"
+        domain: ">= 1 for a usable form; 0 produces an empty axis; None is rejected"
+    shape_rules:
+      - "output last axis is exactly output_size; leading axes are preserved"
+      - "each window covers floor/ceil partitions of L_in; output_size may exceed L_in (upsampling-like overlap)"
+      - "output_size=0 returns an empty last axis in 2.12 but is not useful for a gate"
+    dtype_rules:
+      - "float16, bfloat16, float32, float64 verified on CPU"
+      - "complex64 is accepted only when output_size is 1 (global mean); output_size > 1 rejects complex input in 2.12"
+      - "integer input is rejected because the internal mean cannot infer an integer output dtype"
+    layout_rules:
+      - "any strided layout accepted; result is dense and fresh"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: fixed-window
+    needs:
+      producers:
+        - "a 1-D channel-first tensor or a reshape of one token into (C, L_in)"
+      consumers:
+        - "flatten/reshape back to one vector per token, or a later layer expecting a fixed S0"
+    representation:
+      rule_ids:
+        - adaptiveavgpool1d_shape
+      notes: "Catalog tag F: keep the length axis inside one token. output_size is a structural setting; window sizes are derived from L_in and S0, not stored per window."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 8]"
+      checks:
+        - "AdaptiveAvgPool1d(4) -> float32[2, 3, 4]"
+        - "output is finite and gradient reaches the input"
+        - "AdaptiveAvgPool1d(1) equals the mean over the last axis"
+
+combination_notes:
+  - "The output axis is fixed by output_size, so downstream shapes do not depend on L_in, but the window sizes do."
+  - "Unlike the 2-D and 3-D adaptive average pools, the 1-D form accepts only rank 2 or 3 and rejects None output entries."
+
+open_questions:
+  - "The annotation allows None and the runtime rejects it; the intended None behavior is unclear."
+  - "output_size=0 is accepted and returns an empty axis; whether the registry should allow it is undecided."

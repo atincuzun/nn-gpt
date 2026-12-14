@@ -1,0 +1,75 @@
+operation: moveaxis
+namespace: torch
+group: Indexing, Slicing, Joining, Mutating Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.moveaxis.html
+status: forward_operation
+verified_against: torch 2.12.0+cpu CPU runtime probe; PyTorch 2.12 docs
+forms:
+- id: torch.moveaxis/alias_movedim
+  description: Moves one or more axes to new positions; alias of torch.movedim.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: any dtype
+    rank: any
+    shape: '[...]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor_view
+    dtype: same as input
+    rank: same as input
+    shape: '[... with axes reordered]'
+  settings:
+    source:
+      type: int or tuple[int,...]
+      domain: unique, normalized against rank
+    destination:
+      type: int or tuple[int,...]
+      domain: same length as source, unique
+  shape_rules:
+  - source and destination must have the same number of entries and be unique (docs)
+  - negative dims are normalized; output rank equals input rank
+  - moved axes land at destination positions; unmoved axes keep relative order
+  dtype_rules:
+  - output dtype equals input dtype
+  layout_rules:
+  - view with permuted strides; no copy
+  effects:
+    alias: view
+    mutation: none
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: false
+    token_mixing: none
+    role_axis_change: moved axis roles follow their axes; unmoved axes retain relative order
+  needs:
+    producers:
+    - source/destination lengths and uniqueness must be checked
+    consumers:
+    - consumers must remap dim indices to the new positions
+  representation:
+    rule_ids:
+    - shape_permutation
+    - shape_alias_effect
+    notes: 'Registry entry: alias of movedim. Share the movedim descriptor and record the source/destination tuple form.'
+  witness:
+    inputs:
+    - 'input: float32[3, 2, 1]'
+    - source=1, destination=0
+    checks:
+    - output shape is [2, 3, 1]
+    - tuple source/destination works
+    - duplicate destinations raise
+combination_notes:
+- moveaxis is exactly movedim in 2.12 (docs).
+- The axis role travels with the moved axis; consumers must update positional dim arguments.
+- The output is a view; writes alias input.
+open_questions:
+- CUDA and compile behavior were not tested.
+- Sparse and quantized behavior were not tested.
+- The error class for mismatched source/destination lengths was not exhaustively checked.
+- Higher-order gradients were not tested.

@@ -1,0 +1,106 @@
+operation: torch.atleast_3d
+namespace: torch
+group: Other Operations
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.atleast_3d.html
+status: forward_operation
+
+forms:
+  - id: torch.atleast_3d/single
+    description: "Returns a tensor with at least three dimensions."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "any"
+        rank: ">= 0"
+        shape: "[...]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: ">= 3"
+        shape: "[1, 1, 1] for 0-D, [1, n, 1] for 1-D, [m, n, 1] for 2-D, otherwise unchanged"
+    settings: {}
+    shape_rules:
+      - "0-D input becomes [1, 1, 1]"
+      - "1-D input [n] becomes [1, n, 1]"
+      - "2-D input [m, n] becomes [m, n, 1]"
+      - "3-D and higher input is returned unchanged"
+    dtype_rules:
+      - "dtype and device are preserved; complex is supported"
+    layout_rules:
+      - "a view is returned when a reshape is needed"
+    effects:
+      alias: "view when reshaped; otherwise the input tensor itself"
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - atleast_3d_shape
+      notes: "Shape-only normalization; no value computation."
+    witness:
+      inputs:
+        - "input: float32[2, 3]"
+      checks:
+        - "output shape [2, 3, 1]"
+        - "1-D input of length 4 gives [1, 4, 1]"
+
+  - id: torch.atleast_3d/sequence
+    description: "Applies atleast_3d to each tensor in a variadic sequence."
+    inputs:
+      - name: tensors
+        kind: "tensor sequence"
+        dtype: "any"
+        rank: ">= 0"
+        shape: "each [...]"
+        required: true
+    outputs:
+      - name: outputs
+        kind: "tuple of tensors"
+        dtype: "same as each input"
+        rank: ">= 3"
+        shape: "one output per input"
+    settings: {}
+    shape_rules:
+      - "one output per input, each with the single-input shape rule"
+    dtype_rules:
+      - "each output preserves its input dtype"
+    layout_rules:
+      - "views are returned when a reshape is needed"
+    effects:
+      alias: "view per reshaped element; otherwise the input tensor itself"
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - atleast_3d_sequence
+      notes: "Multi-output form; Python returns a tuple when more than one tensor is passed."
+    witness:
+      inputs:
+        - "tensors: float32[2], float32[3, 1]"
+      checks:
+        - "returns a tuple of two tensors"
+        - "shapes [1, 2, 1] and [3, 1, 1]"
+
+combination_notes:
+  - "With a single argument the Python API returns a Tensor, not a 1-tuple; graph wiring must branch on arity."
+
+open_questions: []

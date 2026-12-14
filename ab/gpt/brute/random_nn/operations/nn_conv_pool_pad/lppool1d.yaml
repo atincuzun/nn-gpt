@@ -1,0 +1,84 @@
+operation: torch.nn.LPPool1d
+namespace: torch.nn
+group: Pooling layers
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.nn.LPPool1d.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.LPPool1d/default
+    description: Applies power-average pooling to fixed-size 1-D windows.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "floating point or integer"
+        rank: "2 or 3"
+        shape: "(C, L_in) or (N, C, L_in)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input for floating input; float32 for int64 input"
+        rank: "same as input"
+        shape: "(C, L_out) or (N, C, L_out)"
+    settings:
+      norm_type:
+        type: "float or int"
+        domain: "finite and non-zero; 0 raises ZeroDivisionError; +inf and -inf are degenerate in 2.12"
+      kernel_size:
+        type: int
+        domain: ">= 1"
+      stride:
+        type: "int or tuple[int]"
+        default: kernel_size
+        domain: ">= 1"
+      ceil_mode:
+        type: bool
+        default: false
+    shape_rules:
+      - "L_out = floor((L_in - kernel_size)/stride) + 1 when ceil_mode=false"
+      - "ceil_mode=true may add a last window that starts inside the input"
+      - "there is no padding argument; the computation is done through an average pool with zero padding"
+      - "the computed L_out must be positive"
+    dtype_rules:
+      - "float16, bfloat16, float32, float64 verified on CPU"
+      - "int64 input is accepted and returns float32 because the final pow promotes the integer tensor"
+      - "complex input is rejected"
+    layout_rules:
+      - "any strided layout accepted; result is dense and fresh"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: fixed-window
+    needs:
+      producers:
+        - "a reshape of one token into (C, L_in)"
+      consumers:
+        - "flatten/reshape back to one vector per token"
+    representation:
+      rule_ids:
+        - lppool1d_shape
+        - lppool_norm_type
+      notes: "Catalog tag F: keep the length axis inside one token. The 2.12 implementation computes (avg(x^p)*k)^(1/p) through avg_pool1d; restrict norm_type to finite non-zero values."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 8]"
+      checks:
+        - "LPPool1d(2, 3, stride=2) -> float32[2, 3, 3]"
+        - "output is finite for positive input"
+        - "gradient reaches the input"
+        - "norm_type=0 raises ZeroDivisionError"
+
+combination_notes:
+  - "The docs say p=inf gives max pooling, but the 2.12 implementation returns a constant 1.0 for inf; do not use inf/-inf."
+  - "Negative window sums with a non-integer 1/p produce NaN; keep inputs non-negative or use even integer p."
+  - "The docs state the gradient is set to zero when the window power sum is zero."
+
+open_questions:
+  - "The inf/-inf degeneration is a doc/implementation mismatch; intended behavior is unknown."
+  - "Exact value behavior for negative inputs with odd or fractional norms is not specified."

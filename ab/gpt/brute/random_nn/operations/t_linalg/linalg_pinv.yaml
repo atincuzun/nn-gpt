@@ -1,0 +1,98 @@
+operation: torch.linalg.pinv
+namespace: torch.linalg
+group: torch.linalg
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.linalg.pinv.html
+status: forward_operation
+
+forms:
+  - id: torch.linalg.pinv/default
+    description: "Moore-Penrose pseudoinverse of a possibly rectangular matrix, computed from an SVD or, with hermitian=true, an eigenvalue decomposition."
+    inputs:
+      - name: A
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "(*, m, n)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as A
+        rank: "same as A"
+        shape: "(*, n, m)"
+    settings:
+      atol:
+        type: "float, Tensor, or None"
+        default: null
+        domain: "None means zero; with rtol=None and a positive atol, rtol becomes zero"
+      rtol:
+        type: "float, Tensor, or None"
+        default: null
+        domain: "None means max(m, n) * eps(dtype); must be the same Python type as atol"
+      hermitian:
+        type: bool
+        default: false
+        domain: "true assumes a Hermitian/symmetric matrix and reads only the lower triangle"
+      out:
+        type: "tensor or None"
+        default: null
+        domain: "optional destination with shape (*, n, m)"
+    shape_rules:
+      - "any m and n are accepted"
+      - "output transposes the last two axes: (*, n, m)"
+      - "singular values below max(atol, sigma_1 * rtol) are treated as zero and discarded"
+      - "a Tensor tolerance broadcasts against A's batch dimensions in the probed build; shape (2,) works for batch (2), while (3,) and (2,3) fail for batch (2,3,4)"
+      - "tolerance broadcasting can add output dimensions; a (2,1) tolerance on batch (2) produced output shape (2,2,4,3)"
+      - "cost is an SVD or eigenvalue decomposition, about O(m n min(m, n)) per matrix"
+    dtype_rules:
+      - "float32, float64, complex64 and complex128 verified on CPU"
+      - "float16 and bfloat16 are rejected"
+      - "integer and bool inputs rejected"
+      - "complex input returns the same complex dtype"
+    layout_rules:
+      - "dense strided input"
+    effects:
+      alias: fresh
+      mutation: "out= destination when out is provided; otherwise none"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: "real for real input, complex for complex input"
+      gradient: "differentiable; the docs inherit the SVD/eigh caveats for repeated or zero singular values and repeated eigenvalues"
+      data_dependent: "the thresholded rank and the output values depend on the spectrum; output shapes are static for scalar tolerances"
+      token_mixing: none
+    needs:
+      producers:
+        - "any real or complex matrix with at least two axes"
+      consumers:
+        - "matrix multiply or least-squares consumers that need a transposed-shape generalized inverse"
+    representation:
+      rule_ids:
+        - pinv_transposed_shape
+        - pinv_tolerance_rule
+        - pinv_hermitian_mode
+      notes: "The output is the transposed shape, which is the most common shape error when wiring pinv. hermitian=true changes the algorithm and reads only the lower triangle. Tensor tolerances follow the same batch-dimension broadcast quirk as matrix_rank."
+    witness:
+      inputs:
+        - "A: float32[2, 6, 3]"
+        - "C: complex64[3, 3] Hermitian"
+        - "S: float32[3, 5]"
+      checks:
+        - "output shape [2, 3, 6]"
+        - "pinv(A) @ A is close to the identity"
+        - "complex Hermitian pinv with hermitian=true reconstructs the identity"
+        - "hermitian=false and hermitian=true both return finite output for C"
+        - "float16 input is rejected"
+        - "gradient reaches A"
+
+combination_notes:
+  - "The transposed last-two-axes shape must be reflected in every downstream matmul rule."
+  - "Thresholding can change the effective rank; downstream consumers cannot assume full rank."
+  - "For Hermitian input, set hermitian=true only if the producer populated the lower triangle; the upper triangle is ignored."
+  - "Use lstsq instead of an explicit pinv when only pinv @ B is needed."
+  - "Matrix axes must lie inside one token; a sequence-axis matrix is token mixing."
+
+open_questions:
+  - "The docs say Tensor atol/rtol must broadcast to the singular-value shape, but 2.12.0+cpu broadcast them against the matrix batch dimensions. Treat this as a docs/build discrepancy."
+  - "Gradient behavior for repeated singular values, zero singular values and complex Hermitian input was not fully characterized."
+  - "Only torch 2.12.0+cpu was probed; CUDA synchronization, MPS and float8 behavior were not tested."

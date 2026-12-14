@@ -1,0 +1,136 @@
+operation: torch.vdot
+namespace: torch
+group: BLAS and LAPACK Operations
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.vdot.html
+status: forward_operation
+
+forms:
+  - id: torch.vdot/default
+    description: "Conjugated 1-D inner product: sum_i conj(input[i]) * other[i]."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "float, double, complex, or integer"
+        rank: "1"
+        shape: "[n]"
+        required: true
+      - name: other
+        kind: tensor
+        dtype: "same as input"
+        rank: "1"
+        shape: "[n]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "real for real or complex inputs; integer for integer inputs"
+        rank: "0"
+        shape: "scalar"
+    settings: {}
+    shape_rules:
+      - "both inputs must be exactly 1-D"
+      - "the two lengths must be equal; a 2-D input raises and 0-D inputs raise (verified)"
+      - "output is a 0-D scalar tensor"
+    dtype_rules:
+      - "both inputs must have the same dtype; no promotion (float32 vs float64 raises)"
+      - "float16, bfloat16, float32, float64, complex64, complex128 and int64 are accepted on CPU (verified)"
+      - "for complex inputs the first argument is conjugated; a complex vdot is real-valued up to rounding"
+    layout_rules:
+      - "no batch axis and no matrix axes"
+      - "any strided layout is accepted"
+      - "output is a fresh scalar tensor"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - vdot_shape
+        - vdot_dtype
+        - vdot_conj
+      notes: "Encode as a 1-D contraction that conjugates the first argument; distinct from dot."
+    witness:
+      inputs:
+        - "input: complex64[3] = [1j, 2j, 3j]"
+        - "other: complex64[3] = [1j, 2j, 3j]"
+      checks:
+        - "output is 0-D and real-valued"
+        - "output equals 1 + 4 + 9 = 14 because conj(i x) * i x = |x|^2"
+        - "gradient reaches both inputs"
+
+  - id: torch.vdot/out
+    description: "Same computation with a caller-provided scalar output tensor."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "same as other"
+        rank: "1"
+        shape: "[n]"
+        required: true
+      - name: other
+        kind: tensor
+        dtype: "same as input"
+        rank: "1"
+        shape: "[n]"
+        required: true
+      - name: out
+        kind: tensor
+        dtype: "same as computed dtype"
+        rank: "0"
+        shape: "scalar"
+        required: true
+    outputs:
+      - name: out
+        kind: tensor
+        dtype: "same as computed dtype"
+        rank: "0"
+        shape: "scalar"
+    settings: {}
+    shape_rules:
+      - "same as torch.vdot/default; out must be 0-D"
+    dtype_rules:
+      - "out dtype must equal the computed result dtype"
+    layout_rules:
+      - "out must be a 0-D tensor; its storage is written in place"
+    effects:
+      alias: "alias of an input"
+      mutation: "out= destination"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - vdot_out
+      notes: "Model out as a scalar destination port; the returned tensor aliases out."
+    witness:
+      inputs:
+        - "input: complex128[3]"
+        - "other: complex128[3]"
+        - "out: float64 scalar"
+      checks:
+        - "returned tensor is out"
+        - "out contains the conjugated inner product"
+
+combination_notes:
+  - "vdot is 1-D only; high-rank conjugated contractions need einsum with conj or explicit conjugation followed by inner."
+  - "vdot and dot are not interchangeable: only vdot conjugates its first argument."
+  - "The output of complex vdot is real but the backward pass produces complex gradients."
+
+open_questions:
+  - "Integer accumulation overflow behavior was not characterized."

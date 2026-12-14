@@ -1,0 +1,91 @@
+operation: torch.nn.AvgPool2d
+namespace: torch.nn
+group: Pooling layers
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.nn.AvgPool2d.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.AvgPool2d/default
+    description: Averages fixed-size 2-D windows with optional implicit zero padding.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "floating point or integer"
+        rank: "3 or 4"
+        shape: "(C, H_in, W_in) or (N, C, H_in, W_in)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "(C, H_out, W_out) or (N, C, H_out, W_out)"
+    settings:
+      kernel_size:
+        type: "int or tuple[int, int]"
+        domain: ">= 1"
+      stride:
+        type: "int or tuple[int, int]"
+        default: kernel_size
+        domain: ">= 1"
+      padding:
+        type: "int or tuple[int, int]"
+        default: 0
+        domain: ">= 0 and <= kernel_size/2 per dimension"
+      ceil_mode:
+        type: bool
+        default: false
+      count_include_pad:
+        type: bool
+        default: true
+      divisor_override:
+        type: "int or None"
+        default: none
+        domain: "non-zero when set; replaces the window-size divisor"
+    shape_rules:
+      - "H_out = floor((H_in + 2*padding[0] - kernel_size[0])/stride[0]) + 1; W_out uses index 1"
+      - "ceil_mode=true uses ceil and skips a last window that starts in the right padded region"
+      - "padding above kernel_size/2 in either dimension is rejected"
+      - "divisor_override changes values only, never the shape"
+    dtype_rules:
+      - "float16, bfloat16, float32, float64 verified on CPU; int64 verified"
+      - "integer inputs are accepted but the average is truncated to an integer; prefer floating point"
+      - "complex input is rejected"
+    layout_rules:
+      - "any strided layout accepted; result is dense and fresh"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: fixed-window
+    needs:
+      producers:
+        - "a reshape of one token into (C, H_in, W_in)"
+      consumers:
+        - "flatten/reshape back to one vector per token"
+    representation:
+      rule_ids:
+        - avgpool2d_shape
+        - pool_padding_limit
+      notes: "Catalog tag F: keep both spatial axes inside one token. Record count_include_pad and divisor_override because they change boundary and interior values."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 8, 8]"
+      checks:
+        - "AvgPool2d(2) -> float32[2, 3, 4, 4]"
+        - "AvgPool2d(3, stride=2, padding=1, count_include_pad=False) -> [2, 3, 4, 4]"
+        - "AvgPool2d(2, divisor_override=7) runs and keeps [2, 3, 4, 4]"
+        - "output is finite and gradient reaches the input"
+
+combination_notes:
+  - "padding must stay <= kernel_size/2 per dimension; Conv2d allows larger padding, so a shape copied from a conv does not transfer."
+  - "count_include_pad and divisor_override alter normalization without changing shapes; downstream scale-sensitive ops see the difference."
+  - "ceil_mode can add a boundary window, changing the output size relative to the floor formula."
+
+open_questions:
+  - "The exact rounding rule for integer inputs with negative values is not documented."

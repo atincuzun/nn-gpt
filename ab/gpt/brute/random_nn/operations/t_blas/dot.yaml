@@ -1,0 +1,137 @@
+operation: torch.dot
+namespace: torch
+group: BLAS and LAPACK Operations
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.dot.html
+status: forward_operation
+
+forms:
+  - id: torch.dot/default
+    description: "Inner product of two 1-D tensors without conjugation: sum_i input[i] * other[i]."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "float, double, complex, or integer"
+        rank: "1"
+        shape: "[n]"
+        required: true
+      - name: other
+        kind: tensor
+        dtype: "same as input"
+        rank: "1"
+        shape: "[n]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "0"
+        shape: "scalar"
+    settings: {}
+    shape_rules:
+      - "both inputs must be exactly 1-D"
+      - "the two lengths must be equal (verified; a mismatch raises)"
+      - "output is a 0-D scalar tensor"
+    dtype_rules:
+      - "both inputs must have the same dtype; no promotion (float32 vs float64 raises)"
+      - "float16, bfloat16, float32, float64, complex64, complex128 and int64 are accepted on CPU (verified)"
+      - "complex inputs are multiplied without conjugation; torch.vdot conjugates the first argument"
+    layout_rules:
+      - "no batch axis and no matrix axes"
+      - "any strided layout is accepted; a non-contiguous 1-D view is valid"
+      - "output is a fresh scalar tensor"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - dot_shape
+        - dot_dtype
+        - dot_no_conj
+      notes: "Encode as a 1-D contraction to a scalar with no conjugation."
+    witness:
+      inputs:
+        - "input: float32[3] = [1, 2, 3]"
+        - "other: float32[3] = [4, 5, 6]"
+      checks:
+        - "output is 0-D"
+        - "output equals 32"
+        - "gradient reaches both inputs"
+        - "complex check: dot(i*x, i*x) is negative real, confirming no conjugation"
+
+  - id: torch.dot/out
+    description: "Same computation with a caller-provided scalar output tensor."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "same as other"
+        rank: "1"
+        shape: "[n]"
+        required: true
+      - name: other
+        kind: tensor
+        dtype: "same as input"
+        rank: "1"
+        shape: "[n]"
+        required: true
+      - name: out
+        kind: tensor
+        dtype: "same as input"
+        rank: "0"
+        shape: "scalar"
+        required: true
+    outputs:
+      - name: out
+        kind: tensor
+        dtype: "same as input"
+        rank: "0"
+        shape: "scalar"
+    settings: {}
+    shape_rules:
+      - "same as torch.dot/default; out must be 0-D"
+    dtype_rules:
+      - "out dtype must equal the input dtype"
+    layout_rules:
+      - "out must be a 0-D tensor; its storage is written in place"
+    effects:
+      alias: "alias of an input"
+      mutation: "out= destination"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - dot_out
+      notes: "Model out as a scalar destination port; the returned tensor aliases out."
+    witness:
+      inputs:
+        - "input: float64[3]"
+        - "other: float64[3]"
+        - "out: float64 scalar"
+      checks:
+        - "returned tensor is out"
+        - "out contains the unconjugated dot product"
+
+combination_notes:
+  - "dot consumes only 1-D tensors and produces a scalar, so it cannot connect to ports expecting a matrix."
+  - "For high-rank contractions use inner; for a batched dot use bmm with singleton axes or einsum."
+  - "For conjugated complex inner products use vdot, not dot."
+
+open_questions:
+  - "Integer accumulation overflow behavior was not characterized."

@@ -1,0 +1,72 @@
+operation: torch.nn.CircularPad1d
+namespace: torch.nn
+group: Padding Layers
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.nn.CircularPad1d.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.CircularPad1d/default
+    description: Pads the trailing axis by wrapping it circularly.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "floating point, integer, or complex64"
+        rank: "2 or 3"
+        shape: "(C, W_in) or (N, C, W_in)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "(C, W_out) or (N, C, W_out) with W_out = W_in + padding[0] + padding[1]"
+    settings:
+      padding:
+        type: "int or tuple[int]"
+        domain: "documented form is int or 2-tuple; each positive side must be <= W_in; negative padding crops"
+    shape_rules:
+      - "the 2-tuple is (left, right); an int applies to both sides"
+      - "a positive side equal to W_in performs one full wrap; a larger value raises RuntimeError"
+      - "negative padding crops; a resulting empty axis raises RuntimeError"
+      - "combined positive and negative values are accepted; (W_in, -5) is valid"
+    dtype_rules:
+      - "float16, bfloat16, float32, float64, int32, int64, complex64 verified"
+    layout_rules:
+      - "any strided layout accepted; the result is a fresh dense copy"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "a tensor whose last axis is the intended padded axis and is at least as long as every positive pad"
+      consumers:
+        - "ops that expect the new last-axis length"
+    representation:
+      rule_ids:
+        - circularpad1d_shape
+        - pad_tuple_axis_map
+      notes: "Pads within one token only. Left pad takes tail values and right pad takes head values; the pad limit is tied to the current axis size."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 10]"
+      checks:
+        - "CircularPad1d((2, 3)) -> float32[2, 3, 15]"
+        - "first two outputs equal input positions 8 and 9; last three equal positions 0, 1, 2"
+        - "gradient reaches the input with wrapped positions accumulating gradient"
+        - "CircularPad1d(11) raises RuntimeError"
+
+combination_notes:
+  - "A fixed pad can become invalid after an upstream shrink; revalidate against the current axis size."
+  - "Circular wrapping changes border values to distant interior values, which is distinct from zero and reflection padding."
+  - "A 4-tuple is accepted on a 3-D input by the underlying pad path and wraps two axes; that is outside the documented form."
+
+open_questions:
+  - "Extended 4-tuple padding on 3-D input is accepted in 2.12 but undocumented for CircularPad1d."
+  - "The exact interaction of a negative crop with the wrap limit is only partly verified."

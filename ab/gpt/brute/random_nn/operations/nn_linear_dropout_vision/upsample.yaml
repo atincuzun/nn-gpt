@@ -1,0 +1,390 @@
+operation: torch.nn.Upsample
+namespace: torch.nn
+group: Vision Layers
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.Upsample.html
+status: forward_operation
+
+lazy_form:
+  status: none
+  module: null
+  reason: "No lazy variant exists; Upsample has no parameters and no input-size state."
+
+forms:
+  - id: torch.nn.Upsample/nearest
+    description: "Nearest-neighbor resampling of 1D, 2D or 3D spatial axes to an explicit size or by a scale factor."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "3, 4 or 5"
+        shape: "(N, C, W), (N, C, H, W) or (N, C, D, H, W)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "same as input"
+        shape: "(N, C, W_out), (N, C, H_out, W_out) or (N, C, D_out, H_out, W_out)"
+    settings:
+      size:
+        type: "int, tuple or None"
+        default: "none"
+        domain: "exactly one of size and scale_factor must be set"
+      scale_factor:
+        type: "float, tuple or None"
+        default: "none"
+        domain: "positive; tuple length equals spatial rank"
+      mode:
+        type: str
+        default: nearest
+        domain: "nearest in this form"
+      align_corners:
+        type: "bool or None"
+        default: "none"
+        domain: "ignored by nearest mode"
+      recompute_scale_factor:
+        type: "bool or None"
+        default: "none"
+        domain: "true requires scale_factor"
+    shape_rules:
+      - "spatial axes are all axes after the channel axis: axis 2 for rank 3, axes 2-3 for rank 4, axes 2-4 for rank 5"
+      - "with size, output spatial sizes equal size exactly"
+      - "with scale_factor and recompute_scale_factor false or None, output spatial sizes equal floor(input_size * scale_factor)"
+      - "with recompute_scale_factor true, output sizes are computed from scale_factor and the interpolation scales are recomputed"
+      - "size and scale_factor are mutually exclusive; neither set or both set raises"
+    dtype_rules:
+      - "float16, bfloat16, float32 and float64 verified on CPU"
+      - "integer, bool and complex inputs rejected"
+    layout_rules:
+      - "any strided layout accepted; a fresh output is returned"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "tensor with a leading batch axis, channel axis and one to three spatial axes"
+      consumers:
+        - "consumers expecting the enlarged spatial sizes"
+    representation:
+      rule_ids:
+        - upsample_floor_scale
+        - upsample_mode_rank
+      notes: "Resampling is spatial only; channel count and batch size are unchanged."
+    witness:
+      inputs:
+        - "input: float32[1, 2, 3, 4]"
+        - "scale_factor=2, mode=nearest"
+      checks:
+        - "output shape [1, 2, 6, 8]"
+        - "rank-3 input float32[1, 2, 3] gives [1, 2, 6]"
+        - "scale_factor 1.5 on [1, 1, 4, 4] gives [1, 1, 6, 6]"
+        - "size=(5, 6) gives exactly [1, 2, 5, 6]"
+        - "gradient reaches the input"
+
+  - id: torch.nn.Upsample/linear
+    description: "Linear resampling of one trailing spatial axis."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "3"
+        shape: "(N, C, W)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "3"
+        shape: "(N, C, W_out)"
+    settings:
+      size:
+        type: "int or None"
+        default: "none"
+        domain: "exactly one of size and scale_factor must be set"
+      scale_factor:
+        type: "float or None"
+        default: "none"
+        domain: "positive"
+      mode:
+        type: str
+        default: linear
+        domain: "linear in this form"
+      align_corners:
+        type: "bool or None"
+        default: "none"
+        domain: "None resolves to false in the interpolation call"
+      recompute_scale_factor:
+        type: "bool or None"
+        default: "none"
+    shape_rules:
+      - "only rank 3 is accepted; rank 4 and 5 raise for linear mode"
+      - "output W equals size, or floor(W * scale_factor) when scale is used directly"
+    dtype_rules:
+      - "same floating-only rule as the nearest form"
+    layout_rules:
+      - "any strided layout accepted"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "rank-3 tensor"
+      consumers:
+        - "consumers expecting the enlarged trailing axis"
+    representation:
+      rule_ids:
+        - upsample_floor_scale
+        - upsample_mode_rank
+      notes: "align_corners only has an effect for linear and higher-order modes."
+    witness:
+      inputs:
+        - "input: float32[1, 2, 3]"
+        - "scale_factor=2, mode=linear"
+      checks:
+        - "output shape [1, 2, 6]"
+        - "rank-4 input with mode=linear raises"
+        - "gradient reaches the input"
+
+  - id: torch.nn.Upsample/bilinear
+    description: "Bilinear resampling of two trailing spatial axes."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "4"
+        shape: "(N, C, H, W)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "4"
+        shape: "(N, C, H_out, W_out)"
+    settings:
+      size:
+        type: "int, tuple or None"
+        default: "none"
+        domain: "exactly one of size and scale_factor must be set"
+      scale_factor:
+        type: "float, tuple or None"
+        default: "none"
+        domain: "positive; tuple length 2"
+      mode:
+        type: str
+        default: bilinear
+        domain: "bilinear in this form"
+      align_corners:
+        type: "bool or None"
+        default: "none"
+        domain: "None resolves to false; true preserves corner values and makes output depend on input size"
+      recompute_scale_factor:
+        type: "bool or None"
+        default: "none"
+    shape_rules:
+      - "only rank 4 is accepted; rank 3 and 5 raise for bilinear mode"
+      - "output H and W equal size, or floor(H * scale) and floor(W * scale) when scale is used directly"
+    dtype_rules:
+      - "same floating-only rule as the nearest form"
+    layout_rules:
+      - "any strided layout accepted"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "rank-4 NCHW tensor"
+      consumers:
+        - "consumers expecting the enlarged H and W"
+    representation:
+      rule_ids:
+        - upsample_floor_scale
+        - upsample_mode_rank
+        - upsample_align_corners
+      notes: "Default align_corners is false even though the module attribute stores None; the resolution happens in the functional call."
+    witness:
+      inputs:
+        - "input: float32[1, 1, 2, 2] containing [[1,2],[3,4]]"
+        - "scale_factor=2, mode=bilinear"
+      checks:
+        - "output shape [1, 1, 4, 4]"
+        - "align_corners=false output matches the documented 1.0, 1.25, 1.75, 2.0 first row"
+        - "align_corners=true changes the output values"
+        - "gradient reaches the input"
+
+  - id: torch.nn.Upsample/bicubic
+    description: "Bicubic resampling of two trailing spatial axes."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "4"
+        shape: "(N, C, H, W)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "4"
+        shape: "(N, C, H_out, W_out)"
+    settings:
+      size:
+        type: "int, tuple or None"
+        default: "none"
+        domain: "exactly one of size and scale_factor must be set"
+      scale_factor:
+        type: "float, tuple or None"
+        default: "none"
+        domain: "positive; tuple length 2"
+      mode:
+        type: str
+        default: bicubic
+        domain: "bicubic in this form"
+      align_corners:
+        type: "bool or None"
+        default: "none"
+        domain: "None resolves to false"
+      recompute_scale_factor:
+        type: "bool or None"
+        default: "none"
+    shape_rules:
+      - "only rank 4 is accepted; rank 3 and 5 raise for bicubic mode"
+      - "output sizes follow the same size/floor(scale) rule"
+    dtype_rules:
+      - "same floating-only rule as the nearest form"
+    layout_rules:
+      - "any strided layout accepted"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "rank-4 NCHW tensor"
+      consumers:
+        - "consumers expecting the enlarged H and W"
+    representation:
+      rule_ids:
+        - upsample_floor_scale
+        - upsample_mode_rank
+        - upsample_align_corners
+      notes: "Bicubic uses a 4x4 neighborhood and can overshoot; do not assume outputs stay within the input range."
+    witness:
+      inputs:
+        - "input: float32[1, 1, 4, 4]"
+        - "scale_factor=2, mode=bicubic"
+      checks:
+        - "output shape [1, 1, 8, 8]"
+        - "rank-5 input with mode=bicubic raises"
+        - "gradient reaches the input"
+
+  - id: torch.nn.Upsample/trilinear
+    description: "Trilinear resampling of three trailing spatial axes."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "5"
+        shape: "(N, C, D, H, W)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "5"
+        shape: "(N, C, D_out, H_out, W_out)"
+    settings:
+      size:
+        type: "int, tuple or None"
+        default: "none"
+        domain: "exactly one of size and scale_factor must be set"
+      scale_factor:
+        type: "float, tuple or None"
+        default: "none"
+        domain: "positive; tuple length 3"
+      mode:
+        type: str
+        default: trilinear
+        domain: "trilinear in this form"
+      align_corners:
+        type: "bool or None"
+        default: "none"
+        domain: "None resolves to false"
+      recompute_scale_factor:
+        type: "bool or None"
+        default: "none"
+    shape_rules:
+      - "only rank 5 is accepted; rank 3 and 4 raise for trilinear mode"
+      - "output D, H and W equal size, or floor(input * scale) when scale is used directly"
+    dtype_rules:
+      - "same floating-only rule as the nearest form"
+    layout_rules:
+      - "any strided layout accepted"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "rank-5 NCDHW tensor"
+      consumers:
+        - "consumers expecting the enlarged D, H and W"
+    representation:
+      rule_ids:
+        - upsample_floor_scale
+        - upsample_mode_rank
+        - upsample_align_corners
+      notes: "Only trilinear supports three spatial axes."
+    witness:
+      inputs:
+        - "input: float32[1, 2, 3, 4, 5]"
+        - "scale_factor=2, mode=trilinear"
+      checks:
+        - "output shape [1, 2, 6, 8, 10]"
+        - "rank-4 input with mode=trilinear raises"
+        - "gradient reaches the input"
+
+combination_notes:
+  - "mode and input rank are tightly coupled: linear is rank 3, bilinear and bicubic are rank 4, trilinear is rank 5, and nearest accepts any of the three."
+  - "Upsampling changes only spatial axes; channel count and batch size stay fixed, so downstream convolutions must be re-shaped."
+  - "align_corners=true changes values and makes output depend on the input size; false is the documented default."
+  - "recompute_scale_factor=true requires scale_factor and may produce different interpolation values from the direct scale because of rounding."
+  - "nn.Upsample does not expose an antialias argument; that option exists only on torch.nn.functional.interpolate."
+  - "Scale factors below 1 perform spatial downsampling and are accepted, although the docs recommend interpolate for general resizing."
+
+open_questions:
+  - "High risk: exact output sizes and values for recompute_scale_factor=true with fractional scale factors depend on rounding and were only spot-checked with 1.5."
+  - "The module stores align_corners=None; the effective false default is applied inside the functional call and was not introspected for every mode."
+  - "CUDA, MPS, channels_last, float8 and torch.compile behavior not tested; only torch 2.12.0+cpu was available."

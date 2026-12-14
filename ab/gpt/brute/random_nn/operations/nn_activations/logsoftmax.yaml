@@ -1,0 +1,82 @@
+operation: torch.nn.LogSoftmax
+namespace: torch.nn
+group: Non-linear Activations (other)
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.LogSoftmax.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.LogSoftmax/default
+    description: "Log of softmax along dim: x_i - log(sum_j exp(x_j)), computed stably."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "any, including 0"
+        shape: "[*]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "same as input"
+        shape: "[*]"
+    settings:
+      dim:
+        type: int
+        default: null
+        domain: "[-rank, rank-1] when specified; None selects the legacy default (0 for rank 0, 1, or 3; otherwise 1) and emits a deprecation warning"
+    shape_rules:
+      - "output shape equals input shape for every rank"
+      - "dim must be in range for the input rank; out-of-range dim raises IndexError"
+      - "0-dim input is accepted with dim=0 or dim=-1"
+      - "empty input is accepted; an empty normalized axis yields an empty output"
+    dtype_rules:
+      - "float16, bfloat16, float32, float64 verified on CPU"
+      - "integer, bool, and complex inputs rejected"
+      - "functional form accepts a dtype keyword that overrides the computation dtype"
+    layout_rules:
+      - "any strided layout accepted"
+      - "non-contiguous input returns a contiguous output (verified 2-D transpose)"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: "sequence-wide if dim is a token axis, otherwise none"
+    needs:
+      producers:
+        - "any tensor producer with a supported floating dtype"
+        - "the selected dim must exist and be non-empty for a meaningful normalization"
+      consumers:
+        - "consumers must expect log-probabilities <= 0 along dim"
+    representation:
+      rule_ids:
+        - softmax_axis_normalize
+        - log_softmax_stable
+      notes: "Axis reduction encoded with a dim setting. Prefer it over log(softmax(x)) for numerical stability and for use with NLLLoss. The module form has no dtype override; the functional form F.log_softmax does."
+    witness:
+      inputs:
+        - "input: float32[2, 4] with dim=1"
+      checks:
+        - "output shape equals input shape"
+        - "exp(output).sum(dim=1) equals 1 within tolerance"
+        - "output values are <= 0"
+        - "dim=0 on a 0-dim tensor is accepted"
+        - "dim out of range raises IndexError"
+
+combination_notes:
+  - "If dim is the token axis, every token's output depends on all tokens, so this form is not per-token independent."
+  - "Using dim=None is deprecated; the fallback silently picks a different axis for different ranks, which changes composition."
+  - "Pair with NLLLoss rather than Softmax followed by a log."
+  - "It is shape-preserving but not dtype-promoting; integer producers must be cast first."
+
+open_questions:
+  - "CUDA, MPS, float8, and quantized behavior not tested; only a CPU build was available."
+  - "Second-order gradients and functorch/vmap/torch.compile behavior not tested."
+  - "Sparse input behavior was not tested."
+  - "The docs state an output range of [-inf, 0), but a single-element normalized axis gives exactly 0; treat the documented upper bound as approximate."
+  - "The docs describe dim as a required-looking parameter but the signature defaults to None; the legacy fallback is documented only by the deprecation warning."

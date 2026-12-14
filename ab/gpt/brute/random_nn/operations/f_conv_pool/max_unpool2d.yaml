@@ -1,0 +1,107 @@
+operation: torch.nn.functional.max_unpool2d
+namespace: torch.nn.functional
+group: Pooling functions
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.functional.max_unpool2d.html
+status: forward_operation
+forms:
+  - id: torch.nn.functional.max_unpool2d/default
+    description: Scatters pooled values back to their recorded 2-D spatial positions and fills every other position with zero.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: floating point
+        rank: 3 or 4
+        shape: (N, C, H_in, W_in) or (C, H_in, W_in)
+        required: true
+      - name: indices
+        kind: tensor
+        dtype: int64
+        rank: 3 or 4
+        shape: same shape as input
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: same as input
+        shape: (N, C, H_out, W_out) or (C, H_out, W_out)
+    settings:
+      kernel_size:
+        type: int or tuple of 2 ints
+        domain: each entry >= 1
+      stride:
+        type: int or tuple of 2 ints
+        default: kernel_size
+        domain: each entry >= 1; None means kernel_size
+      padding:
+        type: int or tuple of 2 ints
+        default: 0
+        domain: each entry >= 0
+      output_size:
+        type: tuple of 2 ints or 4 ints or None
+        default: null
+        domain: optional target spatial size; if set, each entry must be strictly inside default_size +/- stride
+    shape_rules:
+      - H_out = (H_in - 1)*stride[0] - 2*padding[0] + kernel_size[0]
+      - W_out = (W_in - 1)*stride[1] - 2*padding[1] + kernel_size[1]
+      - if output_size is provided, each entry must satisfy default_size - stride < entry < default_size + stride (verified implementation check; not documented)
+      - output_size may contain 2 entries or 4 entries; leading batch/channel entries are dropped when 4 are supplied (verified)
+      - indices must have the same shape as input and dtype int64 (verified RuntimeError otherwise)
+      - every index must lie in [0, prod(output spatial shape) - 1] (verified error otherwise)
+      - rank and channel axes are unchanged; the number of channels is preserved
+    dtype_rules:
+      - float16, bfloat16, float32 and float64 verified on CPU
+      - int64 input rejected (verified); complex and bool rejected
+      - the indices input is always int64 and is not converted from float (verified RuntimeError)
+    layout_rules:
+      - dense strided input accepted; axis 1 is the channel axis
+      - indices and input must have matching shapes
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real values; indices are an index input
+      gradient: differentiable in the values with respect to input; indices are non-differentiable
+      data_dependent: output placement is determined by the indices values; the docs state that repeated indices may behave nondeterministically
+      token_mixing: none
+    needs:
+      producers:
+        - 'input: max_pool2d with return_indices=True, or the max_pool2d_with_indices form'
+        - 'indices: the matching indices output from the same pooling call; adaptive_max_pool2d and fractional_max_pool2d indices only after shape/stride reconciliation'
+      consumers:
+        - activation, normalization, dropout, convolution, or reshape/flatten consumers that accept the expanded spatial extent
+        - the indices input is consumed only here; it is not a value output
+    representation:
+      rule_ids:
+        - max_unpool2d_shape
+        - max_unpool2d_indices
+        - max_unpool2d_output_size
+      notes: Encode indices as a required second input, not as a setting. Store the default output formula and the strict output_size window. The indices must come from the paired pooling op and must not be regenerated or reordered.
+    witness:
+      inputs:
+        - float32[2, 3, 4, 4]
+        - int64[2, 3, 4, 4] from max_pool2d(float32[2, 3, 8, 8], kernel_size=2, stride=2, return_indices=True)
+        - kernel_size=2, stride=2
+      checks:
+        - output shape [2, 3, 8, 8]
+        - every position not named by indices is zero
+        - the value at each indexed position equals the corresponding input value
+        - gradient reaches the input through the indexed positions
+        - a float indices tensor raises RuntimeError
+        - indices with the wrong shape raise RuntimeError
+        - an output_size outside default_size +/- stride raises ValueError
+combination_notes:
+  - 'MaxUnpool is a partial inverse: every position not selected by the indices is zero, and pooling that dropped or merged values cannot be undone.'
+  - Repeated indices are documented as potentially nondeterministic; avoid duplicates or treat the result as unspecified.
+  - Indices from adaptive or fractional pooling use the same flattened spatial convention but different window geometry; passing them here requires choosing stride and output_size so every index is in range, and it does not reconstruct the original input.
+  - The indices port must come from the matching pooling call; recomputing, slicing or permuting indices silently changes placement.
+  - output_size is a shape input only; it does not add values and is constrained to a strict interval around the default size.
+open_questions:
+  - CUDA, MPS, float8, quantized dtypes, torch.compile, functorch/vmap, and second-order gradients were not tested; only a 2.12.0+cpu build was available.
+  - The strict output_size interval (default_size - stride, default_size + stride) is an implementation check in torch/nn/functional.py; it is not documented.
+  - The exact nondeterministic behavior for repeated indices is documented only as a warning and was not stress-tested.
+  - Adaptive and fractional index compatibility is documented only as 'useful to pass to MaxUnpool'; no general shape rule is documented.
+  - Non-contiguous and channels_last layouts were not exhaustively probed.
+  - max_unpool1d accepts a one-element tuple for kernel_size (verified); max_unpool2d and max_unpool3d reject length-1 stride/padding tuples with IndexError (verified).

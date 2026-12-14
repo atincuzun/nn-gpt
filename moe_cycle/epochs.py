@@ -280,6 +280,15 @@ def _train_gates_epoch(ctx: RunContext, epoch: int, training_prefixes) -> dict:
         )
         return {"skipped": True, "skip_reason": str(exc)}
 
+    from .experience import build_training_loader
+
+    train_loader, experience_info = build_training_loader(
+        ctx, args, train_loader,
+        seed=args.seed + 3000 + 100 * int(ctx.candidate_index or 0) + epoch,
+    )
+    if train_loader is None:
+        return {"skipped": True, "skip_reason": experience_info.get("skipped"),
+                "experience": experience_info}
     train_lengths = [len(row["input_ids"]) for row in train_dataset]
     train_length_stats = {
         "minimum": min(train_lengths),
@@ -318,7 +327,8 @@ def _train_gates_epoch(ctx: RunContext, epoch: int, training_prefixes) -> dict:
             session.model,
             session.installs,
             train_loader,
-            steps=args.gate_train_steps,
+            steps=min(args.gate_train_steps,
+                      (experience_info or {}).get("max_steps") or args.gate_train_steps),
             learning_rate=args.gate_learning_rate,
             validation_loader=None,
             validation_steps=None,
@@ -365,6 +375,7 @@ def _train_gates_epoch(ctx: RunContext, epoch: int, training_prefixes) -> dict:
     _save_latest_weights(ctx)
     return {
         "skipped": False,
+        "experience": experience_info,
         "result": result,
         "validation_loss": validation_loss,
         "oom_recovered": oom_recovered,
@@ -437,6 +448,20 @@ def _run_epochs(ctx: RunContext) -> list[Path]:
         cycle_results = measured["cycle_results"]
         cycle_models_trained = measured["cycle_models_trained"]
         cycle_cv_success = measured["cycle_cv_success"]
+        from .experience import harvest_into_buffer
+
+        harvest_into_buffer(
+            ctx, args, epoch_path,
+            {"gate_id": ctx.candidate_index, "epoch": epoch,
+             "llm_version": getattr(ctx, "llm_version", None)},
+        )
+        from .lemur_pairs import harvest_successful_pairs
+
+        lemur_pairs_info = harvest_successful_pairs(
+            ctx, args, epoch_path, epoch,
+            {"gate_id": ctx.candidate_index, "epoch": epoch,
+             "llm_version": getattr(ctx, "llm_version", None)},
+        )
 
         if training["skipped"]:
             epoch_metrics = _harvest_epoch_metrics(
@@ -447,6 +472,7 @@ def _run_epochs(ctx: RunContext) -> list[Path]:
             epoch_metrics.update({
                 "training_skipped": True,
                 "skip_reason": training["skip_reason"],
+                "lemur_pairs": lemur_pairs_info,
                 "measured_after_training": measure_after,
                 "training": {
                     "epoch": epoch,
@@ -473,6 +499,8 @@ def _run_epochs(ctx: RunContext) -> list[Path]:
             "epoch": epoch,
             "active_gate_layers": sorted(active_layers),
             "examples": training["examples"],
+            "experience": training.get("experience"),
+            "lemur_pairs": lemur_pairs_info,
             "sequence_lengths": training["sequence_lengths"],
             "gradient_checkpointing": args.gradient_checkpointing,
             "vram_before_training": training["vram_before_training"],

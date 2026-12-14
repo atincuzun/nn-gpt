@@ -1,0 +1,72 @@
+operation: torch.meshgrid
+namespace: torch
+group: Other Operations
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.meshgrid.html
+status: forward_operation
+
+forms:
+  - id: torch.meshgrid/default
+    description: "Expands 1-D input coordinate vectors into N-dimensional coordinate grids."
+    inputs:
+      - name: tensors
+        kind: "tensor sequence"
+        dtype: "all inputs must share one dtype"
+        rank: "0 or 1"
+        shape: "each [] or [S_i]"
+        required: true
+    outputs:
+      - name: grids
+        kind: "tuple of tensors"
+        dtype: "common input dtype"
+        rank: "number of inputs"
+        shape: "(S_0, ..., S_{N-1}) for indexing='ij'; (S_1, S_0, S_2, ...) for indexing='xy'"
+    settings:
+      indexing:
+        type: "str or None"
+        default: "None (currently behaves as 'ij')"
+        domain: "'ij' or 'xy'"
+    shape_rules:
+      - "0-D inputs are treated as length-1 vectors"
+      - "each output has N dimensions, one per input"
+      - "for 'ij' the axes follow input order; for 'xy' the first two axes are swapped"
+      - "all inputs must share a dtype; mixed dtypes raise RuntimeError"
+    dtype_rules:
+      - "common dtype is preserved; complex is supported"
+    layout_rules:
+      - "each output is an expanded view of its 1-D input, with stride 0 on expanded axes"
+    effects:
+      alias: view
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "1-D coordinate vectors"
+      consumers:
+        - "coordinate-wise consumers; cartesian_prod is a flattened equivalent"
+    representation:
+      rule_ids:
+        - meshgrid_shape
+      notes: "Multi-output view op. indexing=None currently behaves as 'ij' and emits a warning; encode indexing explicitly as 'ij' or 'xy'."
+    witness:
+      inputs:
+        - "tensors: float32[2], float32[3], float32[4], indexing: 'ij'"
+      checks:
+        - "returns three tensors, each of shape [2, 3, 4]"
+        - "each output has a base tensor"
+        - "indexing='xy' returns shapes [3, 2, 4]"
+        - "mixed float32/float64 raises RuntimeError"
+        - "indexing='bad' raises RuntimeError"
+
+combination_notes:
+  - "Outputs are expanded views; do not write to them in place on stride-0 axes."
+  - "Default indexing will change in a future release, so the setting must be explicit."
+  - "cartesian_prod produces the same pairings collected as rows, but requires a reshape and a copy."
+
+open_questions:
+  - "The exact release in which the default indexing changes from 'ij' to 'xy' is unverified."

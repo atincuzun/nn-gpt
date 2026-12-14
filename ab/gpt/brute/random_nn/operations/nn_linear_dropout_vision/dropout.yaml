@@ -1,0 +1,201 @@
+operation: torch.nn.Dropout
+namespace: torch.nn
+group: Dropout Layers
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.Dropout.html
+status: forward_operation
+
+lazy_form:
+  status: none
+  module: null
+  reason: "No lazy variant exists; Dropout has no parameters or input-size state."
+
+forms:
+  - id: torch.nn.Dropout/train
+    description: "Training-mode elementwise dropout: each element is zeroed with probability p, and kept elements are scaled by 1/(1-p)."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "any, including 0"
+        shape: "[*]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "same as input"
+        shape: "[*]"
+    settings:
+      p:
+        type: float
+        default: 0.5
+        domain: "0 <= p <= 1; values outside this range raise at construction"
+      inplace:
+        type: bool
+        default: false
+        domain: "false in this form"
+    shape_rules:
+      - "output shape equals input shape for every rank, including 0-dim and empty tensors"
+    dtype_rules:
+      - "float16, bfloat16, float32 and float64 verified on CPU"
+      - "integer, bool and complex inputs rejected"
+    layout_rules:
+      - "any strided layout accepted; a fresh output is returned"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: seeded random
+      mode: train-only
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "real tensor of any shape"
+      consumers:
+        - "any consumer accepting the same shape and dtype"
+    representation:
+      rule_ids:
+        - dropout_elementwise_train
+        - dropout_scale_keep_prob
+      notes: "Mask sampling uses the global PyTorch RNG, so reproducibility requires a recorded seed and a fixed execution order. p=0 in training returns the input object unchanged."
+    witness:
+      inputs:
+        - "input: float32[4, 5] ones"
+        - "torch.manual_seed(0)"
+      checks:
+        - "output shape [4, 5]"
+        - "all p=1 outputs are zero"
+        - "mean of p=0.5 outputs is approximately 1 over a large tensor"
+        - "the same seed and shape produce identical masks"
+        - "gradient reaches the input"
+
+  - id: torch.nn.Dropout/eval
+    description: "Evaluation-mode dropout is the identity: no elements are dropped and no scaling is applied."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "any, including 0"
+        shape: "[*]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "same as input"
+        shape: "[*]"
+    settings:
+      p:
+        type: float
+        default: 0.5
+        domain: "0 <= p <= 1; ignored in this form"
+      inplace:
+        type: bool
+        default: false
+        domain: "either value; inplace has no effect in eval because no mask is applied"
+    shape_rules:
+      - "output shape equals input shape"
+    dtype_rules:
+      - "same as the train form"
+    layout_rules:
+      - "returns the input tensor object; storage and strides are unchanged"
+    effects:
+      alias: alias of an input
+      mutation: none
+      state: none
+      randomness: none
+      mode: eval-only
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "real tensor of any shape"
+      consumers:
+        - "any consumer accepting the same shape and dtype"
+    representation:
+      rule_ids:
+        - dropout_eval_identity
+      notes: "Select only when module.training is false. The returned object is the input itself, so downstream in-place work aliases the producer output."
+    witness:
+      inputs:
+        - "input: float32[2, 3]"
+        - "module: torch.nn.Dropout(0.5, inplace=true).eval()"
+      checks:
+        - "output is the same object as input"
+        - "output equals input elementwise"
+        - "p=1 still returns the input unchanged"
+
+  - id: torch.nn.Dropout/train_inplace
+    description: "Training-mode elementwise dropout that writes the mask result into the caller's input storage."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "any, including 0"
+        shape: "[*]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "same as input"
+        shape: "[*]"
+    settings:
+      p:
+        type: float
+        default: 0.5
+        domain: "0 <= p <= 1"
+      inplace:
+        type: bool
+        default: true
+        domain: "true in this form"
+    shape_rules:
+      - "output shape equals input shape"
+    dtype_rules:
+      - "same as the train form"
+    layout_rules:
+      - "output is the input tensor object; storage and strides are unchanged"
+    effects:
+      alias: alias of an input
+      mutation: "in-place on owned storage"
+      state: none
+      randomness: seeded random
+      mode: train-only
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "writable non-leaf tensor when it requires grad"
+      consumers:
+        - "no other consumer may rely on the pre-dropout input values"
+    representation:
+      rule_ids:
+        - dropout_elementwise_train
+        - inplace_mutates_input
+      notes: "Fails on a leaf tensor that requires grad; p=0 still returns the same object without changing values."
+    witness:
+      inputs:
+        - "input: float32[2, 3], requires_grad=false"
+      checks:
+        - "returned tensor is the same object as input"
+        - "input values equal the dropout result after the call"
+        - "leaf requiring grad raises RuntimeError"
+
+combination_notes:
+  - "Training-mode dropout needs a recorded seed; eval-mode dropout is fixed and consumes no RNG."
+  - "The caller must switch the module between train() and eval(); the form selection and module.training must agree."
+  - "Global RNG order is shared across the whole network, so changing graph execution order changes the masks."
+  - "In-place dropout conflicts with residual connections and any shared subgraph."
+  - "Dropout is shape-preserving and can sit between any compatible producer and consumer; it does not mix tokens."
+
+open_questions:
+  - "CUDA, MPS, float8 and quantized behavior not tested; only torch 2.12.0+cpu was available."
+  - "Exact RNG consumption count per call is not specified here; only same-seed reproducibility on CPU was checked."
+  - "Second-order gradients and torch.compile/vmap behavior not tested."

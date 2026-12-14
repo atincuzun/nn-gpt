@@ -1,0 +1,287 @@
+operation: torch.nn.functional.pad
+namespace: torch.nn.functional
+group: Vision functions
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.functional.pad.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.functional.pad/constant
+    description: "Constant padding of the trailing dims with a caller-specified fill value; supports arbitrary rank and negative padding."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "any"
+        rank: "any"
+        shape: "N-dimensional tensor"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "padded trailing extents; each padded extent is in + left + right"
+    settings:
+      pad:
+        type: "list[int]"
+        domain: "even length m with m/2 <= input.dim(); entries may be negative"
+      mode:
+        type: str
+        default: constant
+        domain: "'constant'"
+      value:
+        type: "float or None"
+        default: 0
+        domain: "None means 0; any scalar fill value"
+    shape_rules:
+      - "pad starts at the last dimension and moves forward; each pair is (left, right)"
+      - "the output extent on a padded axis is input_extent + left + right"
+      - "negative padding removes elements and is accepted; an output extent of 0 is allowed (verified)"
+      - "odd-length pad raises RuntimeError; pad length greater than 2*input.dim() raises (verified)"
+      - "constant padding is the only mode implemented for arbitrary dimensions (docs)"
+    dtype_rules:
+      - "dtype is preserved; float16, bfloat16, float32, float64, int64 and bool verified on CPU"
+      - "value is cast to the input dtype"
+    layout_rules:
+      - "strided, non-contiguous and channels-last inputs are accepted (verified)"
+      - "output is a fresh tensor"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "tensor with enough trailing dims for the requested pad length"
+      consumers:
+        - "any consumer accepting the padded extents"
+    representation:
+      rule_ids:
+        - pad_constant_any_rank
+        - pad_shapes
+      notes: "Encode pad as an ordered integer list starting from the last axis. The value port is a scalar setting."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 4, 4]"
+        - "pad=(1, 1, 2, 2), mode='constant', value=0.0"
+      checks:
+        - "output shape [2, 3, 8, 6]"
+        - "border strips equal the fill value"
+        - "gradient reaches the unpadded input region"
+
+  - id: torch.nn.functional.pad/reflect
+    description: "Reflection padding of the last one, two or three dims; each positive pad must be smaller than the matching input extent."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "numeric (bool unsupported)"
+        rank: "2 to 5"
+        shape: "2D/3D (pad last dim), 3D/4D (pad last 2 dims), or 4D/5D (pad last 3 dims)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "padded trailing extents"
+    settings:
+      pad:
+        type: "list[int]"
+        domain: "length 2, 4 or 6; positive entries must be < the matching input extent; negative entries may shrink"
+      mode:
+        type: str
+        default: constant
+        domain: "'reflect'"
+      value:
+        type: "float or None"
+        default: null
+        domain: "must be omitted; reflect rejects a value argument (verified)"
+    shape_rules:
+      - "allowed rank/pad pairs: 2D or 3D input with 2 entries, 3D or 4D input with 4 entries, 4D or 5D input with 6 entries (verified)"
+      - "other rank/pad-length combinations raise NotImplementedError (verified)"
+      - "positive padding must be strictly less than the corresponding input extent; equal or larger raises (verified)"
+      - "negative padding shrinks the extent; the output extent must remain >= 1, otherwise it raises (verified)"
+      - "the output extent is input_extent + left + right"
+    dtype_rules:
+      - "float16, bfloat16, float32, float64 and int64 verified on CPU"
+      - "bool is not implemented (verified)"
+    layout_rules:
+      - "strided, non-contiguous and channels-last inputs are accepted (verified)"
+      - "output is a fresh tensor"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "input with the required rank for the chosen pad length"
+      consumers:
+        - "same as constant padding"
+    representation:
+      rule_ids:
+        - pad_reflect_rank_pairs
+        - pad_reflect_bound
+      notes: "Reflection does not repeat the edge sample; the first reflected value is the neighbour of the edge. The bound pad < extent is a hard constraint."
+    witness:
+      inputs:
+        - "input: float32[1, 2, 3, 4]"
+        - "pad=(1, 1, 1, 1), mode='reflect'"
+      checks:
+        - "output shape [1, 2, 5, 6]"
+        - "finite output"
+        - "pad=(4, 4) on an extent-4 axis raises"
+
+  - id: torch.nn.functional.pad/replicate
+    description: "Edge replication padding of the last one, two or three dims; positive pads may exceed the input extent."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "numeric (bool unsupported)"
+        rank: "2 to 5"
+        shape: "same rank/pad-length pairing as reflect"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "padded trailing extents"
+    settings:
+      pad:
+        type: "list[int]"
+        domain: "length 2, 4 or 6; positive and negative entries allowed"
+      mode:
+        type: str
+        default: constant
+        domain: "'replicate'"
+      value:
+        type: "float or None"
+        default: null
+        domain: "must be omitted; replicate rejects a value argument (verified)"
+    shape_rules:
+      - "allowed rank/pad pairs: 2D or 3D input with 2 entries, 3D or 4D input with 4 entries, 4D or 5D input with 6 entries (verified)"
+      - "there is no upper bound relative to the input extent for positive padding (verified)"
+      - "negative padding shrinks the extent; the output extent must remain >= 1, otherwise it raises (verified)"
+      - "the output extent is input_extent + left + right"
+    dtype_rules:
+      - "float16, bfloat16, float32, float64 and int64 verified on CPU"
+      - "bool is not implemented (verified)"
+    layout_rules:
+      - "strided, non-contiguous and channels-last inputs are accepted (verified)"
+      - "output is a fresh tensor"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "input with the required rank for the chosen pad length"
+      consumers:
+        - "same as constant padding"
+    representation:
+      rule_ids:
+        - pad_replicate_rank_pairs
+        - pad_negative_extent
+      notes: "Replicate padding repeats the edge sample and is bounded even for large positive pads."
+    witness:
+      inputs:
+        - "input: float32[1, 2, 3, 4]"
+        - "pad=(1, 1, 2, 2), mode='replicate'"
+      checks:
+        - "output shape [1, 2, 7, 6]"
+        - "padded strips equal the nearest edge row or column"
+
+  - id: torch.nn.functional.pad/circular
+    description: "Circular padding of the last one, two or three dims; positive pads may wrap at most once."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "numeric"
+        rank: "2 to 5"
+        shape: "same rank/pad-length pairing as reflect"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "padded trailing extents"
+    settings:
+      pad:
+        type: "list[int]"
+        domain: "length 2, 4 or 6; positive entries must be <= the matching input extent; negative entries allowed"
+      mode:
+        type: str
+        default: constant
+        domain: "'circular'"
+      value:
+        type: "float or None"
+        default: null
+        domain: "must be omitted; not verified for circular but value is documented for constant only"
+    shape_rules:
+      - "allowed rank/pad pairs: 2D or 3D input with 2 entries, 3D or 4D input with 4 entries, 4D or 5D input with 6 entries (verified)"
+      - "a positive pad larger than the matching input extent raises because it wraps more than once (verified)"
+      - "negative padding may shrink an extent to 0 (verified)"
+      - "the output extent is input_extent + left + right"
+    dtype_rules:
+      - "float16, bfloat16, float32, float64, int64 and bool verified on CPU"
+    layout_rules:
+      - "strided, non-contiguous and channels-last inputs are accepted (verified)"
+      - "output is a fresh tensor"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "input with the required rank for the chosen pad length"
+      consumers:
+        - "same as constant padding"
+    representation:
+      rule_ids:
+        - pad_circular_rank_pairs
+        - pad_circular_wrap_bound
+      notes: "Circular padding is periodic; the pad <= extent constraint prevents ambiguous multi-wrap."
+    witness:
+      inputs:
+        - "input: float32[1, 2, 4]"
+        - "pad=(1, 1), mode='circular'"
+      checks:
+        - "output shape [1, 2, 6]"
+        - "the last input value appears at the front and the first at the back"
+        - "pad=(5, 5) on an extent-4 axis raises"
+
+combination_notes:
+  - "The pad list is ordered from the last dimension backwards; a 4-entry list always pads the last two axes, never the first two."
+  - "Reflect requires pad < extent, circular requires pad <= extent, and replicate has no upper bound; a generic pad-size check would accept invalid reflect/circular forms."
+  - "Negative padding is a crop and is accepted by all four modes; reflect/replicate require the result to stay non-empty, while constant/circular allow a zero extent."
+  - "Non-constant modes reject the value argument; the graph must omit it."
+  - "Padding a sequence axis changes sequence length and can break a fixed-shape attention/gate contract; use only declared spatial axes."
+  - "The output dtype is always the input dtype; there is no promotion for value."
+
+open_questions:
+  - "Value behavior for circular padding with a non-None value was not probed; docs restrict value to constant."
+  - "CUDA/MPS behavior and backward determinism were not tested on this CPU build."
+  - "bool support differs by mode (constant/circular accepted, reflect/replicate rejected); other dtypes such as complex were not tested."

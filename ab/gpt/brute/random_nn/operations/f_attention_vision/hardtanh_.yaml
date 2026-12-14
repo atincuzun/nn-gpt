@@ -1,0 +1,77 @@
+operation: torch.nn.functional.hardtanh_
+namespace: torch.nn.functional
+group: Source-only functional forms
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.functional.hardtanh_.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.functional.hardtanh_/default
+    description: "In-place hard tanh: clamps every element into [min_val, max_val]."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "floating or integer; bool unsupported"
+        rank: "any"
+        shape: "any shape"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "same as input"
+    settings:
+      min_val:
+        type: float
+        default: -1.0
+        domain: "finite scalar; must be <= max_val at runtime"
+      max_val:
+        type: float
+        default: 1.0
+        domain: "finite scalar"
+    shape_rules:
+      - "elementwise; output shape equals input shape"
+      - "no broadcasting and no rank change"
+    dtype_rules:
+      - "float16, bfloat16, float32, float64, int32 and int64 verified on CPU"
+      - "bool raises RuntimeError (verified)"
+    layout_rules:
+      - "strided, non-contiguous and channels-last inputs are accepted (verified)"
+      - "the returned tensor is the input object; storage and strides are unchanged"
+    effects:
+      alias: alias of an input
+      mutation: "in-place on owned storage"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "writable non-leaf tensor that the graph owns"
+      consumers:
+        - "no other live port may observe the pre-mutation values"
+    representation:
+      rule_ids:
+        - hardtanh_inplace
+        - inplace_mutates_input
+      notes: "The returned object is the input. A leaf tensor that requires grad raises RuntimeError; prefer the out-of-place hardtanh."
+    witness:
+      inputs:
+        - "input: float32[2, 3] containing values in [-3, 3]; min_val=-1.0; max_val=1.0"
+      checks:
+        - "returned tensor is the same object as input"
+        - "all elements are clamped into [-1, 1]"
+        - "gradient reaches a non-leaf source of input"
+        - "a bool input raises"
+
+combination_notes:
+  - "Only legal on graph-owned storage with no observable alias."
+  - "Prefer the out-of-place hardtanh by default."
+  - "min_val > max_val should be treated as an invalid setting even if the kernel accepts it; it was not probed."
+
+open_questions:
+  - "Behavior for min_val > max_val and for 0-dim/empty tensors was not probed."
+  - "CUDA/MPS behavior and determinism were not tested."

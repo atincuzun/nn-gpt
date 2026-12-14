@@ -1,0 +1,72 @@
+operation: torch.rot90
+namespace: torch
+group: Other Operations
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.rot90.html
+status: forward_operation
+
+forms:
+  - id: torch.rot90/default
+    description: "Rotates a tensor by 90 degrees in a chosen two-axis plane."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "any"
+        rank: ">= 2"
+        shape: "[...]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "same as input, except the two rotation axes are swapped when k is odd"
+    settings:
+      k:
+        type: int
+        default: 1
+      dims:
+        type: "list or tuple of two int"
+        default: "[0, 1]"
+      out:
+        type: "tensor or None"
+        default: null
+    shape_rules:
+      - "dims must contain two different in-range dimensions"
+      - "for odd k the two selected axes swap sizes; for even k the shape is unchanged"
+      - "k is applied modulo 4"
+    dtype_rules:
+      - "dtype is preserved; any dtype including complex is supported"
+    layout_rules:
+      - "fresh copy; the result is not a view"
+    effects:
+      alias: fresh
+      mutation: "none (out= destination when out is provided)"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: "sequence-wide in the rotation plane"
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - rot90_rule
+      notes: "Positive k rotates from dims[0] toward dims[1]; negative k rotates in the opposite direction. Rotation is repeated k times modulo 4."
+    witness:
+      inputs:
+        - "input: int64[2, 3], k: 1, dims: [0, 1]"
+      checks:
+        - "output shape [3, 2]"
+        - "k=2 restores shape [2, 3]"
+        - "k=4 equals the input"
+        - "rot90(x, 1, [0, 0]) raises RuntimeError"
+        - "a 1-D input raises RuntimeError"
+
+combination_notes:
+  - "Rotation changes both axes, so downstream shape rules must use the post-rotation sizes for odd k."
+  - "out= is rejected when the input requires grad."
+
+open_questions: []

@@ -1,0 +1,70 @@
+operation: torch.nn.AdaptiveAvgPool3d
+namespace: torch.nn
+group: Pooling layers
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.nn.AdaptiveAvgPool3d.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.AdaptiveAvgPool3d/default
+    description: Averages each adaptive 3-D window so that the last three axes become the requested size.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "floating point or complex64"
+        rank: ">= 4 (last three axes are spatial)"
+        shape: "(C, D_in, H_in, W_in) or (N, C, D_in, H_in, W_in); higher leading ranks are also accepted"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input; complex64 only when all three spatial outputs are 1"
+        rank: "same as input"
+        shape: "leading axes preserved, last three axes equal (S0, S1, S2)"
+    settings:
+      output_size:
+        type: "int, tuple[int, int, int], or tuple with None entries"
+        domain: "int >= 1 applies to all axes; None keeps that input size; 0 produces an empty axis"
+    shape_rules:
+      - "output spatial axes are exactly the requested values; None copies the corresponding input size"
+      - "leading axes, including extra batch-like axes, are preserved"
+      - "adaptive windows partition each input axis; output may be larger than input"
+    dtype_rules:
+      - "float16, bfloat16, float32, float64 verified on CPU"
+      - "complex64 is accepted only when every spatial output size is 1 (global mean); larger outputs reject complex input in 2.12"
+      - "integer input is rejected because the internal mean cannot infer an integer output dtype"
+    layout_rules:
+      - "any strided layout accepted; result is dense and fresh"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: fixed-window
+    needs:
+      producers:
+        - "a reshape of one token into (C, D_in, H_in, W_in) or a compatible channel-first map"
+      consumers:
+        - "flatten/reshape back to one vector per token, or a later layer expecting fixed spatial sizes"
+    representation:
+      rule_ids:
+        - adaptiveavgpool3d_shape
+      notes: "Catalog tag F: keep all three spatial axes inside one token. None entries couple the output to the producer shape and must be resolved at build time."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 8, 8, 8]"
+      checks:
+        - "AdaptiveAvgPool3d(2) -> float32[2, 3, 2, 2, 2]"
+        - "AdaptiveAvgPool3d((2, None, 3)) -> float32[2, 3, 2, 8, 3]"
+        - "output is finite and gradient reaches the input"
+
+combination_notes:
+  - "Preserves leading axes, so inputs with more than 5 rank silently work; do not rely on that for the gate."
+  - "Resolving None entries requires the exact producer spatial sizes; a prior pooling layer changes them."
+
+open_questions:
+  - "Ranks above 5 are accepted in 2.12 but are undocumented."
+  - "output_size=0 returns an empty axis; registry policy is undecided."

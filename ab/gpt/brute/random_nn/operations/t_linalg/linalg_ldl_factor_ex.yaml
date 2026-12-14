@@ -1,0 +1,100 @@
+operation: torch.linalg.ldl_factor_ex
+namespace: torch.linalg
+group: torch.linalg
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.linalg.ldl_factor_ex.html
+status: forward_operation
+
+forms:
+  - id: torch.linalg.ldl_factor_ex/default
+    description: "Compact LDL factorization that also returns the sytrf info code and skips error checks unless check_errors is true."
+    inputs:
+      - name: A
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "(*, n, n)"
+        required: true
+    outputs:
+      - name: LD
+        kind: tensor
+        dtype: same as A
+        rank: "same as A"
+        shape: "(*, n, n)"
+      - name: pivots
+        kind: tensor
+        dtype: int32
+        rank: "same as batch dimensions plus 1"
+        shape: "(*, n)"
+      - name: info
+        kind: tensor
+        dtype: int32
+        rank: "same as batch dimensions"
+        shape: "(*)"
+    settings:
+      hermitian:
+        type: bool
+        default: false
+        domain: "true uses the conjugate transpose; for real input the flag has no effect"
+      check_errors:
+        type: bool
+        default: false
+        domain: "true raises when any info entry is positive"
+      out:
+        type: "tuple of three tensors or None"
+        default: null
+        domain: "optional destinations for LD, pivots and info"
+    shape_rules:
+      - "last two axes must be equal"
+      - "LD has shape (*, n, n); pivots has shape (*, n); info has shape (*)"
+      - "only the lower triangular half is read in the probed build"
+      - "no documented maximum n; cost is O(n^3) per matrix"
+    dtype_rules:
+      - "float32, float64, complex64 and complex128 verified on CPU"
+      - "pivots and info are int32"
+      - "float16 and bfloat16 rejected on CPU"
+    layout_rules:
+      - "dense strided input"
+    effects:
+      alias: fresh
+      mutation: "out= destination when out is provided; otherwise none"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: "LD is real or complex following A; pivots and info are index/status counts"
+      gradient: non-differentiable
+      data_dependent: "info and pivot pattern depend on input values; output shapes are static"
+      token_mixing: none
+    needs:
+      producers:
+        - "symmetric or Hermitian square matrix of a supported dtype"
+      consumers:
+        - "torch.linalg.ldl_solve with the same hermitian setting"
+        - "control logic that branches on info"
+    representation:
+      rule_ids:
+        - ldl_factor_ex_square_batched
+        - ldl_factor_ex_info_semantics
+        - ldl_factor_ex_no_autograd
+      notes: "info is the sytrf code: zero on success, a positive integer naming a zero diagonal entry of D on failure. This is the preferred producer for ldl_solve because it exposes the failure code. There is no autograd path."
+    witness:
+      inputs:
+        - "A: float32[3, 3] random symmetric"
+        - "Z: float32[2, 2] zeros"
+      checks:
+        - "LD, pivots, info shapes are [3, 3], [3], and scalar"
+        - "successful factor has info=0"
+        - "the zero matrix returns info=1"
+        - "check_errors=true on the zero matrix raises an internal-assert RuntimeError in the probed build"
+        - "backward on LD raises that the derivative is not implemented"
+
+combination_notes:
+  - "Use the returned pivots and info with ldl_solve; do not recompute pivots."
+  - "The hermitian flag must match between the factor and the solve."
+  - "check_errors=true does not produce a clean error for a zero matrix in 2.12.0+cpu; prefer checking info in the graph."
+  - "No autograd path exists, so this form cannot sit in a differentiable branch."
+  - "Matrix axes must lie inside one token; a sequence-axis matrix is token mixing."
+
+open_questions:
+  - "The docs mark this function experimental."
+  - "check_errors=true raised an internal assert rather than a documented RuntimeError for the zero matrix; the scope of this bug is unknown."
+  - "Only torch 2.12.0+cpu was probed; CUDA synchronization, MPS and float8 behavior were not tested."

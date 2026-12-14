@@ -1,0 +1,180 @@
+operation: torch.lu
+namespace: torch
+group: BLAS and LAPACK Operations
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.lu.html
+status: forward_operation
+
+forms:
+  - id: torch.lu/default
+    description: "Deprecated LU factorization with optional partial pivoting; returns packed LU and pivots, optionally an info tensor."
+    inputs:
+      - name: A
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "[..., m, n] rectangular allowed"
+        required: true
+    outputs:
+      - name: LU
+        kind: tensor
+        dtype: "same as A"
+        rank: "same as A"
+        shape: "[..., m, n] packed L and U"
+      - name: pivots
+        kind: tensor
+        dtype: "int32"
+        rank: "one less than A"
+        shape: "[..., min(m, n)]"
+      - name: info
+        kind: tensor
+        dtype: "int32"
+        rank: "0"
+        shape: "scalar; only when get_infos=True"
+    settings:
+      pivot:
+        type: bool
+        default: true
+      get_infos:
+        type: bool
+        default: false
+    shape_rules:
+      - "A may be rectangular; the last two axes are m x n and need not be square (verified with 4 x 3)"
+      - "all leading axes are batch axes and are preserved"
+      - "pivots has shape [..., min(m, n)]"
+      - "info is a scalar int32 tensor and is returned only when get_infos=True"
+      - "a singular matrix does not raise; the zero diagonal appears in LU and info is positive when requested (verified)"
+    dtype_rules:
+      - "float32, float64, complex64 and complex128 are supported"
+      - "integer, float16 and bfloat16 inputs are rejected by the CPU lu kernel (verified)"
+      - "complex input uses complex arithmetic; pivots remain real int32"
+    layout_rules:
+      - "the packed LU stores L below the diagonal with an implicit unit diagonal and U on and above the diagonal"
+      - "pivots are 1-based row interchange indices"
+      - "any strided input layout is accepted; outputs are fresh"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: other
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers:
+        - "torch.lu_unpack"
+        - "torch.lu_solve"
+    representation:
+      rule_ids:
+        - lu_shape
+        - lu_pivots_info
+        - lu_permissive_singular
+      notes: "Encode as a packed factorization with a conditional third output. Unlike linalg.lu_factor, singular input is reported through info rather than raised."
+    witness:
+      inputs:
+        - "A: float32[2, 4, 3]"
+      checks:
+        - "LU shape [2, 4, 3] and pivots shape [2, 3] int32"
+        - "unpacking reproduces the rectangular factors"
+        - "get_infos=True returns a scalar int32 info tensor"
+      failure_checks:
+        - "pivot=False raises on CPU because LU without pivoting is not implemented (verified)"
+        - "a singular matrix returns info > 0 instead of raising (verified)"
+
+  - id: torch.lu/out
+    description: "Same factorization with caller-provided output tensors."
+    inputs:
+      - name: A
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "[..., m, n]"
+        required: true
+      - name: out_LU
+        kind: tensor
+        dtype: "same as A"
+        rank: "same as A"
+        shape: "[..., m, n]"
+        required: true
+      - name: out_pivots
+        kind: tensor
+        dtype: "int32"
+        rank: "one less than A"
+        shape: "[..., min(m, n)]"
+        required: true
+      - name: out_info
+        kind: tensor
+        dtype: "int32"
+        rank: "0"
+        shape: "scalar; only when get_infos=True"
+        required: false
+    outputs:
+      - name: out_LU
+        kind: tensor
+        dtype: "same as A"
+        rank: "same as A"
+        shape: "[..., m, n]"
+      - name: out_pivots
+        kind: tensor
+        dtype: "int32"
+        rank: "one less than A"
+        shape: "[..., min(m, n)]"
+      - name: out_info
+        kind: tensor
+        dtype: "int32"
+        rank: "0"
+        shape: "scalar"
+    settings:
+      pivot:
+        type: bool
+        default: true
+      get_infos:
+        type: bool
+        default: false
+    shape_rules:
+      - "same as torch.lu/default; out tensors must match the corresponding result shapes"
+    dtype_rules:
+      - "out_LU dtype must equal A's dtype; pivots and info must be int32"
+    layout_rules:
+      - "all out tensors may be any strided tensors of the exact shapes; their storage is written in place"
+    effects:
+      alias: "alias of an input"
+      mutation: "out= destination"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: other
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers:
+        - "torch.lu_unpack"
+        - "torch.lu_solve"
+    representation:
+      rule_ids:
+        - lu_out
+      notes: "Model the out tensors as destination ports, including the optional info destination when get_infos=True."
+    witness:
+      inputs:
+        - "A: float64[3, 3]"
+        - "out_LU: float64[3, 3]"
+        - "out_pivots: int32[3]"
+        - "out_info: int32 scalar"
+      checks:
+        - "returned tensors are the provided out tensors"
+        - "out_info is zero for a nonsingular matrix"
+
+combination_notes:
+  - "torch.lu is deprecated in favor of torch.linalg.lu_factor and torch.linalg.lu_factor_ex."
+  - "torch.lu accepts rectangular matrices while linalg.lu_factor requires square matrices."
+  - "Unlike linalg.lu_factor, torch.lu does not raise on singular input; consumers must inspect info or accept a zero U diagonal."
+  - "lu_solve and lu_unpack require the pivots tensor to be int32 and contiguous."
+  - "pivot=False is not implemented on CPU in 2.12."
+
+open_questions:
+  - "The exact info value for rectangular rank-deficient inputs was not characterized."
+  - "The removal release for the deprecated function is not documented."

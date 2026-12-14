@@ -1,0 +1,106 @@
+operation: torch.svd_lowrank
+namespace: torch
+group: BLAS and LAPACK Operations
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.svd_lowrank.html
+status: forward_operation
+
+forms:
+  - id: torch.svd_lowrank/default
+    description: "Randomized low-rank SVD of A or A - M, returning U, S, V with q columns."
+    inputs:
+      - name: A
+        kind: "dense or sparse tensor"
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "[..., m, n]"
+        required: true
+      - name: M
+        kind: "tensor or None"
+        dtype: "same as A"
+        rank: "same as A"
+        shape: "same shape as A; broadcasting was not verified"
+        required: false
+    outputs:
+      - name: U
+        kind: tensor
+        dtype: "same as A"
+        rank: "same as A"
+        shape: "[..., m, q']"
+      - name: S
+        kind: tensor
+        dtype: "real dtype corresponding to A"
+        rank: "rank(A) - 1"
+        shape: "[..., q']"
+      - name: V
+        kind: tensor
+        dtype: "same as A"
+        rank: "same as A"
+        shape: "[..., n, q']"
+    settings:
+      q:
+        type: "int or None"
+        default: 6
+      niter:
+        type: int
+        default: 2
+      M:
+        type: "tensor or None"
+        default: "None"
+    shape_rules:
+      - "the last two axes are m x n; they need not be square"
+      - "q defaults to 6 and is effectively capped at min(m, n)"
+      - "an explicit q greater than min(m, n) is silently clamped to min(m, n) and returns q' = min(m, n) columns (verified with q=4, min=3, and q=5, min=3)"
+      - "q = 0 is accepted and returns empty factor axes (verified)"
+      - "when M is provided, the factorization targets A - M"
+      - "the batch shape is A's leading axes; output factors carry the same batch shape"
+    dtype_rules:
+      - "float32, float64, complex64 and complex128 are supported (verified)"
+      - "bfloat16 and integer inputs fail on CPU (verified; the algorithm mixes in float32 random data)"
+      - "float16 fails inside the internal geqrf (verified)"
+      - "S is real even for complex A"
+    layout_rules:
+      - "matrices occupy the last two axes; A may be dense or sparse"
+      - "sparse A is supported on CPU (verified)"
+      - "U is [..., m, q'], S is [..., q'], V is [..., n, q']; V is not transposed"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: "seeded random"
+      mode: invariant
+      value_semantics: other
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - svd_lowrank_shape
+        - svd_lowrank_q
+        - svd_lowrank_rng
+      notes: "Encode the silent q clamp, the optional M subtraction, and the global-RNG randomness. The result is approximate."
+    witness:
+      inputs:
+        - "A: float32[10, 7]"
+        - "q: 3"
+      checks:
+        - "U shape [10, 3], S shape [3], V shape [7, 3]"
+        - "U @ diag(S) @ V^H approximately equals A"
+        - "gradient reaches A"
+      failure_checks:
+        - "q = 5 with min(m, n) = 3 returns only 3 columns without raising (verified)"
+        - "float16 raises inside geqrf (verified)"
+
+combination_notes:
+  - "Unlike pca_lowrank, svd_lowrank does not center A; it factors A or A - M directly."
+  - "An explicit q above min(m, n) is silently clamped, while pca_lowrank raises; consumers must not assume the requested q was honored."
+  - "The randomized range finder consumes the global torch RNG and has no generator argument; manual_seed controls reproducibility (verified)."
+  - "The result is an approximation; it is not suitable where an exact SVD is required."
+  - "Sparse input is accepted, but the returned factors are dense."
+
+open_questions:
+  - "The exact q clamp behavior for batched inputs and the interaction with M was not exhaustively tested."
+  - "Whether the sparse path supports autograd was not tested."
+  - "The accuracy of the approximation as a function of q and niter was not measured."

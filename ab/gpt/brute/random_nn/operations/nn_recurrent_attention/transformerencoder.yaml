@@ -1,0 +1,278 @@
+operation: torch.nn.TransformerEncoder
+namespace: torch.nn
+group: Transformer Layers
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.nn.TransformerEncoder.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.TransformerEncoder/batched
+    description: "Stack of num_layers cloned encoder layers over a dense batched source sequence."
+    inputs:
+      - name: src
+        kind: tensor
+        dtype: float
+        rank: "3"
+        shape: "(S, N, d_model) if the layer's batch_first=False; (N, S, d_model) if True"
+        required: true
+      - name: mask
+        kind: tensor
+        dtype: "bool or float"
+        rank: "2 or 3"
+        shape: "(S, S) or (N*num_heads, S, S)"
+        required: false
+      - name: src_key_padding_mask
+        kind: tensor
+        dtype: "bool or float"
+        rank: "2"
+        shape: "(N, S)"
+        required: false
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: float
+        rank: "3"
+        shape: "(S, N, d_model) if the layer's batch_first=False; (N, S, d_model) if True"
+    settings:
+      encoder_layer:
+        type: "TransformerEncoderLayer"
+        domain: "an instantiated encoder layer"
+      num_layers:
+        type: int
+        domain: ">= 1"
+      norm:
+        type: "module or None"
+        default: null
+      enable_nested_tensor:
+        type: bool
+        default: true
+      mask_check:
+        type: bool
+        default: true
+      is_causal:
+        type: "bool or None"
+        default: null
+    shape_rules:
+      - "src rank must be 3 in this form; input length S is preserved"
+      - "src last axis must equal the layer's d_model"
+      - "3D mask first axis must equal N*num_heads (mask_check=True rejects other values, verified)"
+      - "is_causal=True requires mask to be non-None in torch 2.12 (verified)"
+      - "batch_first comes from the supplied encoder_layer, not from this module"
+    dtype_rules:
+      - "src, masks, and layer parameters must share dtype and device"
+      - "bool masks and floating masks are accepted; a floating mask must match the src dtype"
+      - "dtype of num_layers clones follows encoder_layer"
+    layout_rules:
+      - "dense input is required in this form"
+      - "automatic nested conversion may happen internally when conditions are met; a dense output is returned in that case"
+      - "batch_first is read from encoder_layer.self_attn.batch_first"
+    effects:
+      alias: fresh
+      mutation: none
+      state:
+        - "parameters of the cloned encoder layers, including self-attention, feedforward, and LayerNorm weights/biases"
+        - "optional norm parameters when norm is supplied"
+      randomness: seeded random
+      mode: different in train and eval
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: sequence-wide
+    needs:
+      producers:
+        - "src last axis equals the layer's d_model"
+        - "mask shaped for S and N*num_heads"
+      consumers:
+        - "output last axis is d_model and can feed a decoder memory input"
+    representation:
+      rule_ids:
+        - transformer_encoder_batched
+        - transformer_encoder_nested_auto
+      notes: "Represent as a composite stack; the number of cloned layers and norm presence determine the parameter set."
+    witness:
+      inputs:
+        - "encoder_layer = TransformerEncoderLayer(8, 2, 16); TransformerEncoder(encoder_layer, num_layers=2); src: float32[5, 2, 8]"
+      checks:
+        - "output shape [5, 2, 8]"
+        - "output is finite"
+        - "gradient reaches layers.0.self_attn.in_proj_weight"
+        - "mask float32[5, 5] and src_key_padding_mask float32[2, 5] are accepted"
+        - "batch_first=True layer with src [2, 5, 8] gives output [2, 5, 8]"
+        - "3D mask float32[4, 5, 5] is accepted for N=2, num_heads=2"
+
+  - id: torch.nn.TransformerEncoder/unbatched
+    description: "Stack of encoder layers over a single unbatched source sequence."
+    inputs:
+      - name: src
+        kind: tensor
+        dtype: float
+        rank: "2"
+        shape: "(S, d_model)"
+        required: true
+      - name: mask
+        kind: tensor
+        dtype: "bool or float"
+        rank: "2 or 3"
+        shape: "(S, S) or (num_heads, S, S); N=1"
+        required: false
+      - name: src_key_padding_mask
+        kind: tensor
+        dtype: "bool or float"
+        rank: "1"
+        shape: "(S)"
+        required: false
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: float
+        rank: "2"
+        shape: "(S, d_model)"
+    settings:
+      encoder_layer:
+        type: "TransformerEncoderLayer"
+        domain: "an instantiated encoder layer"
+      num_layers:
+        type: int
+        domain: ">= 1"
+      norm:
+        type: "module or None"
+        default: null
+      enable_nested_tensor:
+        type: bool
+        default: true
+      mask_check:
+        type: bool
+        default: true
+      is_causal:
+        type: "bool or None"
+        default: null
+    shape_rules:
+      - "src rank must be 2; no batch axis is present"
+      - "3D mask first axis is num_heads because N=1"
+      - "input length S is preserved"
+    dtype_rules:
+      - "same dtype/device and mask rules as the batched form"
+    layout_rules:
+      - "batch_first is ignored for 2D inputs"
+      - "nested conversion is not applicable because the input is unbatched"
+    effects:
+      alias: fresh
+      mutation: none
+      state:
+        - "parameters of the cloned encoder layers and optional norm"
+      randomness: seeded random
+      mode: different in train and eval
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: sequence-wide
+    needs:
+      producers:
+        - "src last axis equals the layer's d_model"
+      consumers:
+        - "output last axis is d_model"
+    representation:
+      rule_ids:
+        - transformer_encoder_unbatched
+      notes: "Separate form because the batch axis disappears from src, output, and masks."
+    witness:
+      inputs:
+        - "encoder_layer = TransformerEncoderLayer(8, 2, 16); TransformerEncoder(encoder_layer, num_layers=1); src: float32[5, 8]"
+      checks:
+        - "output shape [5, 8]"
+        - "output is finite"
+
+  - id: torch.nn.TransformerEncoder/nested-inference
+    description: "Inference fast path that accepts a NestedTensor source and returns a NestedTensor."
+    inputs:
+      - name: src
+        kind: nested_tensor
+        dtype: float
+        rank: "nested"
+        shape: "batch of (S_i, d_model) components"
+        required: true
+      - name: mask
+        kind: none
+        dtype: none
+        rank: "0"
+        shape: "must be None"
+        required: false
+      - name: src_key_padding_mask
+        kind: none
+        dtype: none
+        rank: "0"
+        shape: "must be None"
+        required: false
+    outputs:
+      - name: output
+        kind: nested_tensor
+        dtype: float
+        rank: "nested"
+        shape: "batch of (S_i, d_model) components; is_nested=True (verified)"
+    settings:
+      encoder_layer:
+        type: "TransformerEncoderLayer"
+        domain: "must be a TransformerEncoderLayer instance"
+      num_layers:
+        type: int
+        domain: ">= 1"
+      norm:
+        type: "module or None"
+        default: null
+      enable_nested_tensor:
+        type: bool
+        default: true
+      mask_check:
+        type: bool
+        default: true
+      is_causal:
+        type: "bool or None"
+        default: null
+    shape_rules:
+      - "src must be a NestedTensor with last component axis d_model"
+      - "no masks are allowed with NestedTensor input"
+      - "layer must have batch_first=True, norm_first=False, qkv same dim, in_proj bias, relu/gelu activation, equal LayerNorm eps, and even num_heads"
+      - "eval mode and no-grad/inference mode are required; training raises AssertionError (verified)"
+    dtype_rules:
+      - "component dtype/device must match layer parameters"
+    layout_rules:
+      - "NestedTensor input only"
+      - "returns a NestedTensor, not a padded dense tensor"
+    effects:
+      alias: fresh
+      mutation: none
+      state:
+        - "parameters of the cloned encoder layers and optional norm"
+      randomness: none
+      mode: eval-only
+      value_semantics: real
+      gradient: non-differentiable
+      data_dependent: "component lengths S_i are data-dependent; values do not affect them"
+      token_mixing: sequence-wide
+    needs:
+      producers:
+        - "NestedTensor with last component axis d_model"
+      consumers:
+        - "NestedTensor consumer or conversion to a padded dense tensor"
+    representation:
+      rule_ids:
+        - transformer_encoder_nested
+      notes: "Eval-only form; enable_nested_tensor must be True and the layer must satisfy the fast-path checks."
+    witness:
+      inputs:
+        - "TransformerEncoder(TransformerEncoderLayer(8, 2, 16, batch_first=True), num_layers=1).eval(); nested src components float32[3, 8] and float32[5, 8]; torch.no_grad()"
+      checks:
+        - "output.is_nested is True"
+        - "output components have last axis 8"
+        - "training mode with the same input raises AssertionError"
+
+combination_notes:
+  - "Catalog stage-1 form allows sequence length 1 only; S>1 mixes tokens sequence-wide."
+  - "All cloned layers start with identical parameters; the docs warn to reinitialize them."
+  - "enable_nested_tensor conversion of a dense padded input requires eval mode, a 3D left-aligned src, src_key_padding_mask present, no src_mask, no autocast, and fast-path-compatible layers."
+  - "mask_check=True enforces the 3D mask first axis N*num_heads and raises otherwise (verified)."
+  - "is_causal is a hint; torch 2.12 still requires the explicit mask."
+  - "num_layers clones come from copy.deepcopy of the supplied layer; changing the source layer after construction does not update the clones."
+
+open_questions:
+  - "The docs describe is_causal as applying a causal mask, but torch 2.12.0+cpu raises when mask is None; the intended stable contract is unclear."
+  - "NestedTensor support is prototype and was verified only on CPU eval/no-grad; behavior under compile or other backends is unverified."

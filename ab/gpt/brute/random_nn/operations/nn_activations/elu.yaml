@@ -1,0 +1,135 @@
+operation: torch.nn.ELU
+namespace: torch.nn
+group: Non-linear Activations (weighted sum, nonlinearity)
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.ELU.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.ELU/default
+    description: "Element-wise exponential linear unit: x if x > 0 else alpha * (exp(x) - 1)."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "any, including 0"
+        shape: "[*]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "same as input"
+        shape: "[*]"
+    settings:
+      alpha:
+        type: float
+        default: 1.0
+        domain: "any float; alpha=0 makes the negative branch zero and is accepted"
+      inplace:
+        type: bool
+        default: false
+    shape_rules:
+      - "output shape equals input shape for every rank, including 0-dim and empty tensors"
+    dtype_rules:
+      - "float16, bfloat16, float32, float64 verified on CPU"
+      - "integer, bool, and complex inputs rejected"
+    layout_rules:
+      - "any strided layout accepted"
+      - "non-contiguous input returns a non-contiguous output with the same strides (verified 2-D transpose)"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "any tensor producer with a supported floating dtype"
+      consumers:
+        - "any consumer accepting the same shape and dtype"
+    representation:
+      rule_ids:
+        - elementwise_scalar_param_same_shape
+        - elu_alpha_negative_branch
+      notes: "Unary elementwise op with scalar alpha as a setting. For alpha > 0 the negative branch is bounded below by -alpha, unlike CELU where alpha sits inside the exponential."
+    witness:
+      inputs:
+        - "input: float32[2, 3] containing negative, zero, and positive values"
+      checks:
+        - "output shape equals input shape"
+        - "positive entries are unchanged"
+        - "output >= -alpha"
+        - "alpha=1 output at x=-1 is approximately -0.6321"
+        - "gradient at x=0 is alpha (verified 1.0 for alpha=1 and 2.0 for alpha=2)"
+
+  - id: torch.nn.ELU/inplace
+    description: "Same ELU computation with inplace=True; the caller's input storage is overwritten."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "any, including 0"
+        shape: "[*]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "same as input"
+        shape: "[*]"
+    settings:
+      alpha:
+        type: float
+        default: 1.0
+        domain: "any float"
+      inplace:
+        type: bool
+        default: true
+    shape_rules:
+      - "output shape equals input shape"
+    dtype_rules:
+      - "same dtype rules as the default form"
+    layout_rules:
+      - "output aliases the input tensor; strides are unchanged"
+    effects:
+      alias: alias of an input
+      mutation: "in-place on input storage (caller-owned); not an out= destination"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "input must be a non-leaf tensor when it requires grad"
+        - "input must not be reused by another consumer after this call"
+      consumers:
+        - "consumers must treat the returned tensor as owning the mutated storage"
+    representation:
+      rule_ids:
+        - elementwise_scalar_param_same_shape
+        - inplace_mutates_input
+      notes: "Mutating variant; fails on leaf tensors that require grad."
+    witness:
+      inputs:
+        - "input: float32[2, 3], requires_grad=false"
+      checks:
+        - "returned tensor is the same object as input"
+        - "input values equal the ELU result after the call"
+
+combination_notes:
+  - "ELU is shape-preserving and can be inserted between any compatible producer and consumer."
+  - "Inplace ELU conflicts with residual connections and shared subgraphs."
+  - "Alpha bounds the negative output to -alpha, which affects following normalizations that assume zero mean."
+  - "The negative branch gradient is alpha * exp(x), which vanishes for very negative x."
+
+open_questions:
+  - "CUDA, MPS, float8, and quantized behavior not tested; only a CPU build was available."
+  - "Second-order gradients and functorch/vmap/torch.compile behavior not tested."
+  - "Very negative inputs and low-precision overflow behavior were not profiled."

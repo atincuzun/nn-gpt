@@ -1,0 +1,148 @@
+operation: torch.softmax
+namespace: torch
+group: Pointwise Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.softmax.html
+status: forward_operation
+value_domain:
+  - Normalizes along dim so each slice sums to 1; uses a stabilizing max shift.
+index_mask:
+  - No index or mask inputs; no data-dependent indexing or masking.
+forms:
+  - id: torch.softmax/default
+    description: Computes a numerically stable softmax along dim.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: floating; integer/bool only with dtype setting
+        rank: '>= 0'
+        shape: any
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: dtype if given, else input dtype
+        rank: '>= 0'
+        shape: same as input
+    settings:
+      dim:
+        type: int
+        default: null
+        domain: required; [-rank, rank - 1]
+      dtype:
+        type: dtype
+        default: null
+        domain: optional output dtype
+    shape_rules:
+      - output shape equals input shape
+      - dim must be in [-rank, rank - 1]; rank-0 input accepts dim=0
+      - empty slices are allowed
+    dtype_rules:
+      - Floating input dtypes are supported; integer and bool inputs require dtype=float32/float64; complex is rejected.
+      - Output dtype is dtype if provided, otherwise the input dtype; float16/bfloat16 work on CPU.
+    layout_rules:
+      - any strided CPU layout is accepted; dim is a logical axis
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: sequence-wide
+    needs:
+      producers:
+        - producer must supply a tensor of a dtype accepted by dtype_rules
+      consumers:
+        - consumer must accept the promoted result dtype
+    representation:
+      rule_ids:
+        - softmax_dim
+        - stable_softmax
+        - per_token_dim
+      notes: dim must be a within-token feature axis for the per-token profile; a token-axis dim mixes positions and is not
+        per-token.
+    witness:
+      inputs:
+        - 'input: float32[2, 3]'
+        - 'dim: 1'
+      checks:
+        - output shape [2, 3]
+        - each dim-1 slice sums to 1
+        - integer input without dtype raises
+        - gradient reaches input
+  - id: torch.softmax/out
+    description: 'out= form: computes a numerically stable softmax along dim.'
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: floating; integer/bool only with dtype setting
+        rank: '>= 0'
+        shape: any
+        required: true
+      - name: out
+        kind: tensor
+        dtype: preallocated; exact result dtype
+        rank: '>= 0'
+        shape: same as input
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: out dtype
+        rank: '>= 0'
+        shape: same as out
+    settings:
+      dim:
+        type: int
+        default: null
+        domain: required; [-rank, rank - 1]
+      dtype:
+        type: dtype
+        default: null
+        domain: optional output dtype
+    shape_rules:
+      - out shape must equal input shape
+      - out dtype must exactly equal the computed softmax dtype
+    dtype_rules:
+      - out dtype must exactly equal the computed softmax dtype; float64 out for float32 input raises.
+      - Floating input dtypes are supported; integer and bool inputs require dtype=float32/float64; complex is rejected.
+      - Output dtype is dtype if provided, otherwise the input dtype; float16/bfloat16 work on CPU.
+    layout_rules:
+      - out must be writable; aliasing an input is not allowed
+    effects:
+      alias: alias of out
+      mutation: out= destination
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: sequence-wide
+    needs:
+      producers:
+        - out must be fresh or graph-owned and must not alias an input
+      consumers:
+        - consume out, not the input, as the result
+    representation:
+      rule_ids:
+        - out_destination
+        - softmax_dim
+        - stable_softmax
+      notes: out dtype must match exactly; float64 out for float32 input raises.
+    witness:
+      inputs:
+        - 'input: float32[2, 3]'
+        - 'dim: 1'
+        - 'out: float32[2, 3]'
+      checks:
+        - out.data_ptr() is unchanged
+        - out slices sum to 1
+        - float64 out raises
+combination_notes:
+  - torch.softmax is documented as an alias of torch.nn.functional.softmax; only torch.softmax exposes an out= form.
+  - dim must be a within-token feature axis for the per-token gate; a dim spanning the token axis is sequence-wide and violates
+    the per-token rule.
+open_questions: []

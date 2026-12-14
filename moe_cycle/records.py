@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 from .context import RunContext, _generation_prefixes, _nas_prefixes
+from .gate_lemur import save_scored_gate, scorer_version
 from .gate_store import (
     archive_gate,
     load_gate_summaries,
@@ -80,6 +81,13 @@ def _write_gate_record(ctx: RunContext, *, finalize: bool = True) -> dict:
         "carry_forward": getattr(ctx, "carry_forward_metrics", None),
         "rematch_for": getattr(ctx, "rematch_for", None),
         "llm_version": getattr(ctx, "llm_version", "base"),
+        "scorer_version": scorer_version(ctx),
+        "scoring_adapters": getattr(ctx.args, "gate_scoring_adapters", "off"),
+        "outer_cycle": getattr(ctx, "outer_cycle", None),
+        "confirm_of": getattr(ctx, "confirm_of", None),
+        "confirm_repeat": getattr(ctx, "confirm_repeat", None),
+        "seeds": {"seed": getattr(ctx.args, "seed", None),
+                  "gate_eval_seed": getattr(ctx.args, "gate_eval_seed", None)},
         "seeded": getattr(ctx, "seeded", False),
         "seed_name": getattr(ctx, "seed_name", None),
         "kind": getattr(ctx, "gate_kind", "llm"),
@@ -103,6 +111,13 @@ def _write_gate_record(ctx: RunContext, *, finalize: bool = True) -> dict:
         "score": score,
         "epochs": ctx.gate_epoch_metrics,
     }
+    if finalize:
+        # nn-dataset's save rule decides; the outcome stays in the record.
+        try:
+            record["lemur"] = save_scored_gate(ctx, record)
+        except Exception as exc:  # a DB problem must not lose the measurement
+            record["lemur"] = {"status": "error", "error": f"{type(exc).__name__}: {exc}"[:500]}
+            print(f"[GATE LEMUR] saving gate {ctx.candidate_index} failed: {record['lemur']['error']}")
     write_gate_record(
         ctx.gate_root,
         ctx.candidate_index,
@@ -139,6 +154,13 @@ def _record_failed_candidate(ctx: RunContext, gate_id: int, exc: Exception) -> N
         "carry_forward": getattr(ctx, "carry_forward_metrics", None),
         "rematch_for": getattr(ctx, "rematch_for", None),
         "llm_version": getattr(ctx, "llm_version", "base"),
+        "scorer_version": scorer_version(ctx),
+        "scoring_adapters": getattr(ctx.args, "gate_scoring_adapters", "off"),
+        "outer_cycle": getattr(ctx, "outer_cycle", None),
+        "confirm_of": getattr(ctx, "confirm_of", None),
+        "confirm_repeat": getattr(ctx, "confirm_repeat", None),
+        "seeds": {"seed": getattr(ctx.args, "seed", None),
+                  "gate_eval_seed": getattr(ctx.args, "gate_eval_seed", None)},
         "seeded": getattr(ctx, "seeded", False),
         "seed_name": getattr(ctx, "seed_name", None),
         "kind": getattr(ctx, "gate_kind", "llm"),

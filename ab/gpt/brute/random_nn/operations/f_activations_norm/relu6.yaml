@@ -1,0 +1,90 @@
+operation: relu6
+namespace: torch.nn.functional
+group: Non-linear activation functions
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.functional.relu6.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.functional.relu6/default
+    description: "Element-wise ReLU6: min(max(0, x), 6)."
+    inputs:
+      - {name: input, kind: tensor, dtype: "uint8, int8, int32, int64, float16, bfloat16, float32, float64", rank: ">= 0", shape: "[...]", required: true}
+    outputs:
+      - {name: output, kind: tensor, dtype: "same as input", rank: "same as input", shape: "[...]"}
+    settings:
+      inplace: {type: bool, default: false}
+    shape_rules:
+      - "no shape constraint; any rank, including 0-dim"
+      - "output shape equals input shape"
+    dtype_rules:
+      - "CPU 2.12.0 supports uint8, int8, int32, int64, float16, bfloat16, float32, float64"
+      - "bool and complex inputs are rejected; integer output keeps the integer dtype"
+    layout_rules:
+      - "any strided layout accepted; element-wise output preserves input strides"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids: [f_activations_norm.relu6.clamp_0_6]
+      notes: "Equivalent to hardtanh(min_val=0, max_val=6). Gradient is 1 only strictly inside (0, 6); verified gradient is 0 at both boundaries. The in-place variant is a separate form in this file."
+    witness:
+      inputs: ["input: float32[5] = [-1.0, 0.0, 3.0, 6.0, 7.0]"]
+      checks:
+        - "output shape [5] and dtype float32"
+        - "output equals [0.0, 0.0, 3.0, 6.0, 6.0]"
+        - "gradient is [0, 0, 1, 0, 0]"
+        - "input is not aliased"
+
+  - id: torch.nn.functional.relu6/inplace
+    description: "In-place ReLU6; writes min(max(0, x), 6) into the input tensor."
+    inputs:
+      - {name: input, kind: tensor, dtype: "uint8, int8, int32, int64, float16, bfloat16, float32, float64", rank: ">= 0", shape: "[...]", required: true}
+    outputs:
+      - {name: output, kind: tensor, dtype: "same as input", rank: "same as input", shape: "[...]"}
+    settings:
+      inplace: {type: bool, required: true, domain: "true"}
+    shape_rules:
+      - "output shape equals input shape"
+    dtype_rules:
+      - "CPU 2.12.0 supports uint8, int8, int32, int64, float16, bfloat16, float32, float64"
+      - "bool and complex inputs are rejected"
+    layout_rules:
+      - "input storage must be writable; overlapping views are unsafe"
+    effects:
+      alias: alias of an input
+      mutation: "in-place on owned storage"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids: [f_activations_norm.relu6.inplace_alias]
+      notes: "Caller must not reuse the pre-activation input."
+    witness:
+      inputs: ["input: float32[5] = [-1.0, 0.0, 3.0, 6.0, 7.0]"]
+      checks:
+        - "output.data_ptr() equals input.data_ptr()"
+        - "input is overwritten with [0.0, 0.0, 3.0, 6.0, 6.0]"
+        - "gradient can flow through a non-leaf input"
+
+combination_notes:
+  - "The saturation bounds are fixed at 0 and 6; use hardtanh for other bounds."
+  - "The in-place form must be ordered after every consumer of the original input."
+open_questions:
+  - "Device support beyond CPU was not verified."

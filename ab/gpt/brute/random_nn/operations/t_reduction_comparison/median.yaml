@@ -1,0 +1,133 @@
+operation: median
+namespace: torch
+group: Reduction Ops
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.median.html
+status: forward_operation
+forms:
+- id: torch.median/global
+  description: Returns the lower median of all flattened elements.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: floating point or integer
+    rank: '>= 0'
+    shape: '[*]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: same as input
+    rank: '0'
+    shape: '[]'
+  settings: {}
+  shape_rules:
+  - The input is flattened and reduced to a 0-D tensor
+  - Even element counts return the lower of the two medians
+  dtype_rules:
+  - bool and complex inputs are rejected on CPU 2.12
+  - Integer and floating inputs are supported; NaN propagates
+  - Empty input returns NaN
+  layout_rules:
+  - any strided layout accepted
+  effects:
+    alias: fresh
+    mutation: none
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: selected median value depends on data
+    token_mixing: sequence-wide
+  needs:
+    producers:
+    - input must be non-empty for a non-NaN result
+    consumers:
+    - scalar median; deterministic subgradient per docs
+  representation:
+    rule_ids:
+    - reduction_median_global
+    notes: Global median returns a tensor, unlike the dim form which returns (values, indices).
+  witness:
+    inputs:
+    - 'input: float32[2,3] = [[1,2,3],[4,5,6]]'
+    checks:
+    - median() returns 0-D 3.0
+    - even count returns the lower median
+    - empty input returns NaN
+- id: torch.median/dim
+  description: Returns the lower median and its index along a dimension.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: floating point or integer
+    rank: '>= 0'
+    shape: '[*]'
+    required: true
+  outputs:
+  - name: values
+    kind: tensor
+    dtype: same as input
+    rank: same as input with the reduced dim removed or size 1
+    shape: '[*]'
+  - name: indices
+    kind: tensor
+    dtype: int64
+    rank: same shape as values
+    shape: '[*]'
+  settings:
+    dim:
+      type: int
+      default: -1
+    keepdim:
+      type: bool
+      default: false
+    out:
+      type: tensor or tuple of tensors or null
+      default: null
+  shape_rules:
+  - Reduces exactly one dimension
+  - keepdim=True keeps that dim with size 1
+  - Passing dim=None raises on 2.12 CPU even though the docs describe an all-dim reduction
+  dtype_rules:
+  - Complex and bool inputs are rejected on CPU 2.12
+  - Values keep the input dtype; indices are int64
+  - Empty reduced slices raise
+  layout_rules:
+  - any strided layout accepted
+  effects:
+    alias: fresh
+    mutation: out= destination (optional)
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: other
+    gradient: differentiable
+    data_dependent: values and indices depend on data; duplicate/tie index is device-specific
+    token_mixing: sequence-wide
+  needs:
+    producers:
+    - reduced slice must be non-empty
+    consumers:
+    - values are differentiable; indices are int64 and non-differentiable
+  representation:
+    rule_ids:
+    - reduction_median_dim
+    notes: Encode a two-output tuple. Docs warn that indices are not necessarily the first occurrence and that gradients need not be deterministic.
+  witness:
+    inputs:
+    - 'input: float32[2,3] = [[3,1,2],[6,5,4]]'
+    checks:
+    - dim=1 returns values [2, 5] and indices [2, 1]
+    - dim=1, keepdim=True returns shapes [2,1]
+    - dim=None raises on 2.12 CPU
+combination_notes:
+- The dim form returns (values, indices); the global form returns only values
+- Indices are int64 and non-differentiable
+- Duplicate median values do not have a portable index rule
+- keepdim requires an integer dim
+open_questions:
+- Docs say dim=None reduces all dimensions, but 2.12 CPU raises; the documented and runtime behaviors disagree
+- keepdim without dim is rejected
+- Exact index selection for duplicate medians is device-specific per docs
+- Complex and bool support on non-CPU devices was not verified

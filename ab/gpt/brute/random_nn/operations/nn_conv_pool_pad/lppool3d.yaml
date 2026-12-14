@@ -1,0 +1,84 @@
+operation: torch.nn.LPPool3d
+namespace: torch.nn
+group: Pooling layers
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.nn.LPPool3d.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.LPPool3d/default
+    description: Applies power-average pooling to fixed-size 3-D windows.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "floating point or integer"
+        rank: "4 or 5"
+        shape: "(C, D_in, H_in, W_in) or (N, C, D_in, H_in, W_in)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input for floating input; float32 for int64 input"
+        rank: "same as input"
+        shape: "(C, D_out, H_out, W_out) or (N, C, D_out, H_out, W_out)"
+    settings:
+      norm_type:
+        type: "float or int"
+        domain: "finite and non-zero; 0 raises ZeroDivisionError; +inf and -inf are degenerate in 2.12"
+      kernel_size:
+        type: "int or tuple[int, int, int]"
+        domain: ">= 1"
+      stride:
+        type: "int or tuple[int, int, int]"
+        default: kernel_size
+        domain: ">= 1"
+      ceil_mode:
+        type: bool
+        default: false
+    shape_rules:
+      - "D_out = floor((D_in - kernel_size[0])/stride[0]) + 1; H_out and W_out use indices 1 and 2"
+      - "ceil_mode=true may add a last window that starts inside the input"
+      - "there is no padding argument"
+      - "the computed output sizes must be positive"
+    dtype_rules:
+      - "float32 and float64 verified on CPU; float16 and bfloat16 are rejected by the CPU avg_pool3d kernel"
+      - "int64 input is accepted and returns float32 because the final pow promotes the integer tensor"
+      - "complex input is rejected"
+    layout_rules:
+      - "any strided layout accepted; result is dense and fresh"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: fixed-window
+    needs:
+      producers:
+        - "a reshape of one token into (C, D_in, H_in, W_in)"
+      consumers:
+        - "flatten/reshape back to one vector per token"
+    representation:
+      rule_ids:
+        - lppool3d_shape
+        - lppool_norm_type
+      notes: "Catalog tag F: keep all three spatial axes inside one token. The 2.12 implementation computes (avg(x^p)*prod(kernel))^(1/p) through avg_pool3d; restrict norm_type to finite non-zero values."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 8, 8, 8]"
+      checks:
+        - "LPPool3d(2, 2) -> float32[2, 3, 4, 4, 4]"
+        - "output is finite for positive input"
+        - "gradient reaches the input"
+        - "LPPool3d(0, 2) raises ZeroDivisionError"
+
+combination_notes:
+  - "The docs say p=inf gives max pooling, but 2.12 returns a constant 1.0 for inf."
+  - "Negative window sums with non-integer 1/p yield NaN."
+  - "No padding argument exists; producers must deliver exactly the declared spatial size."
+
+open_questions:
+  - "The inf/-inf degeneration is a doc/implementation mismatch."
+  - "Exact value behavior for negative inputs with odd or fractional norms is not specified."

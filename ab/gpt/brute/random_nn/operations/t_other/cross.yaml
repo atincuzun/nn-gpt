@@ -1,0 +1,81 @@
+operation: torch.cross
+namespace: torch
+group: Other Operations
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.cross.html
+status: forward_operation
+
+forms:
+  - id: torch.cross/default
+    description: "Vector cross product over a size-3 dimension with broadcasting of other dimensions."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "real or complex numeric; bool is rejected"
+        rank: ">= 1"
+        shape: "[..., 3, ...] with the selected dim of size 3"
+        required: true
+      - name: other
+        kind: tensor
+        dtype: "same dtype as input"
+        rank: ">= 1"
+        shape: "broadcast-compatible with input"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same dtype as inputs"
+        rank: "broadcast rank"
+        shape: "broadcast shape of input and other"
+    settings:
+      dim:
+        type: "int or None"
+        default: null
+        domain: "selected dimension must have size 3"
+      out:
+        type: "tensor or None"
+        default: null
+    shape_rules:
+      - "the selected dim must have size 3 in both inputs; otherwise RuntimeError"
+      - "all other dimensions broadcast"
+      - "output has the broadcast shape"
+    dtype_rules:
+      - "both inputs must have exactly the same dtype; mixed dtypes raise RuntimeError"
+      - "complex inputs are supported in 2.12.0+cpu"
+      - "bool input raises NotImplementedError"
+    layout_rules:
+      - "strided; output is fresh unless out= is provided"
+    effects:
+      alias: fresh
+      mutation: "none (out= destination when out is provided)"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - cross_rule
+      notes: "dim=None is deprecated and emits a warning; the default will change to agree with torch.linalg.cross. Always encode an explicit dim. For complex inputs the algebraic cross-product formula is used without conjugating either operand (verified against the manual formula)."
+    witness:
+      inputs:
+        - "input: float32[2, 3], other: float32[2, 3], dim: -1"
+      checks:
+        - "output shape [2, 3]"
+        - "cross of unit x and y axes is the unit z axis"
+        - "dim=0 on a [3, 2] input gives shape [3, 2]"
+        - "a dimension of size 4 raises RuntimeError"
+        - "float32 with float64 raises RuntimeError"
+        - "bool input raises NotImplementedError"
+
+combination_notes:
+  - "Pass dim explicitly; the implicit default is deprecated."
+  - "Mixed dtypes are not promoted, so cast one operand first."
+  - "out= is rejected when inputs require grad."
+
+open_questions:
+  - "The exact dimension selection used when dim=None on inputs with several size-3 axes is not fully characterized; explicit dim avoids it."

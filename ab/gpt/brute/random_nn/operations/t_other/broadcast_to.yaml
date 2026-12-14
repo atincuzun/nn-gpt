@@ -1,0 +1,67 @@
+operation: torch.broadcast_to
+namespace: torch
+group: Other Operations
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.broadcast_to.html
+status: forward_operation
+
+forms:
+  - id: torch.broadcast_to/default
+    description: "Expands a tensor to a requested shape, equivalent to Tensor.expand."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "any"
+        rank: ">= 0"
+        shape: "[...]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "len(shape)"
+        shape: "[shape]"
+    settings:
+      shape:
+        type: "tuple, list, or torch.Size"
+        domain: "broadcast-compatible with the input shape"
+    shape_rules:
+      - "output rank is the length of shape"
+      - "the input shape is right-aligned with shape; each input dimension must equal the target or be 1"
+      - "incompatible target dimensions raise RuntimeError"
+      - "the output strides are 0 on expanded dimensions"
+    dtype_rules:
+      - "dtype and device are preserved; complex is supported"
+    layout_rules:
+      - "returns an expanded view of the input; storage is shared"
+    effects:
+      alias: view
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers:
+        - "elementwise ops that need a larger broadcast shape"
+    representation:
+      rule_ids:
+        - broadcast_to_rule
+      notes: "No data is copied. Expanded dimensions have stride 0 and are not safely writable in place."
+    witness:
+      inputs:
+        - "input: float32[2, 1], shape: (2, 3)"
+      checks:
+        - "output shape [2, 3]"
+        - "output strides (1, 0)"
+        - "output base is the input tensor"
+        - "torch.broadcast_to(randn(2, 1), (3, 3)) raises RuntimeError"
+
+combination_notes:
+  - "Do not feed an expanded output to an in-place op on a dimension with stride 0; overlapping writes are rejected."
+  - "Downstream shape inference can use the exact target shape without allocating memory."
+
+open_questions: []

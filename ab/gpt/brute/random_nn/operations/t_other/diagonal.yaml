@@ -1,0 +1,75 @@
+operation: torch.diagonal
+namespace: torch
+group: Other Operations
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.diagonal.html
+status: forward_operation
+
+forms:
+  - id: torch.diagonal/default
+    description: "Returns a view of a selected diagonal of a 2-D plane in a batched tensor."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "any"
+        rank: ">= 2"
+        shape: "[...]"
+        required: true
+    outputs:
+      - name: diagonal
+        kind: tensor
+        dtype: "same as input"
+        rank: "input rank - 1"
+        shape: "[remaining dims..., max(0, min(dim1_size + min(offset, 0), dim2_size - max(offset, 0)))]"
+    settings:
+      offset:
+        type: int
+        default: 0
+      dim1:
+        type: int
+        default: 0
+      dim2:
+        type: int
+        default: 1
+    shape_rules:
+      - "input must have at least 2 dimensions"
+      - "dim1 and dim2 must be different and in range"
+      - "the two selected axes are removed and a diagonal axis of length min(r + min(offset, 0), c - max(offset, 0)) is appended"
+      - "an offset beyond the matrix bounds yields a zero-length diagonal axis, not an error"
+    dtype_rules:
+      - "dtype is preserved; complex is supported"
+    layout_rules:
+      - "returns a view with non-standard strides; it aliases the input storage"
+    effects:
+      alias: view
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "2-D or batched matrix tensor"
+      consumers:
+        - "torch.diag_embed to invert the extraction"
+    representation:
+      rule_ids:
+        - diagonal_view
+      notes: "Default dim1=0, dim2=1 differs from diag_embed's default (-2, -1); the same explicit axes must be used to round-trip."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 4], offset: 0, dim1: 1, dim2: 2"
+      checks:
+        - "output shape [2, 3]"
+        - "output base is the input tensor"
+        - "offset=-1 gives shape [2, 2]"
+        - "offset=4 gives shape [2, 0]"
+        - "identical dim1 and dim2 raise RuntimeError"
+
+combination_notes:
+  - "Because the result is a view, in-place writes to the diagonal propagate to the input."
+  - "For a 1-D or 0-D input this op errors; use torch.diag for 1-D construction."
+
+open_questions: []

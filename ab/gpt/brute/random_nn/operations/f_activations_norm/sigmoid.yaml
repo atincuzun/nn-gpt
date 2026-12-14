@@ -1,0 +1,50 @@
+operation: sigmoid
+namespace: torch.nn.functional
+group: Non-linear activation functions
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.functional.sigmoid.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.functional.sigmoid/default
+    description: "Element-wise logistic sigmoid: 1 / (1 + exp(-x))."
+    inputs:
+      - {name: input, kind: tensor, dtype: "bool, uint8, int8, int32, int64, float16, bfloat16, float32, float64, complex64, complex128", rank: ">= 0", shape: "[...]", required: true}
+    outputs:
+      - {name: output, kind: tensor, dtype: "same as input for floating/complex; float32 for bool/integer input", rank: "same as input", shape: "[...]"}
+    settings: {}
+    shape_rules:
+      - "no shape constraint; any rank, including 0-dim"
+      - "output shape equals input shape"
+    dtype_rules:
+      - "CPU 2.12.0 accepts bool, uint8, int8, int32, int64, float16, bfloat16, float32, float64, complex64, complex128"
+      - "bool and integer inputs are promoted to float32 output"
+    layout_rules:
+      - "any strided layout accepted; element-wise output preserves input strides"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: "real; complex when input is complex"
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids: [f_activations_norm.sigmoid.pointwise_same_shape]
+      notes: "Pointwise unary op with output in (0, 1). No in-place argument exists in 2.12. Integer and bool producers require a cast if a consumer expects the original dtype."
+    witness:
+      inputs: ["input: float32[3] = [-10.0, 0.0, 10.0]"]
+      checks:
+        - "output shape [3] and dtype float32"
+        - "output is approximately [4.54e-05, 0.5, 0.999955]"
+        - "int64 input produces float32 output"
+        - "gradient reaches floating input"
+
+combination_notes:
+  - "A bool or integer producer must be followed by a cast when the consumer requires the original dtype."
+open_questions:
+  - "Device support beyond CPU was not verified."

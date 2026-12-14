@@ -1,0 +1,76 @@
+operation: torch.linalg.matrix_exp
+namespace: torch.linalg
+group: torch.linalg
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.linalg.matrix_exp.html
+status: forward_operation
+
+forms:
+  - id: torch.linalg.matrix_exp/default
+    description: "Matrix exponential of each square matrix in a batch."
+    inputs:
+      - name: A
+        kind: tensor
+        dtype: "float16, bfloat16, float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "(*, n, n)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as A
+        rank: "same as A"
+        shape: "(*, n, n)"
+    settings: {}
+    shape_rules:
+      - "last two axes must be equal"
+      - "output shape equals input shape"
+      - "batch matrices are independent"
+      - "no documented maximum n; cost is at least one dense n x n matrix product, but the exact algorithm is not documented"
+    dtype_rules:
+      - "float32, float64, complex64 and complex128 verified on CPU"
+      - "float16 and bfloat16 were accepted on CPU in 2.12.0+cpu, although the docs list only bfloat16 among low-precision types"
+      - "integer and bool inputs are rejected"
+    layout_rules:
+      - "dense strided input"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: "real for real input, complex for complex input"
+      gradient: differentiable
+      data_dependent: "values depend on the matrix and its norm; output shapes are static"
+      token_mixing: none
+    needs:
+      producers:
+        - "square matrix of a supported floating or complex dtype"
+      consumers:
+        - "any consumer of a square matrix with the same dtype and shape"
+    representation:
+      rule_ids:
+        - matrix_exp_square_batched
+        - matrix_exp_no_out
+      notes: "There is no out= parameter. The exponential is a dense square matrix; it does not preserve sparsity, triangularity or symmetry in general."
+    witness:
+      inputs:
+        - "A: float32[2, 2, 2] with one zero matrix and one 2*I"
+        - "S: float64[3, 2, 2] skew-symmetric"
+      checks:
+        - "output shape [2, 2, 2]"
+        - "exp(0) is the identity and exp(2I) is diag(e^2, e^2)"
+        - "a skew-symmetric rotation generator produces the expected rotation block"
+        - "float16 and bfloat16 outputs keep their dtype"
+        - "int64 input raises"
+        - "gradient reaches A"
+
+combination_notes:
+  - "The output is dense even if the input is sparse-like or structured; a downstream op must not assume preserved structure."
+  - "The exponential can overflow to inf for large positive eigenvalues; no scaling warning or error is raised."
+  - "This op does not accept out=, so an explicit copy/destination node is required if a buffer is needed."
+  - "Matrix axes must lie inside one token; a sequence-axis matrix is token mixing."
+
+open_questions:
+  - "The docs list bfloat16 but not float16; float16 worked on 2.12.0+cpu. The documented low-precision set is inconsistent with the build."
+  - "The exact internal algorithm, numerical error bounds and overflow behavior were not characterized."
+  - "Only torch 2.12.0+cpu was probed; CUDA, MPS, float8 and sparse behavior were not tested."

@@ -1,0 +1,163 @@
+operation: torch.nn.CosineSimilarity
+namespace: torch.nn
+group: Distance Functions
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.CosineSimilarity.html
+status: forward_operation
+
+lazy_form:
+  status: none
+  module: null
+  reason: "No lazy variant exists; CosineSimilarity has no parameters or input-size state."
+
+forms:
+  - id: torch.nn.CosineSimilarity/batched
+    description: "Cosine similarity of two tensors along dim: (x1 . x2) / max(||x1|| * ||x2||, eps), reducing dim and broadcasting the other axes."
+    inputs:
+      - name: x1
+        kind: tensor
+        dtype: float
+        rank: ">= 2"
+        shape: "(*1, D, *2) with D on dim"
+        required: true
+      - name: x2
+        kind: tensor
+        dtype: float
+        rank: "same as x1"
+        shape: "(*1, D, *2) with D on dim"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as inputs
+        rank: "one less than inputs"
+        shape: "(*1, *2)"
+    settings:
+      dim:
+        type: int
+        default: 1
+        domain: "-rank <= dim < rank; the reduced axis"
+      eps:
+        type: float
+        default: 1.0e-08
+        domain: ">= 0; denominator floor"
+    shape_rules:
+      - "both inputs must have the same rank"
+      - "sizes must match at dim"
+      - "other axes must be broadcastable; broadcast sizes are allowed"
+      - "output equals the broadcasted shape with dim removed"
+    dtype_rules:
+      - "float16, bfloat16, float32 and float64 verified on CPU"
+      - "both inputs must share a floating dtype"
+      - "integer, bool and complex inputs rejected"
+    layout_rules:
+      - "any strided layout accepted; a fresh output is returned"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "two tensors of the same token with matching feature axis dim"
+      consumers:
+        - "consumers of a similarity value with dim removed"
+    representation:
+      rule_ids:
+        - cosine_similarity_dim_reduction
+        - cosine_similarity_input_pair
+      notes: "This is a two-input distance form. Bind dim to a per-token feature axis, never to a batch or sequence axis."
+    witness:
+      inputs:
+        - "x1: float32[2, 3, 4]"
+        - "x2: float32[2, 3, 4]"
+        - "dim=1, eps=1e-8"
+      checks:
+        - "output shape [2, 4]"
+        - "identical vectors give 1 along dim"
+        - "zero vectors give 0 because of the eps floor"
+        - "x1 [2,1,4] with x2 [2,3,4] broadcasts to output [2,4]"
+        - "gradient reaches both inputs"
+
+  - id: torch.nn.CosineSimilarity/single
+    description: "Cosine similarity of two per-token vectors, producing one scalar."
+    inputs:
+      - name: x1
+        kind: tensor
+        dtype: float
+        rank: "1"
+        shape: "[D]"
+        required: true
+      - name: x2
+        kind: tensor
+        dtype: float
+        rank: "1"
+        shape: "[D]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as inputs
+        rank: "0"
+        shape: "scalar"
+    settings:
+      dim:
+        type: int
+        default: 0
+        domain: "0 or -1 for a rank-1 input"
+      eps:
+        type: float
+        default: 1.0e-08
+        domain: ">= 0"
+    shape_rules:
+      - "both inputs are rank 1 and have equal length"
+      - "output is a rank-0 scalar"
+    dtype_rules:
+      - "same as the batched form"
+    layout_rules:
+      - "rank-1 strided tensors"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "two per-token vectors of the same length"
+      consumers:
+        - "consumers of a scalar similarity"
+    representation:
+      rule_ids:
+        - cosine_similarity_dim_reduction
+        - cosine_similarity_single_vector
+      notes: "Rank-1 specialization of the batched form."
+    witness:
+      inputs:
+        - "x1: float32[4]"
+        - "x2: float32[4]"
+        - "dim=0"
+      checks:
+        - "output is a rank-0 tensor"
+        - "identical vectors give 1"
+        - "gradient reaches both inputs"
+
+combination_notes:
+  - "Both inputs must be produced from the same token; pairing vectors from different tokens silently compares unrelated features."
+  - "The reduced dim disappears, so a downstream shape rule must account for the lower rank."
+  - "dim must not be the batch, sequence or token axis; it is the feature axis of the pair."
+  - "Broadcasting is allowed on axes other than dim, so a per-token vector can be compared against a broadcast batch only if that is the intended pairing."
+  - "The eps denominator floor makes zero-vector similarity 0 instead of undefined."
+
+open_questions:
+  - "The docs do not state supported dtypes; complex and integer inputs were rejected on CPU."
+  - "Rank-0 inputs execute on CPU but are undocumented and are not represented as a form."
+  - "CUDA, MPS, float8 and torch.compile behavior not tested; only torch 2.12.0+cpu was available."

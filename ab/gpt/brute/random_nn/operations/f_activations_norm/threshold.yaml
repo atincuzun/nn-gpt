@@ -1,0 +1,94 @@
+operation: threshold
+namespace: torch.nn.functional
+group: Non-linear activation functions
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.functional.threshold.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.functional.threshold/default
+    description: "Element-wise threshold: value when x > threshold, otherwise x."
+    inputs:
+      - {name: input, kind: tensor, dtype: "uint8, int8, int32, int64, float16, bfloat16, float32, float64", rank: ">= 0", shape: "[...]", required: true}
+    outputs:
+      - {name: output, kind: tensor, dtype: "same as input", rank: "same as input", shape: "[...]"}
+    settings:
+      threshold: {type: float, required: true, domain: "any scalar comparable with input"}
+      value: {type: float, required: true, domain: "any scalar convertible to the input dtype; bool is treated as 0/1"}
+      inplace: {type: bool, default: false}
+    shape_rules:
+      - "no shape constraint; any rank, including 0-dim"
+      - "output shape equals input shape"
+    dtype_rules:
+      - "CPU 2.12.0 supports uint8, int8, int32, int64, float16, bfloat16, float32, float64"
+      - "bool and complex inputs are rejected; integer output keeps the integer dtype and value is converted to that dtype (truncation, overflow error for out-of-range values)"
+    layout_rules:
+      - "any strided layout accepted; element-wise output preserves input strides"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids: [f_activations_norm.threshold.hard_threshold]
+      notes: "The comparison is strict: x > threshold selects value, so x == threshold returns x (verified). Gradient is 1 for x > threshold and 0 for x <= threshold. The in-place variant is a separate form in this file; F.threshold_ is the source-only named in-place alias."
+    witness:
+      inputs: ["input: float32[3] = [0.4, 0.5, 0.6]"]
+      checks:
+        - "output equals [0.4, 0.5, -9.0] for threshold=0.5 and value=-9.0"
+        - "output shape [3] and dtype float32"
+        - "gradient equals [0, 0, 1]"
+        - "input is not aliased"
+
+  - id: torch.nn.functional.threshold/inplace
+    description: "In-place threshold; writes the thresholded values into the input tensor."
+    inputs:
+      - {name: input, kind: tensor, dtype: "uint8, int8, int32, int64, float16, bfloat16, float32, float64", rank: ">= 0", shape: "[...]", required: true}
+    outputs:
+      - {name: output, kind: tensor, dtype: "same as input", rank: "same as input", shape: "[...]"}
+    settings:
+      threshold: {type: float, required: true}
+      value: {type: float, required: true}
+      inplace: {type: bool, required: true, domain: "true"}
+    shape_rules:
+      - "output shape equals input shape"
+    dtype_rules:
+      - "CPU 2.12.0 supports uint8, int8, int32, int64, float16, bfloat16, float32, float64"
+      - "bool and complex inputs are rejected"
+    layout_rules:
+      - "input storage must be writable; overlapping views are unsafe"
+    effects:
+      alias: alias of an input
+      mutation: "in-place on owned storage"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids: [f_activations_norm.threshold.inplace_alias]
+      notes: "Equivalent to torch.nn.functional.threshold_(input, threshold, value)."
+    witness:
+      inputs: ["input: float32[3] = [0.4, 0.5, 0.6]"]
+      checks:
+        - "output.data_ptr() equals input.data_ptr()"
+        - "input is overwritten with [0.4, 0.5, -9.0]"
+        - "gradient can flow through a non-leaf input"
+
+combination_notes:
+  - "threshold and value are scalars; no per-channel or per-token thresholds are supported."
+  - "The in-place form must be ordered after every consumer of the original input."
+open_questions:
+  - "Device support beyond CPU was not verified."

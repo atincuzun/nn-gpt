@@ -1,0 +1,74 @@
+operation: torch.nn.functional.celu_
+namespace: torch.nn.functional
+group: Source-only functional forms
+docs: https://github.com/pytorch/pytorch/blob/v2.12.0/torch/nn/functional.py#L1891
+status: forward_operation
+
+forms:
+  - id: torch.nn.functional.celu_/default
+    description: "In-place continuously differentiable ELU: max(0, x) + min(0, alpha*(exp(x/alpha)-1))."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "any"
+        shape: "any shape"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "same as input"
+    settings:
+      alpha:
+        type: float
+        default: 1.0
+        domain: "finite and non-zero; alpha=0 divides by zero"
+    shape_rules:
+      - "elementwise; output shape equals input shape"
+      - "no broadcasting and no rank change"
+    dtype_rules:
+      - "float16, bfloat16, float32 and float64 verified on CPU"
+      - "int32, int64 and bool raise NotImplementedError (verified)"
+    layout_rules:
+      - "strided, non-contiguous and channels-last inputs are accepted (verified)"
+      - "the returned tensor is the input object; storage and strides are unchanged"
+    effects:
+      alias: alias of an input
+      mutation: "in-place on owned storage"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "writable non-leaf floating tensor that the graph owns"
+      consumers:
+        - "no other live port may observe the pre-mutation values"
+    representation:
+      rule_ids:
+        - celu_inplace
+        - inplace_mutates_input
+      notes: "The returned object is the input. A leaf tensor that requires grad raises RuntimeError; prefer the out-of-place celu."
+    witness:
+      inputs:
+        - "input: float32[2, 3] containing values in [-2, 2]; alpha=1.0"
+      checks:
+        - "returned tensor is the same object as input"
+        - "positive elements are unchanged; negative elements follow the CELU exponential branch"
+        - "gradient reaches a non-leaf source of input"
+        - "an int input raises"
+
+combination_notes:
+  - "Only legal on graph-owned storage with no observable alias."
+  - "Prefer the out-of-place celu by default."
+  - "alpha must be non-zero; the division x/alpha makes alpha=0 a numeric-domain failure."
+
+open_questions:
+  - "alpha<=0 behavior was not probed."
+  - "0-dim and empty tensors were not probed."
+  - "CUDA/MPS behavior and determinism were not tested."

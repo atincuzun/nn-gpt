@@ -1,0 +1,86 @@
+operation: torch.linalg.cholesky
+namespace: torch.linalg
+group: torch.linalg
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.linalg.cholesky.html
+status: forward_operation
+
+forms:
+  - id: torch.linalg.cholesky/default
+    description: "Cholesky factorization A = L L^H of a real symmetric or complex Hermitian positive-definite matrix."
+    inputs:
+      - name: A
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "(*, n, n)"
+        required: true
+    outputs:
+      - name: L
+        kind: tensor
+        dtype: same as A
+        rank: "same as A"
+        shape: "(*, n, n)"
+    settings:
+      upper:
+        type: bool
+        default: false
+        domain: "false returns lower triangular L; true returns L^H"
+      out:
+        type: "tensor or None"
+        default: null
+        domain: "optional destination; shape and dtype must match L"
+    shape_rules:
+      - "last two axes must be equal and at least 1 for a normal form; a 0x0 input returns a 0x0 output in the installed build"
+      - "batch dimensions are preserved exactly; no broadcasting between matrices"
+      - "output shape equals input shape"
+      - "only the lower triangular half of A is read; the upper half is ignored and symmetry is not checked"
+      - "no documented maximum n; cost is O(n^3) per matrix, so n must be capped by policy"
+    dtype_rules:
+      - "float32, float64, complex64 and complex128 verified on CPU"
+      - "float16 and bfloat16 are rejected on CPU: cholesky_cpu is not implemented"
+      - "integer, bool and sparse inputs rejected"
+    layout_rules:
+      - "dense strided input; batch matrices need not be contiguous"
+    effects:
+      alias: fresh
+      mutation: "out= destination when out is provided; otherwise none"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: "real for real input, complex for complex input"
+      gradient: differentiable
+      data_dependent: "success depends on positive-definiteness of the lower triangle; output shapes are static"
+      token_mixing: none
+    needs:
+      producers:
+        - "square symmetric or Hermitian positive-definite matrix with a supported floating or complex dtype"
+      consumers:
+        - "triangular solve, determinant, or any consumer of a triangular factor"
+        - "consumers must set upper=true when they need the conjugate-transpose factor"
+    representation:
+      rule_ids:
+        - cholesky_square_batched
+        - cholesky_upper_mode
+        - cholesky_positive_definite_domain
+      notes: "Encode upper as part of the form identity because it changes which factor is produced. Model the lower-triangle read and unverified symmetry explicitly; do not assume the op validates Hermitian input."
+    witness:
+      inputs:
+        - "A: float32[4, 3, 3] built as G @ G.mT + I"
+      checks:
+        - "output shape [4, 3, 3]"
+        - "L is lower triangular and L @ L.mT is close to A"
+        - "upper=true output equals L.mH"
+        - "a non-positive-definite matrix raises _LinAlgError"
+        - "gradient reaches A"
+        - "float16 input is rejected on CPU"
+
+combination_notes:
+  - "A downstream triangular solve must use upper=false for the default factor and upper=true for the upper form."
+  - "A is assumed Hermitian; a non-symmetric lower triangle yields a factorization of the symmetrized matrix, not of A."
+  - "Do not pair this factor with an LU or QR consumer; shape alone does not identify the decomposition."
+  - "The matrix axes must both lie inside one token. If one of them is the sequence or token axis, the op mixes tokens and is not allowed by the per-token contract."
+
+open_questions:
+  - "Only torch 2.12.0+cpu was probed; CUDA, MPS, float8, quantized and sparse behavior were not tested."
+  - "Second-order gradients and torch.compile/vmap/functorch behavior were not tested."
+  - "The 0x0 edge case succeeds in the installed build but is not documented and should not be sampled."

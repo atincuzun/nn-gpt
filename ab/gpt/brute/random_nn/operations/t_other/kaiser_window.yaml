@@ -1,0 +1,86 @@
+operation: torch.kaiser_window
+namespace: torch
+group: Spectral Ops
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.kaiser_window.html
+status: forward_operation
+
+forms:
+  - id: torch.kaiser_window/default
+    description: "Returns a 1-D Kaiser window with shape parameter beta."
+    inputs: []
+    outputs:
+      - name: window
+        kind: tensor
+        dtype: "floating point (float16/bfloat16/float32/float64)"
+        rank: "1"
+        shape: "[window_length]"
+    settings:
+      window_length:
+        type: int
+        domain: ">= 0"
+      periodic:
+        type: bool
+        default: true
+      beta:
+        type: float
+        default: 1.0
+      dtype:
+        type: "torch.dtype or None"
+        default: "torch.get_default_dtype()"
+      layout:
+        type: "torch.layout"
+        default: "torch.strided"
+      device:
+        type: "torch.device or None"
+        default: null
+      requires_grad:
+        type: bool
+        default: false
+    shape_rules:
+      - "output length is exactly window_length for both periodic values"
+      - "window_length == 0 yields an empty tensor; negative window_length errors"
+      - "periodic=True evaluates the symmetric formula at window_length+1 points and drops the last sample"
+    dtype_rules:
+      - "floating point output only; complex and integer dtypes are rejected"
+      - "default dtype is torch.get_default_dtype()"
+      - "float16 and bfloat16 are accepted on CPU"
+    layout_rules:
+      - "torch.strided only"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: non-differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers:
+        - "torch.stft window argument"
+        - "torch.istft window argument"
+    representation:
+      rule_ids:
+        - kaiser_window_shape
+        - window_dtype_rules
+      notes: "w[n] = I0(beta*sqrt(1 - (2*n/(N-1) - 1)^2)) / I0(beta). In 2.12.0+cpu beta is accepted only positionally, not as a keyword. Negative beta is accepted and yields a finite window because I0 is even."
+    witness:
+      inputs:
+        - "window_length: 5, periodic: true, beta: 2.0"
+      checks:
+        - "output shape [5]"
+        - "kaiser_window(5, True, 2.0) succeeds"
+        - "kaiser_window(5, beta=2.0) raises TypeError in 2.12.0+cpu"
+        - "all values finite for beta=-1.0"
+
+combination_notes:
+  - "Typically consumed by stft/istft; window length must match win_length."
+  - "Keyword beta is rejected by the Python binding in 2.12.0+cpu; encode beta as a positional setting."
+  - "Python wrapper rejects out= in 2.12.0+cpu."
+
+open_questions:
+  - "Keyword beta rejection may be a generated-binding regression; only the positional form is verified."
+  - "Domain of beta is not documented; negative beta is numerically accepted but its intended use is unverified."
+  - "The ATen out= overload is not reachable through the public Python wrapper."

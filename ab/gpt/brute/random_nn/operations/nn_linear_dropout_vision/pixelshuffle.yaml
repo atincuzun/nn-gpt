@@ -1,0 +1,86 @@
+operation: torch.nn.PixelShuffle
+namespace: torch.nn
+group: Vision Layers
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.PixelShuffle.html
+status: forward_operation
+
+lazy_form:
+  status: none
+  module: null
+  reason: "No lazy variant exists; PixelShuffle has no parameters and only a fixed upscale factor."
+
+forms:
+  - id: torch.nn.PixelShuffle/default
+    description: "Spatial reshape that splits the channel axis into r x r sub-channels and interleaves them into the two trailing spatial axes."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: any
+        rank: ">= 3"
+        shape: "(*, C * r^2, H, W)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "same as input"
+        shape: "(*, C, H * r, W * r)"
+    settings:
+      upscale_factor:
+        type: int
+        default: "required"
+        domain: ">= 1; 0 and negative values raise at forward time"
+    shape_rules:
+      - "channel axis is the third-from-last axis"
+      - "channel count must be divisible by upscale_factor^2"
+      - "output channel count equals input channels / r^2"
+      - "output H equals input H * r; output W equals input W * r"
+      - "no padding, cropping or interpolation is performed"
+      - "rank 2 and lower are rejected"
+    dtype_rules:
+      - "dtype is preserved; float, integer, bool and complex verified on CPU"
+      - "gradient exists only for floating and complex dtypes that support autograd"
+    layout_rules:
+      - "any strided layout accepted; non-contiguous input verified"
+      - "a fresh contiguous output is returned"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: other
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "tensor with channel count divisible by r^2 and two trailing spatial axes"
+      consumers:
+        - "consumers expecting r-times larger H and W and r^2-times fewer channels"
+    representation:
+      rule_ids:
+        - pixelshuffle_channel_to_space
+        - pixelshuffle_divisibility
+      notes: "Encode r as a setting and derive both output channel count and output spatial sizes. This is a reshape, not a resampling filter."
+    witness:
+      inputs:
+        - "input: float32[1, 8, 3, 4]"
+        - "upscale_factor=2"
+      checks:
+        - "output shape [1, 2, 6, 8]"
+        - "unbatched float32[8, 3, 4] gives [2, 6, 8]"
+        - "PixelUnshuffle(2) of the output returns the original shape"
+        - "non-contiguous transposed input preserves the shape rule"
+        - "channel count not divisible by r^2 raises RuntimeError"
+        - "gradient reaches the input"
+
+combination_notes:
+  - "The producer's channel count must be an exact multiple of r^2; a convolution that does not reserve those channels cannot feed PixelShuffle."
+  - "H and W are multiplied by r, so downstream spatial assumptions and convolution kernel sizes must be updated."
+  - "PixelShuffle changes channel and spatial axes but never mixes tokens; the spatial block stays inside one token."
+  - "Use PixelUnshuffle with the same r for the inverse wiring."
+
+open_questions:
+  - "CUDA, MPS, channels_last and float8 behavior not tested; only torch 2.12.0+cpu was available."
+  - "Kernel selection and performance for large r were not characterized."

@@ -1,0 +1,144 @@
+operation: where
+namespace: torch
+group: Indexing, Slicing, Joining, Mutating Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.where.html
+status: forward_operation
+verified_against: torch 2.12.0+cpu CPU runtime probe; PyTorch 2.12 docs
+forms:
+- id: torch.where/three_arg
+  description: Elementwise selection from input or other according to a broadcast boolean condition.
+  inputs:
+  - name: condition
+    kind: tensor
+    dtype: bool only
+    rank: broadcastable
+    shape: broadcast shape
+    required: true
+  - name: input
+    kind: tensor
+    dtype: tensor or scalar
+    rank: broadcastable
+    shape: broadcast shape
+    required: true
+  - name: other
+    kind: tensor
+    dtype: tensor or scalar
+    rank: broadcastable
+    shape: broadcast shape
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: promoted dtype of input and other
+    rank: broadcast rank
+    shape: broadcast shape
+  settings: {}
+  shape_rules:
+  - condition, input, and other must be broadcastable (docs)
+  - condition must be bool; integer condition raises (probe)
+  - output shape is the broadcast shape of all three operands
+  - input and other may be tensors or scalars (probe)
+  - one-argument where(condition) is a separate form that returns nonzero(as_tuple=true)
+  dtype_rules:
+  - 'condition is bool; input and other promote jointly (probe: int64 + float64 -> float64)'
+  - scalar inputs are cast to the promoted result dtype
+  layout_rules:
+  - fresh storage; in the probe the output followed the transposed operand memory format (non-contiguous output), while contiguous operands gave a contiguous output; out= is supported (probe)
+  effects:
+    alias: fresh
+    mutation: none by default; out= destination when supplied
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: false
+    token_mixing: none
+    role_axis_change: no axis change beyond broadcasting; the output rank is the broadcast rank and axis roles follow the broadcast join
+  needs:
+    producers:
+    - condition must be bool and broadcastable with input/other
+    - input and other must promote to a common dtype
+    consumers:
+    - consumers see the broadcast shape; a scalar operand does not force a scalar output
+  representation:
+    rule_ids:
+    - shape_broadcast_join
+    - shape_alias_effect
+    notes: 'Registry entry: conditional select. Condition is a bool port; input/other may be scalar ports and are broadcast and promoted.'
+  witness:
+    inputs:
+    - 'condition: bool[[True,False,True]]'
+    - 'input: float32[[1,2,3]]'
+    - 'other: float32[[4,5,6]]'
+    checks:
+    - output is [1,2,3]
+    - broadcast condition [1,3] with [2,3] input gives [2,3]
+    - integer condition raises
+    - scalar input/other work
+- id: torch.where/one_arg
+  description: 'One-argument form: identical to nonzero(condition, as_tuple=true).'
+  inputs:
+  - name: condition
+    kind: tensor
+    dtype: any dtype; nonzero test
+    rank: any
+    shape: '[...]'
+    required: true
+  outputs:
+  - name: coords
+    kind: tensor_tuple
+    dtype: int64
+    rank: 1
+    shape: '[z]'
+    count: max(1, rank(condition))
+    notes: one coordinate tensor per dimension; a 0-D condition yields one tensor
+  settings: {}
+  shape_rules:
+  - returns a tuple of 1-D int64 coordinate tensors, one per input dimension
+  - a 0-D condition returns a one-element tuple; a zero scalar gives an empty index tensor (probe)
+  - z is the number of nonzero condition elements
+  - equivalent to torch.nonzero(condition, as_tuple=True) (docs)
+  dtype_rules:
+  - outputs are int64; condition dtype is unrestricted
+  layout_rules:
+  - fresh int64 outputs; the 1-D coordinate tensors are contiguous views over one internal (z, rank) base buffer
+  effects:
+    alias: fresh
+    mutation: none
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: index
+    gradient: index-only
+    data_dependent: z equals the number of nonzero elements
+    token_mixing: none
+    role_axis_change: returns coordinates; no value axis is preserved
+  needs:
+    producers:
+    - condition rank determines the tuple arity, except 0-D yields arity 1
+    consumers:
+    - consumers must handle data-dependent 1-D index tensors
+  representation:
+    rule_ids:
+    - shape_index_provenance
+    - shape_length_polymorphism
+    - shape_multi_output
+    notes: 'Registry entry: one-argument where as a nonzero-tuple alias. Keep separate from the three-argument select form.'
+  witness:
+    inputs:
+    - 'condition: bool[[True,False],[False,True]]'
+    checks:
+    - tuple length is 2
+    - each output has shape [2]
+    - contents are ([0,1],[0,1])
+combination_notes:
+- The three-argument form is a value select; the one-argument form is an index-producing alias of nonzero(as_tuple=true).
+- condition must be bool for the three-argument form; integer conditions raise.
+- Broadcasting changes the output rank and axis roles; the join must be proven, not guessed.
+- Gradients flow to input and other where selected; condition has no gradient.
+open_questions:
+- CUDA, sparse, quantized, and compiled behavior were not tested.
+- The exact promotion table for all dtype pairs was not enumerated.
+- The one-argument form's status as a catalog operation versus an alias was not settled; it is included as a verified form.
+- Higher-order gradients through the select were not tested.

@@ -1,0 +1,76 @@
+operation: argsort
+namespace: torch
+group: Comparison Ops
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.argsort.html
+status: forward_operation
+forms:
+- id: torch.argsort/dim
+  description: Returns the int64 indices that sort the input along a dimension.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: floating point, integer, or bool
+    rank: '>= 0'
+    shape: '[*]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: int64
+    rank: same as input
+    shape: '[*]'
+  settings:
+    dim:
+      type: int
+      default: -1
+    descending:
+      type: bool
+      default: false
+    stable:
+      type: bool
+      default: false
+  shape_rules:
+  - The output has the same shape as the input
+  - dim must be an int; passing dim=None raises on 2.12 CPU
+  - stable=True preserves the relative order of equal elements
+  dtype_rules:
+  - Bool, integer, float16, bfloat16 and floating inputs are supported
+  - Complex input is rejected by the CPU sort backend
+  - Output is always int64
+  layout_rules:
+  - any strided layout accepted
+  effects:
+    alias: fresh
+    mutation: none
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: index
+    gradient: index-only
+    data_dependent: permutation depends on data; stable=False leaves tie order unspecified
+    token_mixing: sequence-wide
+  needs:
+    producers:
+    - input dtype must be sortable on the current device
+    consumers:
+    - int64 indices; use gather to apply the permutation
+  representation:
+    rule_ids:
+    - comparison_argsort
+    notes: Record descending and stable. The output is a permutation, not a value tensor.
+  witness:
+    inputs:
+    - 'input: float32[2,3] = [[3,1,2],[6,5,4]]'
+    checks:
+    - dim=1 returns [[1,2,0],[2,1,0]]
+    - dim=1, descending=True returns [[0,2,1],[0,1,2]]
+    - output dtype is int64
+combination_notes:
+- Index output is non-differentiable and int64
+- stable=False tie order is unspecified
+- Complex input is rejected on CPU 2.12
+- dim=None is not accepted as a keyword despite the signature default
+open_questions:
+- Docs show dim=-1 but passing dim=None explicitly raises on 2.12 CPU
+- Cross-device tie behavior with stable=False was not verified
+- Complex sort support on non-CPU devices was not verified

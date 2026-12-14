@@ -1,0 +1,93 @@
+operation: gather
+namespace: torch
+group: Indexing, Slicing, Joining, Mutating Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.gather.html
+status: forward_operation
+verified_against: torch 2.12.0+cpu CPU runtime probe; PyTorch 2.12 docs
+forms:
+- id: torch.gather/default
+  description: Gathers values along dim using an index tensor of the same rank; out has the index shape.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: any dtype
+    rank: any
+    shape: '[...]'
+    required: true
+  - name: index
+    kind: tensor
+    dtype: int64 (int32 accepted in 2.12 probe)
+    rank: same as input
+    shape: same rank as input
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: same as input
+    rank: same as index
+    shape: same as index
+  settings:
+    dim:
+      type: int
+      domain: '[-rank(input), rank(input)-1]'
+    sparse_grad:
+      type: bool
+      default: false
+      notes: if true, gradient w.r.t. input is sparse
+  shape_rules:
+  - 'index and input must have the same number of dimensions (probe: rank mismatch raises)'
+  - index.size(d) <= input.size(d) for every d != dim (probe)
+  - output shape equals index.shape
+  - index values must be in [0, input.size(dim)-1]; negative indices are rejected (probe)
+  - empty index returns an empty output without further error checking (docs)
+  dtype_rules:
+  - output dtype equals input dtype; index is integral
+  - docs say LongTensor; int32 was accepted on CPU in 2.12 (probe)
+  - sparse_grad only changes the gradient layout, not the forward values
+  layout_rules:
+  - dense strided input accepted; fresh output is contiguous
+  - out= is supported and resizes the destination if its shape differs (probe)
+  effects:
+    alias: fresh
+    mutation: none by default; out= destination when supplied
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: false
+    token_mixing: none
+    role_axis_change: output axis dim takes the index extent and order; other axis roles are copied from input positionally
+  needs:
+    producers:
+    - index rank must equal input rank
+    - index bounds are checked per dim
+    consumers:
+    - consumers see the index-shaped output; the original axis order is not recoverable without the index port
+  representation:
+    rule_ids:
+    - shape_axis_index
+    - shape_index_provenance
+    - shape_alias_effect
+    notes: 'Registry entry: gather. Index is a first-class data port with rank=input rank, per-dim upper bounds, and values in [0, size(dim)-1].'
+  witness:
+    inputs:
+    - 'input: float32[[1,2],[3,4]]'
+    - 'index: int64[[0,0],[1,0]]'
+    - dim=1
+    checks:
+    - output equals [[1,1],[4,3]]
+    - output shape equals index shape
+    - negative index raises
+    - rank-mismatched index raises
+    - input and index do not broadcast
+combination_notes:
+- gather is the inverse of scatter only for unique, in-range indices; duplicates are not invertible.
+- After permute/transpose/reshape the dim argument is positional and must be remapped to the role, not copied blindly.
+- A gather consumer needs the index port to reconstruct provenance; the value output alone loses source positions.
+- Index dtype must be enforced explicitly because int32 works on CPU but is documented as LongTensor.
+open_questions:
+- CUDA, sparse_grad on non-CPU, and compiled behavior were not tested.
+- Whether int32 index is portable across backends is undocumented.
+- Gather on sparse or quantized input was not tested.
+- Higher-order gradients and vmap were not tested.

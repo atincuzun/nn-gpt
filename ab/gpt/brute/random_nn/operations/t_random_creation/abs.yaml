@@ -1,0 +1,128 @@
+operation: torch.abs
+namespace: torch
+group: Creation Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.abs.html
+status: forward_operation
+
+forms:
+  - id: torch.abs/default
+    description: "Returns the element-wise absolute value; for complex input the magnitude."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "floating, integer, or complex; not bool"
+        rank: "any"
+        shape: "any"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input for real input; corresponding real dtype for complex input"
+        rank: "same as input"
+        shape: "same as input"
+    settings:
+      in_place_form:
+        value: "torch.Tensor.abs_ exists but is not listed in this catalog group"
+      like_form:
+        value: none
+    shape_rules:
+      - "output shape equals input shape"
+    dtype_rules:
+      - "floating input preserves float16, bfloat16, float32, or float64"
+      - "integer input preserves the integer dtype"
+      - "complex64 maps to float32; complex128 maps to float64; complex32 maps to float16"
+      - "bool input is rejected"
+    layout_rules:
+      - "strided CPU tensor verified; other layouts and devices unverified"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "tensor with a supported non-bool dtype"
+      consumers:
+        - "downstream consumers of non-negative magnitudes"
+    representation:
+      rule_ids:
+        - elementwise_unary
+        - abs_magnitude
+      notes: "Grouped under Creation Ops by the catalog, but this is an elementwise unary op. Complex input returns a real magnitude, not a complex tensor."
+    witness:
+      inputs:
+        - "input: float32[-1, 0, 2]"
+      checks:
+        - "output is [1, 0, 2]"
+        - "complex64 input returns float32 and magnitude 5 for 3+4j"
+        - "gradient is sign(-1)= -1, 0 at 0, and +1"
+        - "bool input raises"
+
+  - id: torch.abs/out
+    description: "Writes the element-wise absolute value into a caller-provided output tensor."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "floating, integer, or complex; not bool"
+        rank: "any"
+        shape: "any"
+        required: true
+      - name: out
+        kind: tensor
+        dtype: "matching output dtype"
+        rank: "same as input"
+        shape: "same as input"
+        required: true
+    outputs:
+      - name: out
+        kind: tensor
+        dtype: "same as out"
+        rank: "same as out"
+        shape: "same as out"
+    settings: {}
+    shape_rules:
+      - "out shape must equal input shape"
+    dtype_rules:
+      - "out dtype must equal the default output dtype for the input"
+    layout_rules:
+      - "strided CPU tensor verified; other layouts and devices unverified"
+    effects:
+      alias: "alias of an input"
+      mutation: "out= destination"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "input tensor and a distinct out tensor"
+      consumers:
+        - "consumers of out must be ordered after the write"
+    representation:
+      rule_ids:
+        - elementwise_unary_out
+        - abs_magnitude
+      notes: "Out-destination form. Reject out aliasing input."
+    witness:
+      inputs:
+        - "input: float32[-1, 2]"
+        - "out: float32[2] zeros"
+      checks:
+        - "returns the supplied out object"
+        - "out values are [1, 2]"
+
+combination_notes:
+  - "Reject out aliasing input or any live view of input."
+  - "Complex abs removes phase; do not place it on a path that must preserve complex values."
+  - "Integer abs can overflow at the minimum signed value in the same way as ordinary integer arithmetic."
+
+open_questions:
+  - "Exact CUDA and non-strided behavior is unverified on the installed torch 2.12.0+cpu build."

@@ -1,0 +1,80 @@
+operation: reshape
+namespace: torch
+group: Indexing, Slicing, Joining, Mutating Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.reshape.html
+status: forward_operation
+verified_against: torch 2.12.0+cpu CPU runtime probe; PyTorch 2.12 docs
+forms:
+- id: torch.reshape/default
+  description: Returns a tensor with the requested shape; a view when strides permit, otherwise a copy.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: any dtype
+    rank: any
+    shape: '[...]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor_maybe_view
+    dtype: same as input
+    rank: new rank
+    shape: shape argument
+  settings:
+    shape:
+      type: tuple[int,...]
+      domain: product equals numel(input); at most one -1; each non-negative entry is a literal extent
+  shape_rules:
+  - product of output extents must equal numel(input); a mismatch raises (probe)
+  - at most one dimension may be -1; two -1 entries raise (probe)
+  - 0 is a literal zero extent, not 'keep dimension'; (0,-1) is invalid for a non-empty input (probe)
+  - output rank may increase or decrease
+  dtype_rules:
+  - output dtype equals input dtype
+  layout_rules:
+  - returns a view when the input is contiguous or has compatible strides; otherwise returns a fresh copy (docs)
+  - a non-contiguous transposed input was copied in the probe
+  - the caller must treat the alias kind as maybe_view
+  effects:
+    alias: maybe_view
+    mutation: none
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: false
+    token_mixing: none
+    role_axis_change: axes are regrouped; token/feature axis identity can be merged or split and must be declared by the consumer
+  needs:
+    producers:
+    - the product constraint and -1 inference must be solvable
+    - dtype/layout must permit a reshape
+    consumers:
+    - consumers must not assume contiguity or alias identity; a downstream in-place op must know whether the result is a view
+  representation:
+    rule_ids:
+    - shape_reshape_product
+    - shape_axis_roles
+    - shape_alias_effect
+    notes: 'Registry entry: reshape. Alias is maybe_view with copy_when=input layout is not reshape-compatible; require an explicit role map for regrouped axes.'
+  witness:
+    inputs:
+    - 'input: float32[3, 4]'
+    - shape=(2, 6)
+    checks:
+    - output shape is [2, 6]
+    - reshape(-1) gives [12]
+    - two -1 entries raise
+    - product mismatch raises
+    - transposed input returns a copy
+combination_notes:
+- reshape after permute/transpose often copies; do not assume stride-0 or alias propagation.
+- Merging token and feature axes into a product loses the individual roles; an unflatten/reshape back is not enough to recover them unless the split is recorded.
+- A view result shares storage with input; an in-place consumer can mutate the base.
+- A copy result breaks the alias chain; gradient still flows, but writes do not.
+open_questions:
+- The exact stride compatibility condition is not documented as a simple predicate; only a transposed case was probed.
+- CUDA, sparse, quantized, and compile behavior were not tested.
+- Higher-order gradients through the copy path were not tested.
+- Symbolic shape inference with -1 and zero extents was only concretely probed.

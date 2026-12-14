@@ -1,0 +1,54 @@
+operation: torch.inf
+namespace: torch
+group: Constants
+docs: https://docs.pytorch.org/docs/2.12/torch.html#constants
+status: non_operation
+value_domain:
+  - Exact Python float constant; not a tensor and has no tensor domain.
+index_mask:
+  - No index or mask inputs; no data-dependent indexing or masking.
+forms:
+  - id: torch.inf/constant
+    description: Floating-point positive infinity.
+    inputs: []
+    outputs:
+      - name: value
+        kind: scalar
+        dtype: Python float
+        rank: '0'
+        shape: scalar
+    settings: {}
+    shape_rules:
+      - not a tensor; no shape
+    dtype_rules:
+      - Python float (double precision), not a tensor.
+    layout_rules:
+      - not applicable
+    effects:
+      alias: none
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: non-differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers:
+        - may embed the scalar as a setting; it is not a tensor input
+    representation:
+      rule_ids:
+        - scalar_constant
+      notes: Scalar constant; use only as a setting value, never as a tensor producer.
+    witness:
+      inputs: []
+      checks:
+        - type is float
+        - torch.inf equals math.inf
+        - torch.tensor(torch.inf).dtype == torch.float32
+combination_notes: []
+open_questions:
+  - plans/pytorch_operation_catalog.md currently has no Constants heading; this entry follows the 2.12 torch.html Constants
+    list. The 2.9 docs list only inf and nan.

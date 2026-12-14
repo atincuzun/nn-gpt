@@ -1,0 +1,71 @@
+operation: column_stack
+namespace: torch
+group: Indexing, Slicing, Joining, Mutating Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.column_stack.html
+status: forward_operation
+verified_against: torch 2.12.0+cpu CPU runtime probe; PyTorch 2.12 docs
+forms:
+- id: torch.column_stack/default
+  description: 'Stacks tensors as columns: 0-D/1-D inputs become (numel,1) columns, then hstack along dim 1.'
+  inputs:
+  - name: tensors
+    kind: tensor_sequence
+    dtype: same dtype after promotion
+    rank: same rank
+    shape: '[...]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: promoted dtype of all inputs
+    rank: max(2, input rank)
+    shape: '[rows, sum columns]'
+  settings: {}
+  shape_rules:
+  - each 0-D or 1-D input is first reshaped to (numel(input), 1); scalars become (1,1) (probe)
+  - inputs with rank >= 2 are stacked along dim 1
+  - output rows must match across inputs; the column extent is the sum of input column extents
+  - mixed 1-D and 2-D inputs can fail shape alignment (probe)
+  dtype_rules:
+  - output dtype is the joint promotion of all inputs
+  layout_rules:
+  - fresh contiguous output; out= is supported
+  effects:
+    alias: fresh
+    mutation: none by default; out= destination when supplied
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: false
+    token_mixing: none
+    role_axis_change: 1-D inputs gain a singleton column axis; the join axis becomes the summed column axis
+  needs:
+    producers:
+    - all inputs must agree on the row extent after promotion
+    consumers:
+    - consumers see a 2-D (or higher) tensor whose column axis is the sum of inputs
+  representation:
+    rule_ids:
+    - shape_axis_roles
+    - shape_alias_effect
+    notes: 'Registry entry: column stack. Promote 0-D/1-D to (numel,1), then cat along dim 1.'
+  witness:
+    inputs:
+    - 'tensors: two float32[3] tensors'
+    checks:
+    - output shape is [3, 2]
+    - two scalars give [1, 2]
+    - mixed [3] and [2,3] raises
+    - float32+float64 promotes to float64
+combination_notes:
+- 'column_stack is not cat for 1-D inputs: it first makes each input a column.'
+- A scalar input becomes a 1x1 column, so the output rank is at least 2.
+- Mixed ranks need an explicit reshape before column_stack if row alignment is intended.
+- The column axis role is a join axis; provenance of each input column block must be retained separately.
+open_questions:
+- Rank > 2 behavior was probed only with equal shapes.
+- Sparse, quantized, and CUDA behavior were not tested.
+- The exact failure mode for mixed 1-D/2-D inputs with equal numel was not exhaustively checked.
+- Higher-order gradients were not tested.

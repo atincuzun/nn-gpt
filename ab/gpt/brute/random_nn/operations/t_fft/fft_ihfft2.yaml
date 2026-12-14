@@ -1,0 +1,95 @@
+operation: torch.fft.ihfft2
+namespace: torch.fft
+group: torch.fft
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.fft.ihfft2.html
+status: forward_operation
+
+forms:
+  - id: torch.fft.ihfft2/default
+    description: "Real-input inverse Hermitian transform over the last two axes by default; returns a one-sided complex spectrum."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "real: bool, integer, float32, float64"
+        rank: ">= 1; default dim requires rank >= 2"
+        shape: "[..., L1, L2]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "complex64 or complex128"
+        rank: "same as input"
+        shape: "[..., E1, E2//2 + 1]"
+    settings:
+      s:
+        type: "tuple[int]?"
+        domain: "len(s) == len(dim); each entry >= 1, or -1 for no padding"
+        default: "input sizes along dim"
+      dim:
+        type: "int | tuple[int]"
+        default: "(-2, -1)"
+        domain: "unique axes in [-rank, rank - 1]; at least one axis"
+      norm:
+        type: "str?"
+        domain: "None | backward | forward | ortho"
+        default: backward
+      out:
+        type: "Tensor?"
+        domain: "complex tensor with the expected output dtype"
+    shape_rules:
+      - "D = dim (default (-2, -1)); k = len(D); at least one axis is required"
+      - "if s is given, len(s) must equal k; otherwise RuntimeError"
+      - "E[i] = input.size(D[i]) when s is None or s[i] == -1, else s[i]"
+      - "input is trimmed or zero-padded to E[i] along D[i] when s is given"
+      - "output shape equals input shape with D[i] replaced by E[i] for i < k-1 and D[k-1] replaced by E[k-1]//2 + 1"
+      - "k is not fixed to 2; dim=() raises 'ihfftn must transform at least one axis'"
+      - "ihfft2(x) equals ihfftn(x, dim=(-2, -1)) (verified)"
+      - "normalization length is product(E)"
+    dtype_rules:
+      - "input must be real; complex input is rejected"
+      - "float32 -> complex64; float64 -> complex128; bool/integer follow the default floating dtype"
+      - "CPU backend rejects float16 and bfloat16"
+    layout_rules:
+      - "dense strided input; non-contiguous input is accepted"
+      - "fresh output unless out= is supplied"
+    effects:
+      alias: fresh
+      mutation: "none; out= destination when out is supplied"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: complex
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: sequence-wide
+    needs:
+      producers:
+        - "real signal producer"
+      consumers:
+        - "hfft2 with the same s"
+        - "complex spectral-feature consumers"
+    representation:
+      rule_ids:
+        - ihfft_nd_real_to_half
+        - fft_norm_backward
+      notes: "Real-input inverse Hermitian transform over dim defaulting to the last two axes. Only the last transformed axis is compressed, to floor(E_last/2)+1; other transformed axes keep E[i]. norm=None/backward scales by 1/prod(E); norm='forward' applies no scaling; norm='ortho' by 1/sqrt(prod(E))."
+    witness:
+      inputs:
+        - "input: float32[3, 4, 5]"
+      checks:
+        - "ihfft2(input) has shape [3, 4, 3] and dtype complex64"
+        - "ihfft2(input, s=(6, 7)) has shape [3, 6, 4]"
+        - "ihfft2(input, s=(6, -1)) has shape [3, 6, 3]"
+        - "hfft2(ihfft2(input), s=(4, 5)) is close to input"
+        - "gradient reaches input"
+
+combination_notes:
+  - "Only the last transformed axis is compressed; earlier transformed axes keep full real extents in the output."
+  - "Pair with hfft2 using the same s and norm. s covers only the transformed axes (the last two axes by default), not necessarily the full tensor shape. The defaults differ: ihfft2 scales by 1/prod(E), hfft2 does not."
+  - "dim=() is rejected, unlike fft2/fftn where it is a no-op."
+  - "If D contains a token axis, the form is sequence-wide."
+
+open_questions:
+  - "CUDA half support is documented for SM53+ with power-of-two lengths; only the CPU build was verified."
+  - "The acceptance of k != 2 axes is runtime-verified but the docs describe the operation as two-dimensional."
+  - "Sparse and other non-strided layouts were not tested."

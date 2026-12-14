@@ -1,0 +1,71 @@
+operation: conj
+namespace: torch
+group: Indexing, Slicing, Joining, Mutating Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.conj.html
+status: forward_operation
+verified_against: torch 2.12.0+cpu CPU runtime probe; PyTorch 2.12 docs
+forms:
+- id: torch.conj/default
+  description: Returns input for non-complex dtype, or a lazy conjugate-bit view for complex dtype.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: any dtype
+    rank: any
+    shape: '[...]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor_view
+    dtype: same as input
+    rank: same as input
+    shape: '[...]'
+  settings: {}
+  shape_rules:
+  - 'non-complex input returns the same tensor object (probe: torch.conj(x) is x)'
+  - complex input returns a view with is_conj()=true (probe)
+  - shape and strides are unchanged
+  dtype_rules:
+  - output dtype equals input dtype
+  - complex dtypes use a lazy conj bit; real dtypes are a no-op
+  layout_rules:
+  - complex output is a view of input storage with the conj bit; real output is the input itself
+  effects:
+    alias: alias of an input for real dtype; view for complex dtype
+    mutation: none
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: complex
+    gradient: differentiable
+    data_dependent: false
+    token_mixing: none
+    role_axis_change: no axis change; the value semantics flip the imaginary sign for complex input
+  needs:
+    producers:
+    - complex input must be resolvable by downstream kernels or explicitly materialized
+    consumers:
+    - consumers must check is_conj() or use resolve_conj; writing through a conj view is restricted
+  representation:
+    rule_ids:
+    - shape_alias_effect
+    notes: 'Registry entry: lazy conjugation. Real input is an identity alias; complex input is a conj-bit view.'
+  witness:
+    inputs:
+    - 'input: float32[2, 3]'
+    - 'input: complex64[2, 3]'
+    checks:
+    - real output is the same object as input
+    - complex output has is_conj()=true
+    - shape is unchanged
+    - conj(conj(x)) resolves the bit
+combination_notes:
+- conj is lazy; a downstream kernel that ignores the conj bit reads the unconjugated value.
+- resolve_conj is not in this catalog group, so a materializing consumer must be represented separately if needed.
+- For real dtype conj is an identity alias, not a fresh copy.
+- conj followed by adjoint gives a transposed non-conjugated view for complex input.
+open_questions:
+- The docs warn that conj may return a non-writeable view for non-complex input in the future; writeability was not probed.
+- CUDA, sparse, quantized, and compiled behavior were not tested.
+- Autograd through lazy conjugation beyond one real witness was not tested.
+- The exact interaction of conj with in-place ops was not tested.

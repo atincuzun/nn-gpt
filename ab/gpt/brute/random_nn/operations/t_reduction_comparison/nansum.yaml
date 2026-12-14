@@ -1,0 +1,82 @@
+operation: nansum
+namespace: torch
+group: Reduction Ops
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.nansum.html
+status: forward_operation
+forms:
+- id: torch.nansum/dim
+  description: Sums elements while treating NaNs as zero.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: any dtype
+    rank: '>= 0'
+    shape: '[*]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: int64 for bool and integer inputs; same floating/complex dtype otherwise
+    rank: same as input with reduced dims removed or size 1
+    shape: '[*]'
+  settings:
+    dim:
+      type: int or tuple of ints
+      default: null
+    keepdim:
+      type: bool
+      default: false
+    dtype:
+      type: torch.dtype or null
+      default: null
+    out:
+      type: tensor or tuple of tensors or null
+      default: null
+  shape_rules:
+  - dim=None reduces all dimensions to 0-D
+  - keepdim=True without dim is accepted on 2.12 CPU and returns shape [1]*input.rank
+  - keepdim=True with a dim keeps that dim with size 1
+  dtype_rules:
+  - NaN values are replaced by zero
+  - Bool and integer inputs produce int64
+  - float16 and bfloat16 are preserved
+  - Complex input is rejected by the CPU backend in 2.12
+  - All-NaN and empty reductions return 0
+  layout_rules:
+  - any strided layout accepted
+  effects:
+    alias: fresh
+    mutation: out= destination (optional)
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: sum value depends on the non-NaN elements
+    token_mixing: sequence-wide
+  needs:
+    producers:
+    - input must be numeric or bool
+    consumers:
+    - NaN-safe sum; differs from sum only in NaN handling
+  representation:
+    rule_ids:
+    - reduction_nansum
+    notes: Record NaN-as-zero and the integer/bool promotion to int64.
+  witness:
+    inputs:
+    - 'input: float32[3] = [1, nan, 3]'
+    - 'input: bool[3] = [True, False, True]'
+    checks:
+    - nansum() returns 0-D 4.0
+    - all-NaN input returns 0.0
+    - bool input returns int64 2
+combination_notes:
+- NaN is treated as zero, so nansum of an all-NaN slice is 0 rather than NaN
+- Bool and integer inputs promote to int64
+- Complex input fails on CPU 2.12
+- keepdim without dim is accepted and preserves rank
+open_questions:
+- Complex support on CPU is absent in 2.12 despite the general NaN-reduction family
+- keepdim-without-dim behavior is not documented
+- dim=() semantics were not verified for nansum

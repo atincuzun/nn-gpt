@@ -1,0 +1,244 @@
+operation: segment_reduce
+namespace: torch
+group: Indexing, Slicing, Joining, Mutating Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.segment_reduce.html
+status: forward_operation
+verified_against: torch 2.12.0+cpu CPU runtime probe; PyTorch 2.12 docs
+forms:
+- id: torch.segment_reduce/lengths
+  description: Reduces contiguous segments defined by a lengths vector along axis.
+  inputs:
+  - name: data
+    kind: tensor
+    dtype: floating point
+    rank: '>= 1'
+    shape: '[..., size(axis), ...]'
+    required: true
+  - name: lengths
+    kind: tensor
+    dtype: int32 or int64
+    rank: 1-D
+    shape: '[S]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: same as data
+    rank: same as data
+    shape: '[... with axis extent S]'
+  settings:
+    reduce:
+      type: str
+      domain: '''sum'' | ''mean'' | ''max'' | ''min'' | ''prod''; amax/amin also accepted in 2.12 (undocumented)'
+    axis:
+      type: int
+      default: 0
+      notes: runtime requires axis to be the last dimension of lengths, i.e. 0 for a 1-D lengths vector
+    unsafe:
+      type: bool
+      default: false
+    initial:
+      type: number|null
+      default: null
+  shape_rules:
+  - output shape equals data shape with data.size(axis) replaced by len(lengths)
+  - 'lengths must sum to data.size(axis) when unsafe=false (probe: mismatch raises)'
+  - axis must equal lengths.dim()-1; with a 1-D lengths vector only axis=0 is accepted (probe)
+  - unsafe=true skips the sum validation and may produce partial segments (probe)
+  dtype_rules:
+  - data must be floating point; int32/int64 data raise NotImplementedError on CPU (probe)
+  - lengths accepts int32 and int64; initial is cast to data dtype
+  - reduce='sum', 'mean', 'min', 'max', 'prod' verified; 'amax'/'amin' were also accepted (probe)
+  layout_rules:
+  - dense strided data accepted; output is fresh contiguous
+  - lengths/offsets were supplied as CPU tensors; CUDA behavior was not tested
+  effects:
+    alias: fresh
+    mutation: none
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: output extent along axis is the number of segments, determined by lengths values
+    token_mixing: sequence-wide if axis is a token axis, otherwise none
+    role_axis_change: the reduced axis becomes a segment axis; other axes keep their roles
+  needs:
+    producers:
+    - lengths must be 1-D and sum exactly to the reduced extent unless unsafe
+    - axis must match the lengths vector convention
+    consumers:
+    - consumers must handle an axis extent equal to the runtime segment count
+  representation:
+    rule_ids:
+    - shape_axis_index
+    - shape_length_polymorphism
+    - shape_alias_effect
+    notes: 'Registry entry: segment reduction. Lengths are a data port that determines the output extent; classify as data-dependent.'
+  witness:
+    inputs:
+    - 'data: float32[6] = [0,1,2,3,4,5]'
+    - 'lengths: int64[2] = [3,3]'
+    - reduce='sum', axis=0
+    checks:
+    - output is [3, 12]
+    - output shape is [2]
+    - lengths summing to 5 raises when unsafe=false
+    - int data raises
+    - axis=1 with a 1-D lengths vector raises
+- id: torch.segment_reduce/offsets
+  description: Reduces segments defined by a nondecreasing offsets vector along axis.
+  inputs:
+  - name: data
+    kind: tensor
+    dtype: floating point
+    rank: '>= 1'
+    shape: '[..., size(axis), ...]'
+    required: true
+  - name: offsets
+    kind: tensor
+    dtype: int32 or int64
+    rank: 1-D
+    shape: '[S+1]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: same as data
+    rank: same as data
+    shape: '[... with axis extent S]'
+  settings:
+    reduce:
+      type: str
+      domain: '''sum'' | ''mean'' | ''max'' | ''min'' | ''prod''; amax/amin also accepted in 2.12 (undocumented)'
+    axis:
+      type: int
+      default: 0
+    unsafe:
+      type: bool
+      default: false
+    initial:
+      type: number|null
+      default: null
+  shape_rules:
+  - offsets must be nondecreasing; a decreasing vector raises (probe)
+  - output axis extent equals len(offsets)-1
+  - offsets are nondecreasing; the probe [0,2,5] on size 6 did not raise and silently ignored the tail beyond the last offset, so no last-offset equality is enforced
+  - axis defaults to 0; only axis=0 with a 1-D offsets vector was probed
+  dtype_rules:
+  - data must be floating point; integer data is not implemented on CPU
+  - offsets accepts int32 and int64
+  - reduce modes match the lengths form
+  layout_rules:
+  - dense strided data accepted; output is fresh contiguous
+  effects:
+    alias: fresh
+    mutation: none
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: output axis extent equals the number of offset intervals
+    token_mixing: sequence-wide if axis is a token axis, otherwise none
+    role_axis_change: the reduced axis becomes a segment axis; other axes keep their roles
+  needs:
+    producers:
+    - offsets must be nondecreasing; coverage of the full extent is not enforced (the probe ignored the tail beyond the last offset)
+    consumers:
+    - consumers must handle an axis extent equal to len(offsets)-1
+  representation:
+    rule_ids:
+    - shape_axis_index
+    - shape_length_polymorphism
+    - shape_alias_effect
+    notes: 'Registry entry: offset-based segment reduction. Offsets are a data port; output extent is len(offsets)-1.'
+  witness:
+    inputs:
+    - 'data: float32[6] = [0,1,2,3,4,5]'
+    - 'offsets: int64[3] = [0,2,5]'
+    - reduce='sum', axis=0
+    checks:
+    - output is [1, 9]
+    - output shape is [2]
+    - nondecreasing offsets produce contiguous segments
+- id: torch.segment_reduce/indices_unsupported
+  description: Index-list segment reduction form present in the signature but not implemented on CPU in 2.12.
+  inputs:
+  - name: data
+    kind: tensor
+    dtype: floating point
+    rank: '>= 1'
+    shape: '[..., size(axis), ...]'
+    required: true
+  - name: indices
+    kind: tensor
+    dtype: int32 or int64
+    rank: 1-D
+    shape: '[N]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: same as data
+    rank: same as data
+    shape: '[... with axis extent max(indices)+1]'
+  settings:
+    reduce:
+      type: str
+      domain: '''sum'' | ''mean'' | ''max'' | ''min'' | ''prod''; amax/amin also accepted in 2.12 (undocumented)'
+    axis:
+      type: int
+      default: 0
+    unsafe:
+      type: bool
+      default: false
+    initial:
+      type: number|null
+      default: null
+  shape_rules:
+  - 'documented signature includes indices, but 2.12.0+cpu raises RuntimeError: indices based reduction is not supported yet (probe)'
+  - do not sample this form on CPU until the implementation lands
+  dtype_rules:
+  - no dtype combination was accepted in the 2.12 CPU probe because the form fails before dtype dispatch
+  layout_rules:
+  - unavailable on CPU; CUDA behavior was not tested
+  effects:
+    alias: fresh
+    mutation: none
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: would depend on indices values; not observable in this build
+    token_mixing: sequence-wide if axis is a token axis, otherwise none
+    role_axis_change: would create a segment axis from index values
+  needs:
+    producers:
+    - indices would be a data port with a runtime-determined output extent
+    consumers:
+    - consumers cannot be bound to this form in the installed build
+  representation:
+    rule_ids:
+    - shape_index_provenance
+    - shape_length_polymorphism
+    notes: 'Registry entry: mark as unavailable/unknown_form on CPU; keep the name but do not sample it.'
+  witness:
+    inputs:
+    - 'data: float32[6]'
+    - 'indices: int64[6]'
+    - reduce='sum', axis=0
+    checks:
+    - raises RuntimeError on 2.12.0+cpu
+    - no output shape is produced
+combination_notes:
+- lengths and offsets are mutually exclusive; supplying both did not behave as a union in the probe.
+- The lengths/offsets values determine the output axis extent, so this op is not static-shape safe.
+- unsafe=true bypasses validation and can silently drop or truncate data.
+- The indices form must be excluded from sampling in the installed build.
+open_questions:
+- The documented axis semantics conflict with the runtime restriction that axis must be the last dimension of lengths; only axis=0 with 1-D lengths was probed.
+- The indices form is documented but unimplemented on CPU; its CUDA status is unknown.
+- Empty lengths/offsets and zero-length segments were not fully characterized; an empty lengths vector raised an internal min() error (probe).
+- Initial values for max/min/prod and integer dtype support were not fully tested.

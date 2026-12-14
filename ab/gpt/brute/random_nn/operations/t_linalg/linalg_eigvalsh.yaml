@@ -1,0 +1,85 @@
+operation: torch.linalg.eigvalsh
+namespace: torch.linalg
+group: torch.linalg
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.linalg.eigvalsh.html
+status: forward_operation
+
+forms:
+  - id: torch.linalg.eigvalsh/default
+    description: "Real ascending eigenvalues of a real symmetric or complex Hermitian matrix using one selected triangle."
+    inputs:
+      - name: A
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "(*, n, n)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "float32 for float32 or complex64 input; float64 for float64 or complex128 input"
+        rank: "same as batch dimensions plus 1"
+        shape: "(*, n)"
+    settings:
+      UPLO:
+        type: str
+        default: "'L'"
+        domain: "'L' reads the lower triangle; 'U' reads the upper triangle"
+      out:
+        type: "tensor or None"
+        default: null
+        domain: "optional destination with shape (*, n)"
+    shape_rules:
+      - "last two axes must be equal"
+      - "output shape equals A.shape[:-1]"
+      - "only the selected triangle is read; symmetry is not checked"
+      - "no documented maximum n; cost is O(n^3) per matrix"
+    dtype_rules:
+      - "float32, float64, complex64 and complex128 verified on CPU"
+      - "output is always real"
+      - "float16 and bfloat16 are rejected on CPU"
+    layout_rules:
+      - "dense strided input"
+    effects:
+      alias: fresh
+      mutation: "out= destination when out is provided; otherwise none"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: "differentiable; the docs state eigvalsh gradients are always numerically stable"
+      data_dependent: "values depend on the selected triangle; output shapes are static"
+      token_mixing: none
+    needs:
+      producers:
+        - "symmetric or Hermitian square matrix of a supported dtype"
+      consumers:
+        - "consumers of a real ascending spectrum"
+    representation:
+      rule_ids:
+        - eigvalsh_square_batched
+        - eigvalsh_uplo_triangle
+        - eigvalsh_real_ascending
+      notes: "Eigenvalues are real and ascending. UPLO is part of the form identity because it selects which half is interpreted as the matrix."
+    witness:
+      inputs:
+        - "A: float32[2, 3, 3] built as G + G.mT"
+        - "C: complex64[2, 2] built as G + G.mH"
+        - "S: float32[2, 2] equal to [[1, 999], [2, 3]]"
+      checks:
+        - "output shape [2, 3] and float32 dtype"
+        - "output is ascending"
+        - "UPLO='L' and UPLO='U' match the two symmetrized triangles of S"
+        - "complex Hermitian input returns float32 eigenvalues"
+        - "gradient reaches A"
+
+combination_notes:
+  - "The UPLO setting must match the populated triangle; a mismatch changes the matrix being diagonalized."
+  - "Output is real even for complex input, so downstream complex arithmetic needs an explicit cast."
+  - "Use eigh when eigenvectors are also required."
+  - "Matrix axes must lie inside one token; a sequence-axis matrix is token mixing."
+
+open_questions:
+  - "Only torch 2.12.0+cpu was probed; CUDA, MPS and float8 behavior were not tested."
+  - "Behavior for strongly non-Hermitian input was not characterized beyond the documented lack of a symmetry check."
+  - "Second-order gradients and torch.compile/vmap behavior were not tested."

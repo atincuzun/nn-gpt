@@ -1,0 +1,101 @@
+operation: torch.linalg.matrix_rank
+namespace: torch.linalg
+group: torch.linalg
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.linalg.matrix_rank.html
+status: forward_operation
+
+forms:
+  - id: torch.linalg.matrix_rank/default
+    description: "Numerical rank of each matrix, computed from singular values or, with hermitian=true, from eigenvalues of the lower triangle."
+    inputs:
+      - name: A
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "(*, m, n)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: int64
+        rank: "same as batch dimensions"
+        shape: "(*)"
+    settings:
+      atol:
+        type: "float, Tensor, or None"
+        default: null
+        domain: "None means zero; with rtol=None and a positive atol, rtol becomes zero"
+      rtol:
+        type: "float, Tensor, or None"
+        default: null
+        domain: "None means max(m, n) * eps(dtype); must be the same Python type as atol"
+      hermitian:
+        type: bool
+        default: false
+        domain: "true uses only the lower triangle and the eigenvalue decomposition"
+      out:
+        type: "tensor or None"
+        default: null
+        domain: "optional destination with int64 dtype and batch shape"
+    shape_rules:
+      - "any m and n are accepted; last two axes are the matrix"
+      - "output shape equals A.shape[:-2]"
+      - "the threshold is max(atol, sigma_1 * rtol); entries above it are counted"
+      - "float and Tensor tolerances cannot be mixed; atol=float with rtol=Tensor raises TypeError"
+      - "a Tensor tolerance broadcasts against A's batch dimensions, not against the singular-value axis; shape (2,) works for batch (2), while (3,) and (2,3) fail for batch (2,3,4)"
+      - "tolerance broadcasting can add output dimensions; a (2,1) tolerance on batch (2) produced rank shape (2,2)"
+      - "cost is an SVD or eigenvalue decomposition, about O(m n min(m, n)) per matrix"
+    dtype_rules:
+      - "float32, float64, complex64 and complex128 verified on CPU"
+      - "output is int64 regardless of input dtype"
+      - "float16 and bfloat16 are rejected"
+      - "integer and bool inputs rejected"
+    layout_rules:
+      - "dense strided input"
+    effects:
+      alias: fresh
+      mutation: "out= destination when out is provided; otherwise none"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: count
+      gradient: non-differentiable
+      data_dependent: "the rank value depends on the spectrum and on atol/rtol; output shape is batch-static for scalar tolerances"
+      token_mixing: none
+    needs:
+      producers:
+        - "any real or complex matrix with at least two axes"
+      consumers:
+        - "control logic that branches on rank or shapes derived from rank"
+    representation:
+      rule_ids:
+        - matrix_rank_int_output
+        - matrix_rank_tolerance_rule
+        - matrix_rank_hermitian_triangle
+      notes: "This is an integer control value, not a differentiable tensor. Tensor tolerances have a narrower and different broadcast rule than the docs suggest; record the observed batch-dimension broadcast explicitly. hermitian=true assumes the lower triangle is the matrix and does not check symmetry."
+    witness:
+      inputs:
+        - "I: float32[10, 10] identity"
+        - "B: float32[10, 10] identity with B[0,0]=0"
+        - "R: float32[2, 4, 2, 3] random"
+        - "C: complex64[2, 4, 3, 3]"
+      checks:
+        - "rank(I) is 10 and rank(B) is 9"
+        - "R returns shape [2, 4]"
+        - "singular matrices return a rank below min(m, n)"
+        - "hermitian=true and hermitian=false both work on a Hermitian complex matrix"
+        - "atol=1.0 and rtol=0.0 can lower the reported rank"
+        - "backward on the int64 output is impossible"
+        - "a float atol with a Tensor rtol raises TypeError"
+
+combination_notes:
+  - "A rank-dependent shape or branch is data-dependent and cannot be frozen from static shapes alone."
+  - "Do not place this op on a gradient path; the output is int64 and non-differentiable."
+  - "Tensor tolerances must match atol and rtol types and broadcast to A's batch dimensions; the documented singular-value broadcast did not match the build."
+  - "hermitian=true reads only the lower triangle; pairing it with a producer that populated the upper triangle changes the result."
+  - "Matrix axes must lie inside one token; a sequence-axis matrix is token mixing."
+
+open_questions:
+  - "The docs say Tensor atol/rtol must broadcast to the singular-value shape, but 2.12.0+cpu broadcast them against the matrix batch dimensions and could add output dimensions. Treat this as a docs/build discrepancy."
+  - "The exact thresholding tie behavior at equality was not tested."
+  - "Only torch 2.12.0+cpu was probed; CUDA, MPS and float8 behavior were not tested."

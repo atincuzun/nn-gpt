@@ -1,0 +1,296 @@
+operation: torch.nn.GRU
+namespace: torch.nn
+group: Recurrent Layers
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.nn.GRU.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.GRU/dense-batched
+    description: "Multi-layer gated recurrent unit over a dense batched sequence."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "3"
+        shape: "(L, N, input_size) if batch_first=False; (N, L, input_size) if batch_first=True"
+        required: true
+      - name: h_0
+        kind: tensor
+        dtype: float
+        rank: "3"
+        shape: "(D*num_layers, N, hidden_size)"
+        required: false
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: float
+        rank: "3"
+        shape: "(L, N, D*hidden_size) if batch_first=False; (N, L, D*hidden_size) if batch_first=True"
+      - name: h_n
+        kind: tensor
+        dtype: float
+        rank: "3"
+        shape: "(D*num_layers, N, hidden_size)"
+    settings:
+      input_size:
+        type: int
+        domain: ">= 1"
+      hidden_size:
+        type: int
+        domain: ">= 1"
+      num_layers:
+        type: int
+        domain: ">= 1"
+        default: 1
+      bias:
+        type: bool
+        default: true
+      batch_first:
+        type: bool
+        default: false
+      dropout:
+        type: float
+        domain: "[0, 1)"
+        default: 0.0
+      bidirectional:
+        type: bool
+        default: false
+    shape_rules:
+      - "H_in = input_size; H_out = hidden_size; D = 2 if bidirectional else 1"
+      - "last input axis must equal input_size"
+      - "h_0 is optional and defaults to zeros"
+      - "h_0 must be (D*num_layers, N, hidden_size) for batched input"
+      - "output length equals input length L"
+      - "gate weight_ih_l[k] and bias_ih_l[k] have leading axis 3*hidden_size"
+      - "bidirectional output concatenates forward and reverse directions on the last axis"
+    dtype_rules:
+      - "input, h_0, and parameters must share dtype and device"
+      - "floating point only; integer input raises ValueError"
+      - "float32, float64, float16, and bfloat16 verified on CPU in torch 2.12.0+cpu"
+      - "parameters are initialized from U(-sqrt(k), sqrt(k)) with k = 1/hidden_size"
+    layout_rules:
+      - "dense input may be non-contiguous (verified on CPU)"
+      - "batch_first transposes dense input and output only; h_0 layout is unchanged"
+      - "batch_first is ignored for unbatched 2D input"
+      - "sparse and NestedTensor inputs are not documented; not tested"
+    effects:
+      alias: fresh
+      mutation: none
+      state:
+        - "parameters: weight_ih_l[k], weight_hh_l[k], bias_ih_l[k], bias_hh_l[k] for each layer and direction"
+        - "recurrent state is supplied through h_0; no persistent buffer is updated"
+      randomness: seeded random
+      mode: different in train and eval
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: sequence-wide
+    needs:
+      producers:
+        - "dense input with last axis equal to input_size"
+        - "h_0 built for D*num_layers and hidden_size"
+      consumers:
+        - "output last axis is D*hidden_size"
+        - "h_n can feed h_0 of a compatible GRU"
+    representation:
+      rule_ids:
+        - gru_dense_layout
+        - gru_recurrent_state
+        - gru_bidirectional_concat
+      notes: "Encode separately from LSTM because GRU has one state tensor and no cell state or projection."
+    witness:
+      inputs:
+        - "input: float32[2, 6, 4]; h_0 omitted; GRU(4, 5, num_layers=2, bidirectional=True, batch_first=True)"
+      checks:
+        - "output shape [2, 6, 10]"
+        - "h_n shape [4, 2, 5]"
+        - "output and h_n are finite"
+        - "gradient reaches weight_ih_l0 and weight_hh_l0"
+
+  - id: torch.nn.GRU/dense-unbatched
+    description: "GRU over a single unbatched sequence."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "2"
+        shape: "(L, input_size)"
+        required: true
+      - name: h_0
+        kind: tensor
+        dtype: float
+        rank: "2"
+        shape: "(D*num_layers, hidden_size)"
+        required: false
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: float
+        rank: "2"
+        shape: "(L, D*hidden_size)"
+      - name: h_n
+        kind: tensor
+        dtype: float
+        rank: "2"
+        shape: "(D*num_layers, hidden_size)"
+    settings:
+      input_size:
+        type: int
+        domain: ">= 1"
+      hidden_size:
+        type: int
+        domain: ">= 1"
+      num_layers:
+        type: int
+        domain: ">= 1"
+        default: 1
+      bias:
+        type: bool
+        default: true
+      batch_first:
+        type: bool
+        default: false
+      dropout:
+        type: float
+        domain: "[0, 1)"
+        default: 0.0
+      bidirectional:
+        type: bool
+        default: false
+    shape_rules:
+      - "input rank must be 2; there is no batch axis"
+      - "h_0 is (D*num_layers, hidden_size) and defaults to zeros"
+      - "batch_first is ignored for this form"
+    dtype_rules:
+      - "same dtype/device rules as the dense-batched form"
+    layout_rules:
+      - "non-contiguous 2D input accepted (verified on CPU)"
+      - "no batch axis is added or removed"
+    effects:
+      alias: fresh
+      mutation: none
+      state:
+        - "parameters: weight_ih_l[k], weight_hh_l[k], bias_ih_l[k], bias_hh_l[k]"
+      randomness: seeded random
+      mode: different in train and eval
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: sequence-wide
+    needs:
+      producers:
+        - "input with last axis equal to input_size"
+      consumers:
+        - "output last axis is D*hidden_size"
+    representation:
+      rule_ids:
+        - gru_unbatched_layout
+      notes: "Separate form because output rank drops by one; h_n also drops the batch axis."
+    witness:
+      inputs:
+        - "input: float32[6, 4]; GRU(4, 5)"
+      checks:
+        - "output shape [6, 5]"
+        - "h_n shape [1, 5]"
+        - "output is finite"
+
+  - id: torch.nn.GRU/packed
+    description: "GRU over a PackedSequence of variable-length sequences."
+    inputs:
+      - name: input
+        kind: packed_sequence
+        dtype: float
+        rank: "packed"
+        shape: "data (sum(batch_sizes), input_size) plus batch_sizes, sorted_indices, unsorted_indices"
+        required: true
+      - name: h_0
+        kind: tensor
+        dtype: float
+        rank: "3"
+        shape: "(D*num_layers, N, hidden_size)"
+        required: false
+    outputs:
+      - name: output
+        kind: packed_sequence
+        dtype: float
+        rank: "packed"
+        shape: "data (sum(batch_sizes), D*hidden_size)"
+      - name: h_n
+        kind: tensor
+        dtype: float
+        rank: "3"
+        shape: "(D*num_layers, N, hidden_size)"
+    settings:
+      input_size:
+        type: int
+        domain: ">= 1"
+      hidden_size:
+        type: int
+        domain: ">= 1"
+      num_layers:
+        type: int
+        domain: ">= 1"
+        default: 1
+      bias:
+        type: bool
+        default: true
+      batch_first:
+        type: bool
+        default: false
+      dropout:
+        type: float
+        domain: "[0, 1)"
+        default: 0.0
+      bidirectional:
+        type: bool
+        default: false
+    shape_rules:
+      - "PackedSequence data last axis must equal input_size"
+      - "sum(batch_sizes) equals the number of data rows"
+      - "output.data last axis is D*hidden_size"
+      - "h_n is (D*num_layers, N, hidden_size)"
+      - "batch_first does not change PackedSequence handling (verified with both settings)"
+    dtype_rules:
+      - "same dtype/device rules as the dense forms"
+    layout_rules:
+      - "input must be produced by pack_padded_sequence or pack_sequence"
+      - "lengths are sorted decreasing unless the producer used enforce_sorted=False"
+      - "unbatched input is not part of this form"
+    effects:
+      alias: fresh
+      mutation: none
+      state:
+        - "parameters: weight_ih_l[k], weight_hh_l[k], bias_ih_l[k], bias_hh_l[k]"
+      randomness: seeded random
+      mode: different in train and eval
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: "output data rows depend on the sum of sequence lengths; values do not affect shapes"
+      token_mixing: sequence-wide
+    needs:
+      producers:
+        - "PackedSequence whose data last axis equals input_size"
+      consumers:
+        - "PackedSequence output must be unpacked or consumed by another packed-aware op"
+    representation:
+      rule_ids:
+        - gru_packed_layout
+      notes: "Distinct form because the container is not a strided tensor and the batch axis exists only in packed metadata."
+    witness:
+      inputs:
+        - "GRU(4, 5, batch_first=True); input = pack_padded_sequence(float32[2, 6, 4], lengths=[6, 3], batch_first=True)"
+      checks:
+        - "output.data shape [9, 5]"
+        - "h_n shape [1, 2, 5]"
+        - "output.data is finite"
+
+combination_notes:
+  - "Catalog stage-1 form allows sequence length 1 only; L>1 is sequence-wide and mixes tokens."
+  - "GRU has no proj_size parameter; passing proj_size raises ValueError ('only supported for LSTM', verified)."
+  - "Dropout is applied only between layers; dropout>0 with num_layers=1 emits a warning and has no effect."
+  - "Bidirectional doubles the output last axis and the leading axis of h_n."
+  - "PackedSequence requires a pack/unpack consumer or producer; batch_first has no effect on it (verified)."
+
+open_questions:
+  - "Non-contiguous inputs were verified only on CPU; other layouts and devices are unverified."
+  - "cuDNN/CUDA determinism warnings from the docs were not tested on this CPU build."

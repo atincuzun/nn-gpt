@@ -1,0 +1,187 @@
+operation: torch.logical_not
+namespace: torch
+group: Pointwise Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.logical_not.html
+status: forward_operation
+value_domain:
+  - Zero is true; every nonzero value, including nan and inf, is false.
+index_mask:
+  - No index or mask inputs; the bool output is a mask and can feed where or masked_select.
+forms:
+  - id: torch.logical_not/tensor
+    description: Computes the elementwise logical NOT.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: supported dtype per dtype_rules
+        rank: '>= 0'
+        shape: any
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: bool
+        rank: '>= 0'
+        shape: same as input
+    settings: {}
+    shape_rules:
+      - output shape equals input shape
+      - rank 0 and empty tensors are accepted
+    dtype_rules:
+      - Accepts bool and all real numeric dtypes; output is always bool.
+      - 'Input truthiness: zero is false; every nonzero value, including nan and inf, is true; the output is the inverted
+        mask.'
+      - complex inputs are rejected.
+    layout_rules:
+      - any strided CPU layout is accepted; non-contiguous inputs are handled by TensorIterator
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: mask
+      gradient: non-differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - producer must supply a tensor of a dtype accepted by dtype_rules
+      consumers:
+        - consumer must accept the promoted result dtype
+        - mask consumer must align shapes before where or masked_select
+    representation:
+      rule_ids:
+        - logical_not_elementwise
+        - dtype_promotion
+        - no_index_or_mask
+      notes: Computes the elementwise logical NOT. No index or mask inputs; output shape and size are data-independent.
+    witness:
+      inputs:
+        - 'input: float32[2, 3]'
+      checks:
+        - output shape [2, 3]
+        - output dtype follows dtype_rules
+        - safe-domain result is finite
+        - bool/mask output does not require grad
+  - id: torch.logical_not/inplace
+    description: 'In-place form: computes the elementwise logical NOT on owned storage.'
+    inputs:
+      - name: self
+        kind: tensor
+        dtype: same dtype as input; writable
+        rank: '>= 0'
+        shape: any
+        required: true
+    outputs:
+      - name: self
+        kind: tensor
+        dtype: same as self
+        rank: '>= 0'
+        shape: same as self
+    settings: {}
+    shape_rules:
+      - self shape is unchanged
+    dtype_rules:
+      - self dtype is fixed; the computed result must be safely castable to self dtype or the call raises.
+      - Accepts bool and all real numeric dtypes; output is always bool.
+      - 'Input truthiness: zero is false; every nonzero value, including nan and inf, is true; the output is the inverted
+        mask.'
+      - complex inputs are rejected.
+    layout_rules:
+      - self must be writable; the layout is preserved
+    effects:
+      alias: alias of self
+      mutation: in-place on owned storage
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: mask
+      gradient: non-differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - self must be graph-owned storage with no live aliases
+      consumers:
+        - no consumer may retain a stale alias of self
+        - mask consumer must align shapes before where or masked_select
+    representation:
+      rule_ids:
+        - inplace_owned_storage
+        - dtype_back_cast
+        - no_index_or_mask
+      notes: Mutates only graph-owned storage; the version counter changes.
+    witness:
+      inputs:
+        - 'self: float32[2, 3]'
+      checks:
+        - self.data_ptr() is unchanged
+        - values equal the out-of-place result
+        - unsafe dtype back-cast raises
+  - id: torch.logical_not/out
+    description: 'out= form: computes the elementwise logical NOT.'
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: supported dtype per dtype_rules
+        rank: '>= 0'
+        shape: any
+        required: true
+      - name: out
+        kind: tensor
+        dtype: preallocated; dtype per dtype_rules
+        rank: '>= 0'
+        shape: result shape
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: out dtype
+        rank: '>= 0'
+        shape: same as out
+    settings: {}
+    shape_rules:
+      - out shape must equal input shape
+      - a mismatched out may be resized by 2.12
+    dtype_rules:
+      - out dtype must be safely castable from the result dtype; cross-kind casts such as float to int or bool raise.
+      - Accepts bool and all real numeric dtypes; output is always bool.
+      - 'Input truthiness: zero is false; every nonzero value, including nan and inf, is true; the output is the inverted
+        mask.'
+      - complex inputs are rejected.
+    layout_rules:
+      - out must be writable; aliasing an input is not allowed
+    effects:
+      alias: alias of out
+      mutation: out= destination
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: mask
+      gradient: non-differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - out must be fresh or graph-owned and must not alias an input
+      consumers:
+        - consume out, not the input, as the result
+        - mask consumer must align shapes before where or masked_select
+    representation:
+      rule_ids:
+        - out_destination
+        - out_no_alias
+        - no_index_or_mask
+      notes: Writes into caller-provided storage; torch 2.12 may resize a mismatched out.
+    witness:
+      inputs:
+        - 'input: float32[2, 3]'
+        - 'out: float32[2, 3]'
+      checks:
+        - out.data_ptr() is unchanged
+        - out holds the out-of-place result
+        - mismatched out dtype raises
+combination_notes:
+  - Non-bool in-place/out storage keeps its dtype and stores 0/1; consumers expecting bool must cast or compare.
+open_questions: []

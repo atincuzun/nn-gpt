@@ -1,0 +1,146 @@
+operation: torch.full
+namespace: torch
+group: Creation Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.full.html
+status: forward_operation
+
+forms:
+  - id: torch.full/default
+    description: "Returns a tensor of the requested size filled with a scalar value."
+    inputs: []
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "inferred from fill_value, or the dtype override"
+        rank: "len(size)"
+        shape: "size"
+    settings:
+      size:
+        type: "tuple of ints"
+        required: true
+      fill_value:
+        type: "number or 0-dimensional tensor"
+        required: true
+        note: "a tensor fill_value requiring grad raises TypeError; a plain 0-dimensional tensor is accepted"
+      dtype:
+        type: torch.dtype
+        default: "None (infer from fill_value)"
+      layout:
+        type: torch.layout
+        default: torch.strided
+      device:
+        type: torch.device
+        default: "None (current default device)"
+      requires_grad:
+        type: bool
+        default: false
+      in_place_form:
+        value: "torch.Tensor.fill_ exists but is not listed in this catalog group"
+      like_form:
+        value: torch.full_like
+    shape_rules:
+      - "output shape equals size"
+    dtype_rules:
+      - "Python int infers int64, Python float infers the global default float dtype, Python bool infers bool, and Python complex infers complex64"
+      - "a 0-dimensional tensor fill_value infers its own dtype"
+      - "an explicit dtype casts the fill value"
+      - "all dtypes, including bool and complex, are accepted"
+    layout_rules:
+      - "strided CPU tensor verified; other layouts and devices unverified"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: non-differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers:
+        - "downstream consumers of the filled tensor"
+    representation:
+      rule_ids:
+        - creation_size_arguments
+        - scalar_fill
+      notes: "No tensor inputs. Fill dtype inference differs from torch.ones and torch.zeros, which default to the global float dtype. The fill value does not create a gradient path."
+    witness:
+      inputs:
+        - "size: [2, 3]"
+        - "fill_value: 7.5"
+      checks:
+        - "output shape is [2, 3] and dtype is float32"
+        - "all values equal 7.5"
+        - "fill_value=7 gives int64"
+        - "fill_value=True gives bool"
+        - "fill_value=1+2j gives complex64"
+        - "dtype=float64 with an int fill gives float64"
+        - "a 0-dimensional fill tensor requiring grad raises"
+
+  - id: torch.full/out
+    description: "Writes a scalar fill into a caller-provided output tensor."
+    inputs:
+      - name: out
+        kind: tensor
+        dtype: "any supported dtype"
+        rank: "len(size)"
+        shape: "size"
+        required: true
+    outputs:
+      - name: out
+        kind: tensor
+        dtype: "same as out"
+        rank: "same as out"
+        shape: "same as out"
+    settings:
+      size:
+        type: "tuple of ints"
+        required: true
+      fill_value:
+        type: "number or 0-dimensional tensor"
+        required: true
+    shape_rules:
+      - "out shape must equal size"
+    dtype_rules:
+      - "out dtype is preserved; the fill value is cast to it"
+    layout_rules:
+      - "strided CPU tensor verified; other layouts and devices unverified"
+    effects:
+      alias: "alias of an input"
+      mutation: "out= destination"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: non-differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "distinct out tensor"
+      consumers:
+        - "consumers of out must be ordered after the write"
+    representation:
+      rule_ids:
+        - creation_size_arguments_out
+        - scalar_fill
+      notes: "Out-destination form. Reject out aliasing any live tensor."
+    witness:
+      inputs:
+        - "out: int32[4] zeros"
+        - "size: [4]"
+        - "fill_value: 3.7"
+      checks:
+        - "returns the supplied out object with dtype int32"
+        - "all values equal 3"
+
+combination_notes:
+  - "Reject out aliasing any live tensor."
+  - "Validate size extents are non-negative before allocation."
+  - "A fill value requiring grad is rejected; add a separate differentiable path if needed."
+
+open_questions:
+  - "The exact casting rule for out-of-range fill values and integer overflow is not documented."
+  - "Exact CUDA and non-strided behavior is unverified on the installed torch 2.12.0+cpu build."

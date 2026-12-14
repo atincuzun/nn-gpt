@@ -1,0 +1,71 @@
+operation: torch.logcumsumexp
+namespace: torch
+group: Other Operations
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.logcumsumexp.html
+status: forward_operation
+
+forms:
+  - id: torch.logcumsumexp/default
+    description: "Logarithm of the cumulative sum of exponentials along a dimension."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "floating point or complex"
+        rank: ">= 1"
+        shape: "[...]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "same as input"
+    settings:
+      dim:
+        type: int
+        domain: "valid dimension"
+      out:
+        type: "tensor or None"
+        default: null
+    shape_rules:
+      - "output shape always equals input shape"
+      - "the scan runs along dim; all other axes are independent"
+    dtype_rules:
+      - "float16/bfloat16/float32/float64 are accepted"
+      - "complex input is supported"
+      - "integer and bool input raise NotImplementedError"
+    layout_rules:
+      - "strided; fresh output unless out= is provided"
+    effects:
+      alias: fresh
+      mutation: "none (out= destination when out is provided)"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: sequence-wide
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - logcumsumexp_rule
+      notes: "Computes log(sum_{k<=j} exp(x_k)) with a running max shift for stability, matching logcumsumexp semantics for large magnitudes."
+    witness:
+      inputs:
+        - "input: float32[2, 4], dim: 1"
+      checks:
+        - "output shape [2, 4]"
+        - "last output equals torch.logsumexp(input, dim=1)"
+        - "integer input raises NotImplementedError"
+        - "complex64 input preserves complex64"
+
+combination_notes:
+  - "out= with autograd inputs raises RuntimeError."
+  - "A cumulative scan along a token axis creates sequence-wide dependence."
+  - "Numerically stable only relative to ordinary exp/log; extremely large finite inputs still approach inf."
+
+open_questions:
+  - "Exact NaN and +/-inf propagation was not separately verified."

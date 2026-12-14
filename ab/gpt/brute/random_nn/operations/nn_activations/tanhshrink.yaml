@@ -1,0 +1,73 @@
+operation: torch.nn.Tanhshrink
+namespace: torch.nn
+group: Non-linear Activations (weighted sum, nonlinearity)
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.Tanhshrink.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.Tanhshrink/default
+    description: "Element-wise tanh shrinkage: x - tanh(x)."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float, integer, or complex
+        rank: "any, including 0"
+        shape: "[*]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "float32 for integer input; complex for complex input; otherwise same as input"
+        rank: "same as input"
+        shape: "[*]"
+    settings: {}
+    shape_rules:
+      - "output shape equals input shape for every rank, including 0-dim and empty tensors"
+    dtype_rules:
+      - "float16, bfloat16, float32, float64 verified on CPU"
+      - "complex64 verified on CPU"
+      - "integer input is promoted to float32"
+      - "bool input rejected (bool subtraction is unsupported)"
+    layout_rules:
+      - "any strided layout accepted"
+      - "non-contiguous input returns a non-contiguous output with the same strides (verified 2-D transpose)"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: "real, or complex for complex input"
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "any tensor producer with a supported real, integer, or complex dtype"
+      consumers:
+        - "any consumer accepting the same shape; integer producers see a promoted dtype"
+    representation:
+      rule_ids:
+        - elementwise_unary_same_shape
+        - tanhshrink_residual
+      notes: "Unary elementwise op equivalent to x - tanh(x). It is zero at the origin, odd, and grows linearly for large |x|. Integer input is promoted to float32."
+    witness:
+      inputs:
+        - "input: [-1, 0, 1] float32"
+      checks:
+        - "output is approximately [-0.2384, 0, 0.2384]"
+        - "output shape equals input shape"
+        - "output is zero at x=0"
+        - "output grows without bound for large |x|"
+        - "integer input returns float32"
+
+combination_notes:
+  - "Tanhshrink is x minus Tanh, so it is small near zero and approaches identity for large |x|."
+  - "It is shape-preserving and can sit between any compatible producer and consumer."
+  - "Unlike most bounded activations, its output is unbounded; a following clamp sees large magnitudes."
+  - "Integer input changes the dtype to float32, so downstream consumers must expect that promotion."
+
+open_questions:
+  - "CUDA, MPS, float8, integer dtypes other than int64, and quantized behavior not tested; only a CPU build was available."
+  - "Second-order gradients and functorch/vmap/torch.compile behavior not tested."
+  - "Complex autograd behavior was not tested; only the forward pass was verified for complex64."

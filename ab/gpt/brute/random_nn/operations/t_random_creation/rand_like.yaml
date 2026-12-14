@@ -1,0 +1,94 @@
+operation: torch.rand_like
+namespace: torch
+group: Random sampling
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.rand_like.html
+status: forward_operation
+
+forms:
+  - id: torch.rand_like/default
+    description: "Returns a tensor shaped like the input, filled with uniform [0, 1) samples with the input's layout and device by default."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "any dtype; values are not read"
+        rank: "any"
+        shape: "any"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "input dtype unless dtype is overridden; must resolve to a supported random dtype"
+        rank: "same as input"
+        shape: "same as input"
+    settings:
+      generator:
+        type: torch.Generator
+        default: "None (global default generator)"
+        requirement: "use an explicitly seeded generator; torch 2.12 supports generator on this like-form"
+      dtype:
+        type: torch.dtype
+        default: "None (input dtype)"
+      layout:
+        type: torch.layout
+        default: "None (input layout)"
+      device:
+        type: torch.device
+        default: "None (input device)"
+      requires_grad:
+        type: bool
+        default: false
+      memory_format:
+        type: torch.memory_format
+        default: torch.preserve_format
+      in_place_form:
+        value: "none for rand_like; torch.Tensor.uniform_ is a separate catalog name"
+      like_form:
+        value: "this form is the like-form of torch.rand"
+    shape_rules:
+      - "output shape equals input shape"
+      - "input values are not read; only shape, dtype, layout, device, and memory format are used"
+    dtype_rules:
+      - "default output dtype is the input dtype"
+      - "floating and complex input dtypes are supported"
+      - "integer and bool input dtypes fail unless dtype is overridden to floating or complex"
+    layout_rules:
+      - "default layout and memory format follow the input"
+      - "strided CPU tensors verified; other layouts and devices unverified"
+    effects:
+      alias: fresh
+      mutation: none
+      state: "generator state"
+      randomness: "seeded random"
+      mode: invariant
+      value_semantics: real
+      gradient: non-differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "any tensor used only as a shape/dtype/device/layout source"
+      consumers:
+        - "downstream consumers of the sampled values"
+    representation:
+      rule_ids:
+        - random_seeded_like
+        - uniform_unit_interval
+      notes: "Like-form. Record the seeded generator and any dtype/layout/device/memory_format overrides. Values of the input must not influence the result."
+    witness:
+      inputs:
+        - "input: float32[2, 3] filled with NaN"
+        - "generator: manual_seed(0)"
+      checks:
+        - "output shape is [2, 3], dtype float32, and device matches input"
+        - "all values are in [0, 1)"
+        - "same generator seed reproduces identical values regardless of input values"
+        - "input int64 raises"
+        - "dtype=float32 override succeeds for an int64 input"
+
+combination_notes:
+  - "Use an explicit generator; do not rely on global RNG consumption order."
+  - "The input is a metadata source only; no producer value dependency is created."
+  - "Override dtype when the input is integral or bool, because the default would be an unsupported random dtype."
+
+open_questions:
+  - "Exact CUDA and non-strided behavior is unverified on the installed torch 2.12.0+cpu build."

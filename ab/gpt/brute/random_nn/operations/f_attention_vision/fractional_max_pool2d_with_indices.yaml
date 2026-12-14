@@ -1,0 +1,179 @@
+operation: torch.nn.functional.fractional_max_pool2d_with_indices
+namespace: torch.nn.functional
+group: Source-only functional forms
+docs: https://github.com/pytorch/pytorch/blob/v2.12.0/torch/nn/functional.py#L439
+status: forward_operation
+
+forms:
+  - id: torch.nn.functional.fractional_max_pool2d_with_indices/random
+    description: "Source-only 2D fractional max pooling with internally generated random step samples; returns values and int64 indices."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "3 or 4"
+        shape: "(N, C, H_in, W_in) or unbatched (C, H_in, W_in)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "(N, C, H_out, W_out) or (C, H_out, W_out)"
+      - name: indices
+        kind: tensor
+        dtype: int64
+        rank: "same as output"
+        shape: "same shape as output; values index the flattened H_in*W_in spatial extent"
+    settings:
+      kernel_size:
+        type: "int or tuple[int, int]"
+        domain: "each entry >= 1 and <= the matching input extent"
+      output_size:
+        type: "int or tuple[int, int]"
+        default: null
+        domain: "mutually exclusive with output_ratio in the docs; an int means a square output"
+      output_ratio:
+        type: "tuple[float, float]"
+        default: null
+        domain: "(0, 1) per axis; a bare float raises TypeError (verified)"
+      return_indices:
+        type: bool
+        default: false
+        domain: "ignored by this function; both values return the (values, indices) tuple (verified)"
+    shape_rules:
+      - "input must be 3D unbatched or 4D batched (verified)"
+      - "exactly one of output_size and output_ratio is documented; the installed build accepted both and used output_size (verified)"
+      - "an int output_size applies to both spatial axes (verified)"
+      - "output_ratio is a 2-tuple and the output extent is floor(input_extent * ratio); ratio=(0.5,0.5) on 8x8 produced 4x4 (verified)"
+      - "output_size or ratio 0 is accepted and produces an empty spatial axis (verified for ratio 0.0)"
+      - "kernel and output extents must fit the input; with input 8 and kernel 3, output 5 worked and output 8 raised (verified); the exact closed-form bound is not documented (open question)"
+      - "indices are flattened offsets into H_in*W_in (verified)"
+    dtype_rules:
+      - "floating input; float32 verified on CPU"
+      - "indices are always int64"
+      - "float16 and bfloat16 were not probed for the input"
+    layout_rules:
+      - "strided, non-contiguous and channels-last inputs are accepted (verified)"
+      - "the last two axes are spatial; preceding axes are N and C"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: unseeded random
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: "random step samples and index values depend on the RNG/data; output shapes are static given the settings"
+      token_mixing: none
+    needs:
+      producers:
+        - "input with a legal fractional pooling geometry"
+      consumers:
+        - "index-only branch; unpool requires an exact geometry match but this is not the standard max_pool geometry"
+    representation:
+      rule_ids:
+        - fractional_max_pool_with_indices_2d
+        - fractional_pool_random_samples
+        - fractional_max_pool_indices_flat
+      notes: "This is a stochastic form: two calls on the same input differ. Reproducibility requires torch.manual_seed and a fixed call order, or the explicit_samples form."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 8, 8]; kernel_size=3; output_size=(5, 5); torch.manual_seed(0)"
+      checks:
+        - "output and indices shapes are both [2, 3, 5, 5]"
+        - "two unseeded calls differ"
+        - "two calls with the same seed produce identical output"
+        - "gradient reaches the input values"
+
+  - id: torch.nn.functional.fractional_max_pool2d_with_indices/explicit_samples
+    description: "Same 2D fractional max pooling with caller-provided random samples, making the result deterministic."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "3 or 4"
+        shape: "(N, C, H_in, W_in) or unbatched (C, H_in, W_in)"
+        required: true
+      - name: _random_samples
+        kind: tensor
+        dtype: "same as input"
+        rank: "3"
+        shape: "(N, C, 2)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "(N, C, H_out, W_out) or (C, H_out, W_out)"
+      - name: indices
+        kind: tensor
+        dtype: int64
+        rank: "same as output"
+        shape: "same shape as output"
+    settings:
+      kernel_size:
+        type: "int or tuple[int, int]"
+        domain: "each entry >= 1 and <= the matching input extent"
+      output_size:
+        type: "int or tuple[int, int]"
+        default: null
+        domain: "one of output_size or output_ratio is required (verified)"
+      output_ratio:
+        type: "tuple[float, float]"
+        default: null
+        domain: "(0, 1) per axis; a bare float raises TypeError"
+      return_indices:
+        type: bool
+        default: false
+        domain: "ignored; the tuple is always returned"
+    shape_rules:
+      - "identical geometry rules to the random form"
+      - "_random_samples must be (N, C, 2) for batched input or (1, C, 2) for unbatched input and match the input's C and dtype; a wrong last extent or dtype raises (verified)"
+      - "sample values are used as supplied and are not clipped to [0, 1) (verified)"
+      - "the same samples and input produce the same output (verified)"
+    dtype_rules:
+      - "input and _random_samples must share a floating dtype; float32 verified"
+      - "indices are always int64"
+    layout_rules:
+      - "same as the random form"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: "step offsets depend on the supplied samples and index values depend on the input; shapes are static"
+      token_mixing: none
+    needs:
+      producers:
+        - "input with a legal geometry and a (N, C, 2) sample tensor of the same dtype"
+      consumers:
+        - "same as the random form"
+    representation:
+      rule_ids:
+        - fractional_max_pool_with_indices_2d
+        - fractional_pool_explicit_samples
+        - fractional_max_pool_indices_flat
+      notes: "Use this form when the graph must be deterministic or replayable; the sample tensor becomes an explicit input port."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 8, 8]; kernel_size=3; output_size=(5, 5); _random_samples: float32[2, 3, 2] filled with 0.5"
+      checks:
+        - "output and indices shapes are both [2, 3, 5, 5]"
+        - "two calls with the same samples produce identical output"
+        - "a (2, 3, 3) sample tensor raises"
+
+combination_notes:
+  - "The docs say output_size and output_ratio are alternatives, but the installed build accepted both and preferred output_size; do not rely on the combination."
+  - "output_ratio must be a tuple; a scalar float is not accepted despite the docs' 'number or tuple' wording."
+  - "Fractional pooling uses a stochastic step size, so it is not a deterministic per-token op unless the explicit-samples form is used."
+  - "Indices are flattened over H*W; they are not compatible with max_unpool2d's fixed geometry unless the caller proves the geometry."
+
+open_questions:
+  - "The exact admissibility bound relating kernel_size, output_size and input extent is not documented; only boundary probes were done."
+  - "No generated docs page exists; the docs link points to the v2.12.0 source docstring."
+  - "float16/bfloat16 input and CUDA/MPS behavior were not tested."

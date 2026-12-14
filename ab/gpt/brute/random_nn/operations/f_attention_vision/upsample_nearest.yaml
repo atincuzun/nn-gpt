@@ -1,0 +1,81 @@
+operation: torch.nn.functional.upsample_nearest
+namespace: torch.nn.functional
+group: Vision functions
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.functional.upsample_nearest.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.functional.upsample_nearest/default
+    description: "Deprecated nearest-neighbour upsampling; equivalent to interpolate(mode='nearest')."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "floating or other dtype supported by nearest interpolation"
+        rank: "3, 4 or 5 in the installed build"
+        shape: "(N, C, *spatial) with spatial rank 1, 2 or 3"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "spatial axes multiplied by the scale or set by size"
+    settings:
+      size:
+        type: "int or tuple[int]"
+        default: null
+        domain: "exactly one of size or scale_factor; tuple length equals input.dim()-2"
+      scale_factor:
+        type: "int"
+        default: null
+        domain: "docs say integer; 2.12.0+cpu accepted 2.5 (verified)"
+    shape_rules:
+      - "docs say 4D or 5D input, but 2.12.0+cpu accepted a 3D input (verified)"
+      - "size int applies to every spatial axis; a tuple must have one entry per spatial axis"
+      - "size and scale_factor are mutually exclusive"
+      - "the effective interpolation is mode='nearest' with align_corners=False (verified)"
+      - "output spatial extents must be positive"
+    dtype_rules:
+      - "dtype is preserved; the underlying nearest kernel supports floating and uint8 inputs"
+      - "int64 was not probed through this wrapper"
+    layout_rules:
+      - "layout follows interpolate; strided and non-contiguous inputs are accepted"
+      - "output is a fresh tensor"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "3D, 4D or 5D tensor"
+      consumers:
+        - "same as interpolate"
+    representation:
+      rule_ids:
+        - upsample_nearest_alias
+        - upsample_nearest_scale
+      notes: "The docs restrict input rank and scale-factor type more than the installed build does. Encode the runtime-verified form and record the documentation divergence."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 8, 8]"
+        - "scale_factor=2"
+      checks:
+        - "output shape [2, 3, 16, 16]"
+        - "output equals F.interpolate(input, scale_factor=2, mode='nearest')"
+        - "a deprecation warning is emitted"
+
+combination_notes:
+  - "Prefer interpolate; this wrapper is legacy and its docs already lag the runtime."
+  - "nearest and nearest-exact are not the same algorithm; this wrapper maps to nearest, not nearest-exact."
+  - "A non-integer scale is undocumented but accepted at runtime; do not rely on it without a witness."
+
+open_questions:
+  - "The installed build accepted a 3D input and a float scale_factor, both contradicting the docs; which is normative for the registry?"
+  - "Non-integer scale-factor rounding was not characterized."
+  - "CUDA/MPS behavior and determinism were not tested."

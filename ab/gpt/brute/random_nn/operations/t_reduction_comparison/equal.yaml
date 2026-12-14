@@ -1,0 +1,71 @@
+operation: equal
+namespace: torch
+group: Comparison Ops
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.equal.html
+status: forward_operation
+forms:
+- id: torch.equal/pair
+  description: Returns a Python bool indicating whether two tensors have the same size and all elements equal.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: any dtype
+    rank: '>= 0'
+    shape: same size as other
+    required: true
+  - name: other
+    kind: tensor
+    dtype: any dtype
+    rank: '>= 0'
+    shape: same size as input
+    required: true
+  outputs:
+  - name: output
+    kind: python_bool
+    dtype: bool
+    rank: n/a
+    shape: '[]'
+  settings: {}
+  shape_rules:
+  - Both inputs must have the same shape; a mismatch returns False
+  - The result is a single Python bool
+  dtype_rules:
+  - Dtypes are not compared; tensors with the same values but different dtypes can compare equal
+  - Tensors containing NaN are never equal, even to themselves
+  layout_rules:
+  - any strided layout accepted
+  effects:
+    alias: not_applicable
+    mutation: none
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: mask
+    gradient: non-differentiable
+    data_dependent: scalar boolean depends on every element
+    token_mixing: sequence-wide
+  needs:
+    producers:
+    - two tensors with identical shapes
+    consumers:
+    - Python bool, not a tensor
+  representation:
+    rule_ids:
+    - comparison_equal
+    notes: Record the dtype-insensitive comparison and the NaN-never-equal rule.
+  witness:
+    inputs:
+    - 'input: int64[2] = [1,2]'
+    - 'other: float32[2] = [1,2]'
+    checks:
+    - returns True despite the dtype mismatch
+    - nan vs nan returns False
+    - shape mismatch returns False
+combination_notes:
+- Returns a Python bool, not a tensor
+- Dtype is ignored during comparison
+- NaN never compares equal
+- Shape mismatch returns False rather than broadcasting
+open_questions:
+- The docs do not state shape-mismatch behavior for all versions; 2.12 CPU returns False
+- Complex dtype-insensitive behavior was not exhaustively checked

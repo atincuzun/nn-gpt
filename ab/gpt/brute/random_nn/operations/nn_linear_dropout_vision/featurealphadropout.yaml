@@ -1,0 +1,201 @@
+operation: torch.nn.FeatureAlphaDropout
+namespace: torch.nn
+group: Dropout Layers
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.FeatureAlphaDropout.html
+status: forward_operation
+
+lazy_form:
+  status: none
+  module: null
+  reason: "No lazy variant exists; FeatureAlphaDropout has no parameters or input-size state."
+
+forms:
+  - id: torch.nn.FeatureAlphaDropout/train
+    description: "Training-mode channel alpha dropout: each (sample, channel) feature map is masked with probability p and affinely rescaled with the SELU alpha-prime constants."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: ">= 2"
+        shape: "(N, C, ...) with channel axis 1"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "same as input"
+        shape: "same as input"
+    settings:
+      p:
+        type: float
+        default: 0.5
+        domain: "0 <= p <= 1; values outside this range raise at construction"
+      inplace:
+        type: bool
+        default: false
+        domain: "false in this form"
+    shape_rules:
+      - "channel axis is axis 1 for every accepted rank"
+      - "all axes from 2 onward are treated as the per-channel spatial block"
+      - "output shape equals input shape"
+      - "rank 1 is rejected"
+    dtype_rules:
+      - "float16, bfloat16, float32 and float64 verified on CPU"
+      - "integer, bool and complex inputs rejected"
+    layout_rules:
+      - "any strided layout accepted; a fresh output is returned"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: seeded random
+      mode: train-only
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "tensor with the feature map on axis 1"
+      consumers:
+        - "any consumer accepting the same shape and dtype"
+    representation:
+      rule_ids:
+        - featurealphadropout_channel_train
+        - alphadropout_selu_affine
+      notes: "Verified behavior is channel-wise on axis 1 with the remaining axes broadcast as one feature map. The docs name only 5D and 4D shapes, but 2D and 3D inputs also execute with the same axis-1 rule."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 4, 5, 6] ones"
+        - "torch.manual_seed(0)"
+      checks:
+        - "output shape [2, 3, 4, 5, 6]"
+        - "for every (n, c), all values on axes 2..4 are identical in training"
+        - "p=1 on an all-ones input returns all zeros"
+        - "same seed and shape reproduce the same mask"
+        - "gradient reaches the input"
+
+  - id: torch.nn.FeatureAlphaDropout/eval
+    description: "Evaluation-mode feature alpha dropout is the identity."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: ">= 2"
+        shape: "(N, C, ...) with channel axis 1"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "same as input"
+        shape: "same as input"
+    settings:
+      p:
+        type: float
+        default: 0.5
+        domain: "0 <= p <= 1; ignored in this form"
+      inplace:
+        type: bool
+        default: false
+        domain: "either value; inplace has no effect in eval"
+    shape_rules:
+      - "output shape equals input shape"
+    dtype_rules:
+      - "same as the train form"
+    layout_rules:
+      - "returns the input tensor object; storage and strides are unchanged"
+    effects:
+      alias: alias of an input
+      mutation: none
+      state: none
+      randomness: none
+      mode: eval-only
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "tensor with the feature map on axis 1"
+      consumers:
+        - "any consumer accepting the same shape and dtype"
+    representation:
+      rule_ids:
+        - dropout_eval_identity
+      notes: "Select only when module.training is false."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 4, 5]"
+      checks:
+        - "output is the same object as input"
+        - "output equals input elementwise"
+        - "p=1 still returns the input unchanged"
+
+  - id: torch.nn.FeatureAlphaDropout/train_inplace
+    description: "Training-mode feature alpha dropout that writes into the caller's input storage."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: ">= 2"
+        shape: "(N, C, ...) with channel axis 1"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "same as input"
+        shape: "same as input"
+    settings:
+      p:
+        type: float
+        default: 0.5
+        domain: "0 <= p <= 1"
+      inplace:
+        type: bool
+        default: true
+        domain: "true in this form"
+    shape_rules:
+      - "same as the train form"
+    dtype_rules:
+      - "same as the train form"
+    layout_rules:
+      - "output is the input tensor object"
+    effects:
+      alias: alias of an input
+      mutation: "in-place on owned storage"
+      state: none
+      randomness: seeded random
+      mode: train-only
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "writable non-leaf tensor when it requires grad"
+      consumers:
+        - "no other consumer may rely on the pre-dropout input values"
+    representation:
+      rule_ids:
+        - featurealphadropout_channel_train
+        - inplace_mutates_input
+      notes: "Fails on a leaf tensor that requires grad."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 4, 5], requires_grad=false"
+      checks:
+        - "returned tensor is the same object as input"
+        - "input values equal the feature-alpha-dropout result after the call"
+
+combination_notes:
+  - "The mask is channel-wise on axis 1 and constant over all trailing axes; a channel permutation changes which feature map is dropped."
+  - "The module docs describe 5D batched and 4D unbatched shapes, but the installed implementation uses axis 1 as channels for every rank; a 4D (C,D,H,W) input is therefore not interpreted with channel axis 0."
+  - "Training needs a recorded seed; evaluation is the identity and consumes no RNG."
+  - "Pair with SELU-normalized activations when the self-normalizing property is required."
+
+open_questions:
+  - "High risk: the documented 4D unbatched (C,D,H,W) form conflicts with observed axis-1 channel behavior; do not rely on unbatched 4D until the intended semantics are confirmed."
+  - "2D and 3D inputs execute but are not documented; their long-term support is unknown."
+  - "CUDA, MPS, float8 and torch.compile behavior not tested; only torch 2.12.0+cpu was available."

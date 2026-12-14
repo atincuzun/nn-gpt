@@ -1,0 +1,87 @@
+operation: torch.linalg.slogdet
+namespace: torch.linalg
+group: torch.linalg
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.linalg.slogdet.html
+status: forward_operation
+
+forms:
+  - id: torch.linalg.slogdet/default
+    description: "Sign and log-absolute determinant of each square matrix, returned as a two-tensor tuple."
+    inputs:
+      - name: A
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "(*, n, n)"
+        required: true
+    outputs:
+      - name: sign
+        kind: tensor
+        dtype: same as A
+        rank: "same as batch dimensions"
+        shape: "(*)"
+      - name: logabsdet
+        kind: tensor
+        dtype: "real dtype corresponding to A"
+        rank: "same as batch dimensions"
+        shape: "(*)"
+    settings:
+      out:
+        type: "tuple of two tensors or None"
+        default: null
+        domain: "optional destinations for sign and logabsdet"
+    shape_rules:
+      - "last two axes must be equal"
+      - "both outputs have shape A.shape[:-2]"
+      - "a singular matrix returns sign=0 and logabsdet=-inf; a 0x0 matrix returns sign=1 and logabsdet=0 in the probe"
+      - "no documented maximum n; cost is O(n^3) per matrix"
+    dtype_rules:
+      - "float32, float64, complex64 and complex128 verified on CPU"
+      - "sign keeps the input dtype; for complex input it is a complex phase"
+      - "logabsdet is always real"
+      - "float16 and bfloat16 are rejected with a low-precision error"
+    layout_rules:
+      - "dense strided input"
+    effects:
+      alias: fresh
+      mutation: "out= destination when out is provided; otherwise none"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: "sign is real or complex following A; logabsdet is real"
+      gradient: differentiable
+      data_dependent: "values depend on the determinant; singular inputs produce (0, -inf) rather than an error"
+      token_mixing: none
+    needs:
+      producers:
+        - "square matrix of a supported floating or complex dtype"
+      consumers:
+        - "consumers of a log-volume, or determinant reconstruction as sign * exp(logabsdet)"
+    representation:
+      rule_ids:
+        - slogdet_tuple
+        - slogdet_singular_values
+        - slogdet_complex_sign
+      notes: "The tuple order is (sign, logabsdet). For complex input sign is a unit-modulus complex phase, so it must not be treated as a real sign. Singular matrices are a value case, not an exception."
+    witness:
+      inputs:
+        - "A: float32[3, 3]"
+        - "S: float32[2, 2] equal to [[1, 2], [2, 4]]"
+        - "C: complex128[2, 2]"
+      checks:
+        - "outputs have shape [3] for A"
+        - "sign * exp(logabsdet) is close to det(A)"
+        - "the singular matrix returns sign=0 and logabsdet=-inf"
+        - "complex input returns a complex sign and a real logabsdet"
+        - "gradient reaches A"
+
+combination_notes:
+  - "A downstream determinant reconstruction must keep the sign's dtype; a complex sign cannot be compared with a real scalar without a cast."
+  - "logabsdet = -inf is a valid singular result, not a failure code."
+  - "Use slogdet rather than log(det(A)) for numerical stability."
+  - "Matrix axes must lie inside one token; a sequence-axis matrix is token mixing."
+
+open_questions:
+  - "The 0x0 convention (sign=1, logabsdet=0) was probed but is undocumented."
+  - "Only torch 2.12.0+cpu was probed; CUDA, MPS, float8 and sparse behavior were not tested."
+  - "Second-order gradients and torch.compile/vmap behavior were not tested."

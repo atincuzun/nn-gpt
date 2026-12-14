@@ -1,0 +1,84 @@
+operation: torch.nn.ChannelShuffle
+namespace: torch.nn
+group: Shuffle Layers
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.ChannelShuffle.html
+status: forward_operation
+
+lazy_form:
+  status: none
+  module: null
+  reason: "No lazy variant exists; ChannelShuffle has no parameters and only a fixed group count."
+
+forms:
+  - id: torch.nn.ChannelShuffle/default
+    description: "Divides channel axis 1 into groups and interleaves the groups, returning the original tensor shape with permuted channels."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: any
+        rank: ">= 3"
+        shape: "(N, C, *) with C divisible by groups"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "same as input"
+        shape: "(N, C, *)"
+    settings:
+      groups:
+        type: int
+        default: "required"
+        domain: ">= 1; zero and negative values raise"
+    shape_rules:
+      - "channel axis is axis 1, not the third-from-last axis"
+      - "input must have more than 2 dimensions; rank-2 inputs are rejected"
+      - "channel count must be divisible by groups"
+      - "all spatial axes are preserved exactly; output shape equals input shape"
+      - "the operation reshapes channels to (N, C/groups, groups, *) and interleaves the group axis"
+    dtype_rules:
+      - "dtype is preserved; float, integer, bool and complex verified on CPU"
+      - "gradient exists only for floating and complex dtypes that support autograd"
+    layout_rules:
+      - "any strided layout accepted; a fresh output is returned"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: other
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "tensor with more than two dimensions and channel count divisible by groups"
+      consumers:
+        - "consumers accepting the same shape and dtype but a different channel order"
+    representation:
+      rule_ids:
+        - channelshuffle_axis1_groups
+        - channelshuffle_divisibility
+      notes: "Bind groups at construction. Channel count is unchanged; only the order changes."
+    witness:
+      inputs:
+        - "input: float32[1, 4, 2, 2] with channels [1..4] as in the docs"
+        - "groups=2"
+      checks:
+        - "output shape [1, 4, 2, 2]"
+        - "channel order becomes channels 0, 2, 1, 3"
+        - "channel count not divisible by groups raises RuntimeError"
+        - "rank-2 input raises"
+        - "groups=0 raises"
+        - "gradient reaches the input"
+
+combination_notes:
+  - "The channel axis is fixed at axis 1; an unbatched (C,H,W) tensor has no supported ChannelShuffle form in torch 2.12.0+cpu."
+  - "A producer must supply channels divisible by groups; group convolution output is a natural producer when the group counts match."
+  - "Spatial and channel counts are unchanged, so downstream shape checks pass, but channel identity and fixed per-channel weights are invalidated."
+  - "ChannelShuffle never mixes tokens; each token's channels are permuted independently."
+
+open_questions:
+  - "CUDA, MPS, channels_last and float8 behavior not tested; only torch 2.12.0+cpu was available."
+  - "No unbatched (C,H,W) form exists; whether axis 0 should ever be treated as channels is not defined by the 2.12 docs."

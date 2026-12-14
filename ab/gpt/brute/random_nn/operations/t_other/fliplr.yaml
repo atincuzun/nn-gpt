@@ -1,0 +1,60 @@
+operation: torch.fliplr
+namespace: torch
+group: Other Operations
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.fliplr.html
+status: forward_operation
+
+forms:
+  - id: torch.fliplr/default
+    description: "Reverses the order of columns (dimension 1)."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "any"
+        rank: ">= 2"
+        shape: "[..., r, c]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "same as input"
+    settings: {}
+    shape_rules:
+      - "input must have at least 2 dimensions; 1-D input raises RuntimeError"
+      - "dimension 1 is reversed; all other dimensions are unchanged"
+    dtype_rules:
+      - "dtype is preserved; any dtype including complex is supported"
+    layout_rules:
+      - "fresh copy"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: "sequence-wide along dimension 1"
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - fliplr_rule
+      notes: "Equivalent to torch.flip(input, [1])."
+    witness:
+      inputs:
+        - "input: int64[2, 3] = [[1, 2, 3], [4, 5, 6]]"
+      checks:
+        - "output shape [2, 3]"
+        - "columns reversed: [[3, 2, 1], [6, 5, 4]]"
+        - "1-D input raises RuntimeError"
+
+combination_notes:
+  - "The behavior is fixed to dimension 1; batched tensors must place columns at that axis."
+  - "No out= overload is exposed."
+
+open_questions: []

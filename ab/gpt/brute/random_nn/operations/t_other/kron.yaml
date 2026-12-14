@@ -1,0 +1,72 @@
+operation: torch.kron
+namespace: torch
+group: Other Operations
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.kron.html
+status: forward_operation
+
+forms:
+  - id: torch.kron/default
+    description: "Kronecker product of two tensors, with lower-rank inputs unsqueezed on the left."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "numeric, bool, or complex"
+        rank: ">= 0"
+        shape: "[a_0, ..., a_n]"
+        required: true
+      - name: other
+        kind: tensor
+        dtype: "numeric, bool, or complex; dtypes promote"
+        rank: ">= 0"
+        shape: "[b_0, ..., b_n]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "promoted dtype"
+        rank: "max(rank(input), rank(other))"
+        shape: "[a_0 * b_0, ..., a_n * b_n]"
+    settings:
+      out:
+        type: "tensor or None"
+        default: null
+    shape_rules:
+      - "the lower-rank operand is left-unsqueezed until both ranks match"
+      - "each output dimension is the product of the corresponding input dimensions"
+      - "no broadcasting is performed"
+    dtype_rules:
+      - "real dtypes promote; bool and complex are supported"
+    layout_rules:
+      - "strided; fresh output unless out= is provided"
+    effects:
+      alias: fresh
+      mutation: "none (out= destination when out is provided)"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - kron_shape
+      notes: "For matrices this is the standard block Kronecker product; the general rule multiplies each pair of axes. Verified 1-D with 2-D promotes the 1-D operand to [1, n]."
+    witness:
+      inputs:
+        - "input: float32[2, 3], other: float32[4, 5]"
+      checks:
+        - "output shape [8, 15]"
+        - "output requires grad when input does"
+        - "kron(float32[3], float32[4]) gives [12]"
+        - "kron(float32[2], float32[4, 5]) gives [4, 15]"
+        - "bool inputs produce bool output"
+
+combination_notes:
+  - "Output size is the elementwise product of input sizes, so it grows multiplicatively and can blow up quickly."
+  - "out= is rejected when inputs require grad."
+
+open_questions: []

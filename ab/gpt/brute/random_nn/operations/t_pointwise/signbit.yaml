@@ -1,0 +1,128 @@
+operation: torch.signbit
+namespace: torch
+group: Pointwise Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.signbit.html
+status: forward_operation
+value_domain:
+  - True when the sign bit is set, including -0; bool input returns false.
+index_mask:
+  - No index or mask inputs; the bool output is a mask and can feed where or masked_select.
+forms:
+  - id: torch.signbit/tensor
+    description: Returns a boolean mask indicating whether the sign bit is set.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: bool, int or float
+        rank: '>= 0'
+        shape: any
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: bool
+        rank: '>= 0'
+        shape: same as input
+    settings: {}
+    shape_rules:
+      - output shape equals input shape
+      - rank 0 and empty tensors are accepted
+    dtype_rules:
+      - Returns bool for every real numeric input, including bool.
+      - Integer and floating inputs are accepted; output is always bool.
+      - complex inputs are rejected.
+    layout_rules:
+      - any strided CPU layout is accepted
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: mask
+      gradient: non-differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - producer must supply a tensor of a dtype accepted by dtype_rules
+      consumers:
+        - consumer must accept the promoted result dtype
+        - mask consumer must align shapes before where or masked_select
+    representation:
+      rule_ids:
+        - signbit_mask
+        - bool_output
+        - no_index_or_mask
+      notes: Bool mask output; not differentiable. No index or mask inputs.
+    witness:
+      inputs:
+        - 'input: float32[4]'
+      checks:
+        - output dtype bool
+        - -0.0 -> True
+        - 1.0 -> False
+  - id: torch.signbit/out
+    description: 'out= form: returns a boolean mask indicating whether the sign bit is set.'
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: bool, int or float
+        rank: '>= 0'
+        shape: any
+        required: true
+      - name: out
+        kind: tensor
+        dtype: preallocated bool tensor
+        rank: '>= 0'
+        shape: same as input
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: bool
+        rank: '>= 0'
+        shape: same as out
+    settings: {}
+    shape_rules:
+      - out shape must equal input shape
+    dtype_rules:
+      - out must have dtype bool; integer out raises.
+      - Returns bool for every real numeric input, including bool.
+      - Integer and floating inputs are accepted; output is always bool.
+      - complex inputs are rejected.
+    layout_rules:
+      - out must be writable bool storage
+    effects:
+      alias: alias of out
+      mutation: out= destination
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: mask
+      gradient: non-differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - out must be fresh or graph-owned and must not alias an input
+      consumers:
+        - consume out, not the input, as the result
+        - mask consumer must align shapes before where or masked_select
+    representation:
+      rule_ids:
+        - out_destination
+        - signbit_mask
+        - out_no_alias
+      notes: out must be bool; integer out raises.
+    witness:
+      inputs:
+        - 'input: float32[4]'
+        - 'out: bool[4]'
+      checks:
+        - out dtype bool
+        - -0.0 -> True
+        - integer out raises
+combination_notes: []
+open_questions:
+  - Sign-bit behavior for NaN payloads was not exhaustively checked.

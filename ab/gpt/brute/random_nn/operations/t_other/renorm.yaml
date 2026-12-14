@@ -1,0 +1,77 @@
+operation: torch.renorm
+namespace: torch
+group: Other Operations
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.renorm.html
+status: forward_operation
+
+forms:
+  - id: torch.renorm/default
+    description: "Rescales sub-tensors along a dimension so their p-norm does not exceed maxnorm."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "floating point or complex"
+        rank: ">= 1"
+        shape: "[...]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "same as input"
+    settings:
+      p:
+        type: "float scalar"
+        domain: "norm power; standard values are positive reals and inf"
+      dim:
+        type: int
+        domain: "valid dimension"
+      maxnorm:
+        type: "float scalar"
+        domain: ">= 0"
+      out:
+        type: "tensor or None"
+        default: null
+    shape_rules:
+      - "output shape always equals input shape"
+      - "each sub-tensor sliced along dim is normalized independently"
+    dtype_rules:
+      - "floating point and complex inputs are supported"
+      - "integer and bool inputs raise RuntimeError from the underlying vector_norm"
+    layout_rules:
+      - "strided; fresh output unless out= is provided"
+    effects:
+      alias: fresh
+      mutation: "none (out= destination when out is provided)"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: sequence-wide
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - renorm_rule
+      notes: "Sub-tensors whose p-norm is at or below maxnorm are left unchanged; zero sub-tensors remain zero. Negative maxnorm raises RuntimeError."
+    witness:
+      inputs:
+        - "input: float32[3, 3] with rows of norm 3, 6, 9, p: 1, dim: 0, maxnorm: 5"
+      checks:
+        - "output shape [3, 3]"
+        - "rows with norm <= 5 are unchanged"
+        - "rows above 5 are scaled to norm 5"
+        - "maxnorm=-1 raises RuntimeError"
+        - "int64 input raises RuntimeError"
+
+combination_notes:
+  - "The normalization couples all positions along dim, so a token-axis renorm is sequence-wide."
+  - "out= is rejected when the input requires grad."
+  - "For complex input the norm is taken over complex magnitudes."
+
+open_questions:
+  - "Support for p=0, negative p, and non-integer p beyond the norm implementation is unverified."

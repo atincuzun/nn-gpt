@@ -1,0 +1,182 @@
+operation: torch.nn.LSTMCell
+namespace: torch.nn
+group: Recurrent Layers
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.nn.LSTMCell.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.LSTMCell/batched
+    description: "One LSTM step over a batch of tokens, returning the next hidden and cell states."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "2"
+        shape: "(N, input_size)"
+        required: true
+      - name: h_0
+        kind: tensor
+        dtype: float
+        rank: "2"
+        shape: "(N, hidden_size)"
+        required: false
+      - name: c_0
+        kind: tensor
+        dtype: float
+        rank: "2"
+        shape: "(N, hidden_size)"
+        required: false
+    outputs:
+      - name: h_1
+        kind: tensor
+        dtype: float
+        rank: "2"
+        shape: "(N, hidden_size)"
+      - name: c_1
+        kind: tensor
+        dtype: float
+        rank: "2"
+        shape: "(N, hidden_size)"
+    settings:
+      input_size:
+        type: int
+        domain: ">= 1"
+      hidden_size:
+        type: int
+        domain: ">= 1"
+      bias:
+        type: bool
+        default: true
+    shape_rules:
+      - "input rank must be 2"
+      - "last input axis must equal input_size"
+      - "h_0 and c_0 default to zeros and must have last axis hidden_size"
+      - "no sequence axis is accepted; 3D input raises ValueError (verified)"
+      - "both outputs have rank 2 and last axis hidden_size"
+    dtype_rules:
+      - "input, h_0, c_0, and parameters must share dtype and device"
+      - "floating point only; integer input raises ValueError"
+      - "float32, float64, float16, and bfloat16 verified on CPU in torch 2.12.0+cpu"
+      - "weight_ih and weight_hh have leading axis 4*hidden_size"
+    layout_rules:
+      - "any strided 2D layout accepted; non-contiguous input verified on CPU"
+      - "both outputs are fresh contiguous tensors"
+    effects:
+      alias: fresh
+      mutation: none
+      state:
+        - "parameters: weight_ih, weight_hh, bias_ih, bias_hh"
+        - "h_0 and c_0 are inputs, not persistent buffers"
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "input last axis equals input_size"
+        - "h_0 and c_0 last axis equal hidden_size"
+      consumers:
+        - "h_1 and c_1 can feed the next cell step"
+    representation:
+      rule_ids:
+        - lstm_cell_batched
+        - lstm_cell_state_pair
+      notes: "Encode as a per-token operation with a two-tensor state; one invocation equals one LSTM step."
+    witness:
+      inputs:
+        - "input: float32[2, 4]; h_0: float32[2, 5]; c_0: float32[2, 5]; LSTMCell(4, 5)"
+      checks:
+        - "h_1 shape [2, 5]"
+        - "c_1 shape [2, 5]"
+        - "both outputs are finite"
+        - "gradient reaches weight_ih and weight_hh"
+
+  - id: torch.nn.LSTMCell/unbatched
+    description: "One LSTM step over a single token."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "1"
+        shape: "(input_size)"
+        required: true
+      - name: h_0
+        kind: tensor
+        dtype: float
+        rank: "1"
+        shape: "(hidden_size)"
+        required: false
+      - name: c_0
+        kind: tensor
+        dtype: float
+        rank: "1"
+        shape: "(hidden_size)"
+        required: false
+    outputs:
+      - name: h_1
+        kind: tensor
+        dtype: float
+        rank: "1"
+        shape: "(hidden_size)"
+      - name: c_1
+        kind: tensor
+        dtype: float
+        rank: "1"
+        shape: "(hidden_size)"
+    settings:
+      input_size:
+        type: int
+        domain: ">= 1"
+      hidden_size:
+        type: int
+        domain: ">= 1"
+      bias:
+        type: bool
+        default: true
+    shape_rules:
+      - "input rank must be 1"
+      - "h_0 and c_0 default to zeros and must have length hidden_size"
+      - "both outputs have rank 1 with length hidden_size"
+    dtype_rules:
+      - "same dtype/device rules as the batched form"
+    layout_rules:
+      - "any strided 1D layout accepted"
+    effects:
+      alias: fresh
+      mutation: none
+      state:
+        - "parameters: weight_ih, weight_hh, bias_ih, bias_hh"
+        - "h_0 and c_0 are inputs, not persistent buffers"
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "input length equals input_size"
+      consumers:
+        - "h_1 and c_1 can feed the next cell step"
+    representation:
+      rule_ids:
+        - lstm_cell_unbatched
+      notes: "The 1D form is separate because the docs list both (batch, hidden_size) and (hidden_size) shapes."
+    witness:
+      inputs:
+        - "input: float32[4]; LSTMCell(4, 5)"
+      checks:
+        - "h_1 shape [5]"
+        - "c_1 shape [5]"
+        - "both outputs are finite"
+
+combination_notes:
+  - "This operation mixes no tokens; sequence-level behavior is built by feeding (h_1, c_1) back as (h_0, c_0)."
+  - "Input rank and state rank must match: 1D with 1D, 2D with 2D."
+  - "3D input is rejected, so a sequence axis must be looped outside the cell."
+  - "The output is a tuple; consumers must not treat it as a single tensor."
+
+open_questions:
+  - "No unrestricted-shape behavior remains: only 1D and 2D inputs were accepted in torch 2.12.0+cpu."

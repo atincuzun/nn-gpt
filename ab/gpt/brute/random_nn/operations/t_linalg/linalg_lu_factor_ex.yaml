@@ -1,0 +1,100 @@
+operation: torch.linalg.lu_factor_ex
+namespace: torch.linalg
+group: torch.linalg
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.linalg.lu_factor_ex.html
+status: forward_operation
+
+forms:
+  - id: torch.linalg.lu_factor_ex/default
+    description: "Compact LU factorization with partial pivoting that also returns the getrf info code and skips error checks unless check_errors is true."
+    inputs:
+      - name: A
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "(*, m, n)"
+        required: true
+    outputs:
+      - name: LU
+        kind: tensor
+        dtype: same as A
+        rank: "same as A"
+        shape: "(*, m, n)"
+      - name: pivots
+        kind: tensor
+        dtype: int32
+        rank: "same as A's batch dimensions plus 1"
+        shape: "(*, k) with k = min(m, n)"
+      - name: info
+        kind: tensor
+        dtype: int32
+        rank: "same as A's batch dimensions"
+        shape: "(*)"
+    settings:
+      pivot:
+        type: bool
+        default: true
+        domain: "true; false is not supported on CPU"
+      check_errors:
+        type: bool
+        default: false
+        domain: "true raises when any info entry is positive"
+      out:
+        type: "tuple of three tensors or None"
+        default: null
+        domain: "optional destinations for LU, pivots and info"
+    shape_rules:
+      - "LU has the same shape as A"
+      - "pivots has shape (*, min(m, n)); info has shape (*)"
+      - "pivots are 1-indexed"
+      - "no documented maximum size; cost is O(m n min(m, n)) per matrix"
+    dtype_rules:
+      - "float32, float64, complex64 and complex128 verified on CPU"
+      - "pivots and info are int32"
+      - "float16 and bfloat16 rejected on CPU"
+    layout_rules:
+      - "dense strided input"
+    effects:
+      alias: fresh
+      mutation: "out= destination when out is provided; otherwise none"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: "LU is real or complex following A; pivots and info are index/status counts"
+      gradient: "differentiable through LU when A is full rank; pivots and info are non-differentiable"
+      data_dependent: "info and pivots depend on A; output shapes are static"
+      token_mixing: none
+    needs:
+      producers:
+        - "any matrix of a supported floating or complex dtype"
+      consumers:
+        - "torch.linalg.lu_solve when info is zero"
+        - "control logic that branches on info"
+    representation:
+      rule_ids:
+        - lu_factor_ex_info_semantics
+        - lu_factor_ex_pivot_layout
+        - lu_factor_ex_check_errors
+      notes: "info is the getrf code: zero on success, a positive integer identifying a zero pivot on failure. Default check_errors=false returns the factor and info without raising, which is the only way to inspect a failed factorization."
+    witness:
+      inputs:
+        - "A: float32[2, 3, 4]"
+        - "S: float32[2, 2] equal to [[1, 2], [2, 4]]"
+      checks:
+        - "LU [2, 3, 4], pivots [2, 3] int32, info [2] int32"
+        - "successful factor has info=0"
+        - "the singular matrix returns info=2 without raising"
+        - "check_errors=true raises RuntimeError"
+        - "gradient reaches A through LU"
+
+combination_notes:
+  - "lu_solve requires the exact int32 pivots returned here."
+  - "If info is positive, LU is not a valid factorization for solving; gate the consumer on info == 0."
+  - "The docs mark this function experimental."
+  - "pivot=false is unavailable on CPU even in this form."
+  - "Matrix axes must lie inside one token; a sequence-axis matrix is token mixing."
+
+open_questions:
+  - "The docs mark this function experimental."
+  - "The getrf info meaning for rectangular matrices and for batches with multiple failures was not independently characterized."
+  - "Only torch 2.12.0+cpu was probed; CUDA synchronization, MPS and float8 behavior were not tested."

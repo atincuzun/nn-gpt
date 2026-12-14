@@ -1,0 +1,63 @@
+operation: torch.resolve_conj
+namespace: torch
+group: Other Operations
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.resolve_conj.html
+status: forward_operation
+
+forms:
+  - id: torch.resolve_conj/default
+    description: "Materializes the conjugate bit, returning a non-conjugate tensor."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "complex (real inputs are accepted and returned unchanged)"
+        rank: ">= 0"
+        shape: "[...]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "same as input"
+    settings: {}
+    shape_rules:
+      - "output shape always equals input shape"
+    dtype_rules:
+      - "dtype is preserved"
+      - "the output always has is_conj() == False"
+      - "only the conjugate bit is resolved; a negative bit, if present, is preserved"
+    layout_rules:
+      - "returns the input object itself when the conjugate bit is not set; otherwise returns a fresh materialized tensor"
+    effects:
+      alias: "alias of the input when is_conj is false; fresh copy when is_conj is true"
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: complex
+      gradient: differentiable
+      data_dependent: "behavior depends on the conjugate-bit metadata, not on tensor values"
+      token_mixing: none
+    needs:
+      producers:
+        - "conjugate view such as x.conj()"
+      consumers: []
+    representation:
+      rule_ids:
+        - resolve_conj_rule
+      notes: "View/metadata op. The conjugate bit is otherwise transparent to value semantics but changes aliasing and some downstream fast paths."
+    witness:
+      inputs:
+        - "input: complex64[2, 2] with is_conj() == true"
+      checks:
+        - "output shape [2, 2]"
+        - "output.is_conj() is false"
+        - "output data_ptr differs from input data_ptr"
+        - "torch.resolve_conj(plain_tensor) returns the same object"
+
+combination_notes:
+  - "Resolve the conjugate bit before operations that cannot handle conjugate views or that require physical complex storage."
+  - "resolve_conj does not clear the negative bit; use resolve_neg for that."
+
+open_questions: []

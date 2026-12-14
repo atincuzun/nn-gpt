@@ -1,0 +1,86 @@
+operation: torch.nn.UpsamplingBilinear2d
+namespace: torch.nn
+group: Vision Layers
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.UpsamplingBilinear2d.html
+status: forward_operation
+
+lazy_form:
+  status: none
+  module: null
+  reason: "No lazy variant exists; UpsamplingBilinear2d is a deprecated wrapper around Upsample with mode='bilinear' and align_corners=True."
+
+forms:
+  - id: torch.nn.UpsamplingBilinear2d/default
+    description: "Deprecated rank-4 bilinear upsampling with align_corners fixed to true and an explicit size or scale factor."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "4"
+        shape: "(N, C, H, W)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "4"
+        shape: "(N, C, H_out, W_out)"
+    settings:
+      size:
+        type: "int or tuple[int, int] or None"
+        default: "none"
+        domain: "exactly one of size and scale_factor must be set"
+      scale_factor:
+        type: "float or tuple[float, float] or None"
+        default: "none"
+        domain: "positive; exactly one of size and scale_factor must be set"
+    shape_rules:
+      - "output H and W equal size when size is given"
+      - "otherwise output H = floor(H * scale_factor) and W = floor(W * scale_factor)"
+      - "channel count and batch size are unchanged"
+      - "rank 3 and rank 5 inputs are rejected for bilinear mode"
+    dtype_rules:
+      - "float16, bfloat16, float32 and float64 verified on CPU"
+      - "integer, bool and complex inputs rejected"
+    layout_rules:
+      - "any strided layout accepted; a fresh output is returned"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "rank-4 NCHW tensor"
+      consumers:
+        - "consumers expecting the enlarged H and W"
+    representation:
+      rule_ids:
+        - upsamplingbilinear2d_deprecated
+        - upsample_floor_scale
+        - upsample_align_corners
+      notes: "Equivalent to interpolate(mode='bilinear', align_corners=True). align_corners is not configurable in this wrapper."
+    witness:
+      inputs:
+        - "input: float32[1, 1, 2, 2] containing [[1,2],[3,4]]"
+        - "scale_factor=2"
+      checks:
+        - "output shape [1, 1, 4, 4]"
+        - "output matches the documented align_corners=true values 1.0, 1.3333, 1.6667, 2.0"
+        - "size=(6, 8) gives exactly [1, 1, 6, 8]"
+        - "gradient reaches the input"
+
+combination_notes:
+  - "This is a deprecated spelling of Upsample(mode='bilinear', align_corners=True); prefer the Upsample form for new wiring."
+  - "align_corners is fixed true, so output values depend on the input size; it is not interchangeable with default bilinear upsampling."
+  - "Spatial sizes change but channels and batch size do not."
+  - "There is no recompute_scale_factor setting in this wrapper."
+
+open_questions:
+  - "The class is deprecated; removal timing in a future PyTorch release is unknown."
+  - "CUDA, MPS, channels_last and float8 behavior not tested; only torch 2.12.0+cpu was available."

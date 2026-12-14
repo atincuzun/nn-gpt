@@ -1,0 +1,89 @@
+operation: torch.linalg.matmul
+namespace: torch.linalg
+group: torch.linalg
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.linalg.matmul.html
+status: forward_operation
+
+forms:
+  - id: torch.linalg.matmul/default
+    description: "Alias for torch.matmul: batched matrix products with torch.matmul's vector promotion and broadcasting rules."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "float16, bfloat16, float32, float64, complex64, complex128, int8, int16, int32, int64, or uint8"
+        rank: ">= 1"
+        shape: "torch.matmul-compatible"
+        required: true
+      - name: other
+        kind: tensor
+        dtype: same as input
+        rank: ">= 1"
+        shape: "torch.matmul-compatible"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "torch.matmul result rank"
+        shape: "broadcast batch shape plus the non-contracted matrix axes"
+    settings:
+      out:
+        type: "tensor or None"
+        default: null
+        domain: "optional destination matching the result"
+    shape_rules:
+      - "1-D input is promoted to a matrix row for the left operand and to a matrix column for the right operand; the promoted axis is removed from the result"
+      - "matrix axes are the last two axes after promotion and must be compatible"
+      - "all leading axes broadcast by the usual rule"
+      - "cost is O(batch * m * n * k); no documented maximum extents"
+    dtype_rules:
+      - "float16, bfloat16, float32, float64, complex64, complex128, int8, int16, int32, int64 and uint8 verified on CPU"
+      - "bool is rejected"
+      - "both inputs must have the same dtype; mixed float32/float64 raises RuntimeError"
+      - "complex multiplication is the ordinary bilinear product with no conjugation"
+    layout_rules:
+      - "dense strided inputs; no special layout requirement"
+    effects:
+      alias: fresh
+      mutation: "out= destination when out is provided; otherwise none"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: "real, complex or integer following the input dtype"
+      gradient: "differentiable for floating and complex inputs; integer inputs have no gradient"
+      data_dependent: false
+      token_mixing: "none only when both contracted matrix axes lie inside one token; sequence-wide if a contracted axis is the token or sequence axis"
+    needs:
+      producers:
+        - "two tensors with compatible torch.matmul shapes and identical dtypes"
+      consumers:
+        - "any consumer of the promoted matrix-product shape"
+    representation:
+      rule_ids:
+        - matmul_alias
+        - matmul_broadcast_batch
+        - matmul_vector_promotion
+      notes: "This name is exactly torch.matmul. Encode it with torch.matmul's rank promotion and broadcasting rules; do not apply linalg's last-two-axes matrix convention without promotion."
+    witness:
+      inputs:
+        - "A: float32[4, 3, 3]"
+        - "v: float32[3]"
+        - "I: int32[2, 2]"
+      checks:
+        - "A @ A returns [4, 3, 3]"
+        - "A @ v returns [4, 3]"
+        - "int32 matmul returns int32"
+        - "bool input raises"
+        - "mixed float32/float64 raises"
+        - "gradient reaches both floating inputs"
+
+combination_notes:
+  - "Because this is torch.matmul, 1-D operands change the output rank; downstream shape rules must use the promoted result, not the raw rank."
+  - "Integer and floating operands cannot be mixed, and bool is unsupported."
+  - "If the contracted axis is the sequence axis, the op mixes all token positions and is ineligible for a per-token gate."
+  - "Batch broadcasting can materialize large logical batches; the output shape records the broadcast, not the sum of storage."
+
+open_questions:
+  - "The full torch.matmul dtype-promotion matrix for mixed floating and integer operands was not characterized; same-dtype forms were probed."
+  - "float8, quantized, sparse, nested and bool behavior were not tested."
+  - "CUDA, MPS, second-order gradients and torch.compile/vmap behavior were not tested."

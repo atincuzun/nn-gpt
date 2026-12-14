@@ -1,0 +1,129 @@
+operation: torch.angle
+namespace: torch
+group: Creation Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.angle.html
+status: forward_operation
+
+forms:
+  - id: torch.angle/default
+    description: "Returns the element-wise angle in radians; for real input, pi for negative values and zero for non-negative values."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "floating, integer, bool, or complex"
+        rank: "any"
+        shape: "any"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "corresponding real dtype; integer and bool input produce float32"
+        rank: "same as input"
+        shape: "same as input"
+    settings:
+      in_place_form:
+        value: none
+      like_form:
+        value: none
+    shape_rules:
+      - "output shape equals input shape"
+    dtype_rules:
+      - "complex64 maps to float32 and complex128 maps to float64"
+      - "complex32 is rejected by the installed kernel"
+      - "float16 and bfloat16 are preserved"
+      - "float32 and float64 are preserved"
+      - "integer and bool input produce float32"
+    layout_rules:
+      - "strided CPU tensor verified; other layouts and devices unverified"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "tensor with a supported dtype"
+      consumers:
+        - "downstream consumers of angles in radians"
+    representation:
+      rule_ids:
+        - elementwise_unary
+        - angle_radians
+      notes: "NaN propagates for non-finite real input; +inf maps to 0 and -inf maps to pi in probes. Real input records AngleBackward0 with zero gradients; complex input has non-zero gradients."
+    witness:
+      inputs:
+        - "input: float32[-1, 0, 2]"
+      checks:
+        - "output is [pi, 0, 0]"
+        - "complex64 1j returns pi/2"
+        - "NaN input returns NaN"
+        - "gradient is zero for real input and non-zero for complex input"
+
+  - id: torch.angle/out
+    description: "Writes the element-wise angle into a caller-provided output tensor."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "floating, integer, bool, or complex"
+        rank: "any"
+        shape: "any"
+        required: true
+      - name: out
+        kind: tensor
+        dtype: "matching real output dtype"
+        rank: "same as input"
+        shape: "same as input"
+        required: true
+    outputs:
+      - name: out
+        kind: tensor
+        dtype: "same as out"
+        rank: "same as out"
+        shape: "same as out"
+    settings: {}
+    shape_rules:
+      - "out shape must equal input shape"
+    dtype_rules:
+      - "out dtype must equal the default output dtype for the input"
+    layout_rules:
+      - "strided CPU tensor verified; other layouts and devices unverified"
+    effects:
+      alias: "alias of an input"
+      mutation: "out= destination"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "input tensor and a distinct out tensor"
+      consumers:
+        - "consumers of out must be ordered after the write"
+    representation:
+      rule_ids:
+        - elementwise_unary_out
+        - angle_radians
+      notes: "Out-destination form. Reject out aliasing input."
+    witness:
+      inputs:
+        - "input: complex64[1+1j]"
+        - "out: float32[1] zeros"
+      checks:
+        - "returns the supplied out object"
+        - "out value is pi/4"
+
+combination_notes:
+  - "Reject out aliasing input or any live view of input."
+  - "The real-input branch carries no useful phase information; use the complex branch when phase must vary."
+  - "Downstream trigonometric consumers should account for the branch cut at the negative real axis."
+
+open_questions:
+  - "Exact CUDA and non-strided behavior is unverified on the installed torch 2.12.0+cpu build."

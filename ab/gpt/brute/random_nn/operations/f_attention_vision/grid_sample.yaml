@@ -1,0 +1,174 @@
+operation: torch.nn.functional.grid_sample
+namespace: torch.nn.functional
+group: Vision functions
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.functional.grid_sample.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.functional.grid_sample/4d
+    description: "Samples a 4D image at normalized 2D grid locations with nearest, bilinear or bicubic interpolation and zeros, border or reflection padding."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "4"
+        shape: "(N, C, H_in, W_in)"
+        required: true
+      - name: grid
+        kind: tensor
+        dtype: "same as input"
+        rank: "4"
+        shape: "(N, H_out, W_out, 2)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "4"
+        shape: "(N, C, H_out, W_out)"
+    settings:
+      mode:
+        type: str
+        default: bilinear
+        domain: "'bilinear' | 'nearest' | 'bicubic'"
+      padding_mode:
+        type: str
+        default: zeros
+        domain: "'zeros' | 'border' | 'reflection'"
+      align_corners:
+        type: "bool or None"
+        default: null
+        domain: "None behaves as false and emits a warning"
+    shape_rules:
+      - "input must be exactly rank 4"
+      - "grid must be rank 4, with the same batch size as input and last axis exactly 2; other last-axis sizes raise (verified)"
+      - "the grid output extents H_out and W_out are free and set the output spatial shape"
+      - "grid values are normalized by the input spatial extents; [-1, -1] is the top-left pixel and [1, 1] the bottom-right pixel"
+      - "grid values outside [-1, 1] are handled by padding_mode; NaN grid values are interpreted as -1 (docs)"
+    dtype_rules:
+      - "input and grid must have the same floating dtype; a mismatch raises (verified)"
+      - "float16, bfloat16, float32 and float64 verified on CPU"
+      - "output dtype matches input"
+    layout_rules:
+      - "input may be non-contiguous or channels-last (verified)"
+      - "grid must be a rank-4 strided tensor; the last axis is (x, y)"
+      - "output is a fresh tensor with the grid's H_out and W_out and the input's C"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "input image with a declared 4D spatial shape inside one token"
+        - "grid (N, H_out, W_out, 2), typically from affine_grid"
+      consumers:
+        - "flatten (N, C, H_out, W_out) to (N, C*H_out*W_out) or feed a conv/pool"
+    representation:
+      rule_ids:
+        - grid_sample_4d
+        - grid_sample_modes
+        - grid_sample_padding
+        - grid_sample_align_corners
+      notes: "Treat mode and padding_mode as discrete settings. bicubic is 4D-only and can overshoot; clamp downstream if the value range matters."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 8, 8]"
+        - "grid: float32[2, 4, 5, 2] with values in [-1, 1]"
+      checks:
+        - "output shape [2, 3, 4, 5]"
+        - "finite output for bilinear, nearest and bicubic"
+        - "gradient reaches input and grid"
+
+  - id: torch.nn.functional.grid_sample/5d
+    description: "Samples a 5D volume at normalized 3D grid locations; bilinear means trilinear interpolation in this form."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "5"
+        shape: "(N, C, D_in, H_in, W_in)"
+        required: true
+      - name: grid
+        kind: tensor
+        dtype: "same as input"
+        rank: "5"
+        shape: "(N, D_out, H_out, W_out, 3)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "5"
+        shape: "(N, C, D_out, H_out, W_out)"
+    settings:
+      mode:
+        type: str
+        default: bilinear
+        domain: "'bilinear' | 'nearest'; 'bicubic' raises because it supports 4D only"
+      padding_mode:
+        type: str
+        default: zeros
+        domain: "'zeros' | 'border' | 'reflection'"
+      align_corners:
+        type: "bool or None"
+        default: null
+        domain: "None behaves as false and emits a warning"
+    shape_rules:
+      - "input must be exactly rank 5"
+      - "grid must be rank 5, with the same batch size as input and last axis exactly 3; a 4D grid or a 2D grid on 4D input raises (verified)"
+      - "the output spatial shape is (D_out, H_out, W_out) from the grid"
+      - "mode='bicubic' raises for 5D input (verified)"
+      - "grid values are normalized 3D locations; out-of-range values use padding_mode and NaN is interpreted as -1"
+    dtype_rules:
+      - "same as the 4D form; input and grid must share a floating dtype"
+    layout_rules:
+      - "input may be non-contiguous or channels-last (verified)"
+      - "the grid last axis is (x, y, z)"
+      - "output is fresh with shape (N, C, D_out, H_out, W_out)"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "5D input volume and a (N, D_out, H_out, W_out, 3) grid"
+      consumers:
+        - "flatten to (N, C*D_out*H_out*W_out) or feed a 3D conv/pool"
+    representation:
+      rule_ids:
+        - grid_sample_5d
+        - grid_sample_modes
+        - grid_sample_padding
+      notes: "The 5D bilinear mode uses trilinear interpolation internally; encode it as the only interpolating 5D mode."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 4, 8, 8]"
+        - "grid: float32[2, 4, 6, 6, 3] with values in [-1, 1]"
+      checks:
+        - "output shape [2, 3, 4, 6, 6]"
+        - "finite output for bilinear and nearest"
+        - "gradient reaches input and grid"
+
+combination_notes:
+  - "grid_sample and affine_grid must use the same align_corners value; the default is align_corners=False in both."
+  - "A grid with values far outside [-1, 1] is expensive under reflection (repeated reflection); border and zeros are bounded."
+  - "The sampled spatial axes are inside one token only if the caller declared them inside that token; sampling a sequence axis would mix tokens."
+  - "bicubic may overshoot the input range; downstream score paths should clamp or accept the overshoot explicitly."
+  - "CUDA backward is documented as nondeterministic for this operation; CPU does not have that warning."
+
+open_questions:
+  - "The docs page URL in the catalog uses 2.9; this file targets the 2.12 page. Confirm the 2.12 anchor is stable."
+  - "Only CPU was available; CUDA/MPS determinism and float8 support were not tested."
+  - "Higher-order gradients and vmap behavior were not characterized."

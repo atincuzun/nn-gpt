@@ -1,0 +1,80 @@
+operation: take
+namespace: torch
+group: Indexing, Slicing, Joining, Mutating Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.take.html
+status: forward_operation
+verified_against: torch 2.12.0+cpu CPU runtime probe; PyTorch 2.12 docs
+forms:
+- id: torch.take/default
+  description: Treats input as flattened row-major and gathers elements at the given flat indices.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: any dtype
+    rank: any
+    shape: '[...]'
+    required: true
+  - name: index
+    kind: tensor
+    dtype: int64 only
+    rank: any, including 0
+    shape: same shape as output
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: same as input
+    rank: same as index
+    shape: same as index
+  settings: {}
+  shape_rules:
+  - output shape equals index shape
+  - 'index values must be in [-numel(input), numel(input)-1]; negative indices wrap from the end (probe: -12 on 12 elements selects 0)'
+  - out-of-range values raise IndexError (probe)
+  - input is flattened in row-major (C) order before selection
+  dtype_rules:
+  - index must be int64; int32 raises (probe)
+  - output dtype equals input dtype
+  layout_rules:
+  - any strided layout accepted; fresh output is contiguous
+  effects:
+    alias: fresh
+    mutation: none
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: false
+    token_mixing: sequence-wide
+    role_axis_change: all input axes are flattened; the output shape follows index and carries no original axis roles
+  needs:
+    producers:
+    - index must be int64 and within [-numel, numel-1]
+    consumers:
+    - consumers must treat the output as a flat-gather result, not as an axis-preserving selection
+  representation:
+    rule_ids:
+    - shape_index_provenance
+    - shape_alias_effect
+    notes: 'Registry entry: flat take. Index is an int64 data port of arbitrary shape; output shape equals index shape.'
+  witness:
+    inputs:
+    - 'input: float32[[4,3,5],[6,7,8]]'
+    - 'index: int64[3] = [0,2,5]'
+    checks:
+    - output is [4,5,8]
+    - output shape equals index shape
+    - index -1 selects 8
+    - index 12 raises
+    - int32 index raises
+combination_notes:
+- take flattens all axes, so it cannot preserve token/feature roles without an explicit reshape and provenance record.
+- Negative indices wrap, unlike gather/index_select which reject negatives.
+- The output is fresh; it does not alias input.
+- A 0-D index produces a 0-D output (probe).
+open_questions:
+- CUDA, sparse, quantized, and compiled behavior were not tested.
+- The exact wrap rule for index values equal to -numel was probed once.
+- Higher-order gradients were not tested.
+- Whether int64 is enforced on all backends is not documented; CPU requires it.

@@ -1,0 +1,90 @@
+operation: torch.Tensor.uniform_
+namespace: torch
+group: Random sampling
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.Tensor.uniform_.html
+status: forward_operation
+
+forms:
+  - id: torch.Tensor.uniform_/inplace
+    description: "Fills self in place with continuous uniform samples from [from, to)."
+    inputs:
+      - name: self
+        kind: tensor
+        dtype: "floating or complex; not integer or bool"
+        rank: "any"
+        shape: "any"
+        required: true
+    outputs:
+      - name: self
+        kind: tensor
+        dtype: "same as self"
+        rank: "same as self"
+        shape: "same as self"
+    settings:
+      from:
+        type: float
+        default: 0
+      to:
+        type: float
+        default: 1
+        domain: ">= from; to=from gives the constant from"
+      generator:
+        type: torch.Generator
+        default: "None (global default generator)"
+        requirement: "use an explicitly seeded generator; otherwise the global RNG state is consumed"
+      in_place_form:
+        value: "this form"
+      out_of_place_form:
+        value: torch.rand
+      like_form:
+        value: torch.rand_like
+    shape_rules:
+      - "self shape is unchanged"
+      - "real samples lie in [from, to); complex self receives independent real and imaginary uniform samples"
+    dtype_rules:
+      - "self must be float16, bfloat16, float32, float64, or a complex dtype"
+      - "integer and bool self are rejected"
+    layout_rules:
+      - "strided CPU tensor verified; other layouts and devices unverified on the installed CPU-only build"
+    effects:
+      alias: "alias of an input"
+      mutation: "in-place on owned storage"
+      state: "generator state"
+      randomness: "seeded random"
+      mode: invariant
+      value_semantics: real
+      gradient: non-differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "mutable floating or complex tensor on storage owned by the graph, with no observable alias"
+      consumers:
+        - "all consumers must be ordered after the mutation"
+        - "PyTorch rejects in-place use on a leaf tensor that requires grad"
+    representation:
+      rule_ids:
+        - random_seeded_inplace
+        - uniform_interval
+      notes: "Stateful in-place random node. The installed kernel accepts from == to and returns the constant from, although the docs describe a [from, to) distribution. Record the seeded generator. The docs list this under In-place random sampling."
+    witness:
+      inputs:
+        - "self: float32[2, 3] zeros"
+        - "from: 0.0"
+        - "to: 1.0"
+        - "generator: manual_seed(0)"
+      checks:
+        - "returns the same tensor object and dtype"
+        - "all values are in [0, 1)"
+        - "same generator seed reproduces identical values"
+        - "from=to gives the constant from"
+        - "from>to raises"
+        - "integer self raises"
+
+combination_notes:
+  - "Reject the form if any live alias or view can observe self."
+  - "Use an explicit generator; do not rely on global RNG consumption order."
+  - "The complex form samples real and imaginary parts independently; it is not constrained to a unit disk or unit modulus."
+
+open_questions:
+  - "Exact CUDA and non-strided behavior is unverified on the installed torch 2.12.0+cpu build."

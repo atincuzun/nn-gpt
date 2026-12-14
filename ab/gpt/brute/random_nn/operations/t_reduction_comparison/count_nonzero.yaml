@@ -1,0 +1,113 @@
+operation: count_nonzero
+namespace: torch
+group: Reduction Ops
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.count_nonzero.html
+status: forward_operation
+forms:
+- id: torch.count_nonzero/global
+  description: Counts all non-zero elements in the tensor.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: any dtype
+    rank: '>= 0'
+    shape: '[*]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: int64
+    rank: '0'
+    shape: '[]'
+  settings: {}
+  shape_rules:
+  - With no dim every element is counted
+  dtype_rules:
+  - The result is a count, not a mask or a value in the input dtype
+  - Bool and complex inputs are accepted on CPU 2.12
+  - Empty input returns 0
+  layout_rules:
+  - any strided layout accepted
+  effects:
+    alias: fresh
+    mutation: none
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: count
+    gradient: non-differentiable
+    data_dependent: count value depends on data; output shape is fixed
+    token_mixing: sequence-wide
+  needs:
+    producers: []
+    consumers:
+    - count is int64 and non-differentiable
+  representation:
+    rule_ids:
+    - reduction_count_nonzero_global
+    notes: No keepdim overload exists; do not add keepdim to the registry for this op.
+  witness:
+    inputs:
+    - 'input: int64[2,3] = [[1,0,2],[0,0,3]]'
+    checks:
+    - count_nonzero() returns 0-D int64 3
+    - empty input returns 0
+- id: torch.count_nonzero/dim
+  description: Counts non-zero elements along each reduced slice.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: any dtype
+    rank: '>= 0'
+    shape: '[*]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: int64
+    rank: same as input with reduced dims removed
+    shape: '[*]'
+  settings:
+    dim:
+      type: int or tuple of ints
+      required: true
+  shape_rules:
+  - Reduces the selected dim or tuple of dims
+  - No keepdim parameter is accepted
+  dtype_rules:
+  - Same dtype rules as the global form
+  layout_rules:
+  - any strided layout accepted
+  effects:
+    alias: fresh
+    mutation: none
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: count
+    gradient: non-differentiable
+    data_dependent: count values depend on data
+    token_mixing: sequence-wide
+  needs:
+    producers: []
+    consumers:
+    - count tensor is int64 and non-differentiable
+  representation:
+    rule_ids:
+    - reduction_count_nonzero_dim
+    notes: Rank always drops by len(dim); keepdim is not available.
+  witness:
+    inputs:
+    - 'input: int64[2,3] = [[1,0,2],[0,0,3]]'
+    checks:
+    - dim=1 returns [2, 1]
+    - dim=(0,1) returns 0-D 3
+combination_notes:
+- No keepdim support in 2.12; consumers cannot request a rank-preserving count
+- dim tuple is accepted even though keepdim is not
+- Output is a count and has no gradient
+- Empty slices count zero
+open_questions:
+- Docs and 2.12 runtime both omit keepdim; future versions may add it
+- dim=() behavior was not verified
+- Behavior on a zero-size input was not verified

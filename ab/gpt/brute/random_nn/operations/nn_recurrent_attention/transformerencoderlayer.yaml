@@ -1,0 +1,330 @@
+operation: torch.nn.TransformerEncoderLayer
+namespace: torch.nn
+group: Transformer Layers
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.nn.TransformerEncoderLayer.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.TransformerEncoderLayer/batched
+    description: "One self-attention plus feedforward transformer encoder layer over a dense batched source sequence."
+    inputs:
+      - name: src
+        kind: tensor
+        dtype: float
+        rank: "3"
+        shape: "(S, N, d_model) if batch_first=False; (N, S, d_model) if batch_first=True"
+        required: true
+      - name: src_mask
+        kind: tensor
+        dtype: "bool or float"
+        rank: "2 or 3"
+        shape: "(S, S) or (N*num_heads, S, S)"
+        required: false
+      - name: src_key_padding_mask
+        kind: tensor
+        dtype: "bool or float"
+        rank: "2"
+        shape: "(N, S)"
+        required: false
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: float
+        rank: "3"
+        shape: "(S, N, d_model) if batch_first=False; (N, S, d_model) if batch_first=True"
+    settings:
+      d_model:
+        type: int
+        domain: ">= 1"
+      nhead:
+        type: int
+        domain: ">= 1 and divides d_model"
+      dim_feedforward:
+        type: int
+        domain: ">= 1"
+        default: 2048
+      dropout:
+        type: float
+        domain: "[0, 1)"
+        default: 0.1
+      activation:
+        type: "str or callable"
+        domain: "'relu', 'gelu', or a unary callable"
+        default: relu
+      layer_norm_eps:
+        type: float
+        domain: "> 0"
+        default: 0.00001
+      batch_first:
+        type: bool
+        default: false
+      norm_first:
+        type: bool
+        default: false
+      bias:
+        type: bool
+        default: true
+      is_causal:
+        type: bool
+        default: false
+    shape_rules:
+      - "d_model must be divisible by nhead (AssertionError otherwise, verified)"
+      - "src last axis must equal d_model; length S is preserved"
+      - "3D src_mask first axis must equal N*nhead"
+      - "is_causal=True requires src_mask in torch 2.12 (verified)"
+      - "at most one of src_mask and src_key_padding_mask is allowed on the fast path; both are accepted on the math path"
+    dtype_rules:
+      - "src and parameters must share dtype and device"
+      - "floating point only"
+      - "bool masks and floating masks are accepted; a floating mask must match the src dtype (float64 with float32 raises RuntimeError)"
+      - "activation strings other than 'relu' and 'gelu' raise RuntimeError"
+    layout_rules:
+      - "batch_first transposes dense input and output only"
+      - "batch_first is ignored for unbatched 2D input"
+      - "NestedTensor is accepted only in the eval fast path"
+    effects:
+      alias: fresh
+      mutation: none
+      state:
+        - "parameters: self_attn.in_proj_weight, self_attn.in_proj_bias, self_attn.out_proj.weight, self_attn.out_proj.bias"
+        - "parameters: linear1.weight/bias, linear2.weight/bias, norm1.weight/bias, norm2.weight/bias when bias=True; LayerNorm bias absent when bias=False"
+      randomness: seeded random
+      mode: different in train and eval
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: sequence-wide
+    needs:
+      producers:
+        - "src last axis equals d_model"
+        - "masks shaped for S and N*nhead"
+      consumers:
+        - "output last axis is d_model"
+    representation:
+      rule_ids:
+        - transformer_encoder_layer_layout
+        - transformer_encoder_layer_norm_first
+      notes: "Encode norm_first as a branch that changes residual/LayerNorm order; record bias so parameter sets are exact."
+    witness:
+      inputs:
+        - "src: float32[5, 2, 8]; TransformerEncoderLayer(8, 2, 16)"
+      checks:
+        - "output shape [5, 2, 8]"
+        - "output is finite"
+        - "gradient reaches self_attn.in_proj_weight and linear1.weight"
+        - "batch_first=True with src [2, 5, 8] gives output [2, 5, 8]"
+        - "norm_first=True and bias=False produce the same output shape"
+        - "activation=torch.nn.functional.gelu is accepted"
+
+  - id: torch.nn.TransformerEncoderLayer/unbatched
+    description: "One encoder layer over a single unbatched source sequence."
+    inputs:
+      - name: src
+        kind: tensor
+        dtype: float
+        rank: "2"
+        shape: "(S, d_model)"
+        required: true
+      - name: src_mask
+        kind: tensor
+        dtype: "bool or float"
+        rank: "2 or 3"
+        shape: "(S, S) or (num_heads, S, S); N=1"
+        required: false
+      - name: src_key_padding_mask
+        kind: tensor
+        dtype: "bool or float"
+        rank: "1"
+        shape: "(S)"
+        required: false
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: float
+        rank: "2"
+        shape: "(S, d_model)"
+    settings:
+      d_model:
+        type: int
+        domain: ">= 1"
+      nhead:
+        type: int
+        domain: ">= 1 and divides d_model"
+      dim_feedforward:
+        type: int
+        domain: ">= 1"
+        default: 2048
+      dropout:
+        type: float
+        domain: "[0, 1)"
+        default: 0.1
+      activation:
+        type: "str or callable"
+        domain: "'relu', 'gelu', or a unary callable"
+        default: relu
+      layer_norm_eps:
+        type: float
+        domain: "> 0"
+        default: 0.00001
+      batch_first:
+        type: bool
+        default: false
+      norm_first:
+        type: bool
+        default: false
+      bias:
+        type: bool
+        default: true
+      is_causal:
+        type: bool
+        default: false
+    shape_rules:
+      - "src rank must be 2; no batch axis is present"
+      - "3D src_mask first axis is num_heads because N=1"
+      - "length S is preserved"
+    dtype_rules:
+      - "same dtype/device and mask rules as the batched form"
+    layout_rules:
+      - "batch_first is ignored for 2D inputs"
+      - "nested input is not applicable"
+    effects:
+      alias: fresh
+      mutation: none
+      state:
+        - "same parameter set as the batched form"
+      randomness: seeded random
+      mode: different in train and eval
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: sequence-wide
+    needs:
+      producers:
+        - "src last axis equals d_model"
+      consumers:
+        - "output last axis is d_model"
+    representation:
+      rule_ids:
+        - transformer_encoder_layer_unbatched
+      notes: "Separate form because the batch axis disappears from src, output, and masks."
+    witness:
+      inputs:
+        - "src: float32[5, 8]; TransformerEncoderLayer(8, 2, 16)"
+      checks:
+        - "output shape [5, 8]"
+        - "output is finite"
+        - "3D src_mask float32[2, 5, 5] is accepted"
+
+  - id: torch.nn.TransformerEncoderLayer/nested-inference
+    description: "Eval-only fast path that accepts a NestedTensor source and returns a NestedTensor."
+    inputs:
+      - name: src
+        kind: nested_tensor
+        dtype: float
+        rank: "nested"
+        shape: "batch of (S_i, d_model) components"
+        required: true
+      - name: src_mask
+        kind: none
+        dtype: none
+        rank: "0"
+        shape: "must be None"
+        required: false
+      - name: src_key_padding_mask
+        kind: none
+        dtype: none
+        rank: "0"
+        shape: "must be None"
+        required: false
+    outputs:
+      - name: output
+        kind: nested_tensor
+        dtype: float
+        rank: "nested"
+        shape: "batch of (S_i, d_model) components; is_nested=True (verified)"
+    settings:
+      d_model:
+        type: int
+        domain: ">= 1"
+      nhead:
+        type: int
+        domain: ">= 1, divides d_model, and must be even"
+      dim_feedforward:
+        type: int
+        domain: ">= 1"
+        default: 2048
+      dropout:
+        type: float
+        domain: "[0, 1)"
+        default: 0.1
+      activation:
+        type: "str or callable"
+        domain: "must be 'relu', 'gelu', torch.nn.functional.relu, or torch.nn.functional.gelu for the fast path"
+        default: relu
+      layer_norm_eps:
+        type: float
+        domain: "> 0 and equal for norm1 and norm2"
+        default: 0.00001
+      batch_first:
+        type: bool
+        default: true
+      norm_first:
+        type: bool
+        default: false
+      bias:
+        type: bool
+        default: true
+      is_causal:
+        type: bool
+        default: false
+    shape_rules:
+      - "src must be a NestedTensor with last component axis d_model"
+      - "no masks are allowed with NestedTensor input"
+      - "batch_first must be True"
+      - "eval mode and no-grad/inference mode are required; training raises AssertionError (verified)"
+      - "norm_first must be False and the two LayerNorm eps values must match"
+    dtype_rules:
+      - "component dtype/device must match parameters"
+      - "autocast must be disabled"
+    layout_rules:
+      - "NestedTensor input only"
+      - "returns a NestedTensor, not a padded dense tensor"
+    effects:
+      alias: fresh
+      mutation: none
+      state:
+        - "same parameter set as the batched form"
+      randomness: none
+      mode: eval-only
+      value_semantics: real
+      gradient: non-differentiable
+      data_dependent: "component lengths S_i are data-dependent; values do not affect them"
+      token_mixing: sequence-wide
+    needs:
+      producers:
+        - "NestedTensor with last component axis d_model"
+      consumers:
+        - "NestedTensor consumer or conversion to a padded dense tensor"
+    representation:
+      rule_ids:
+        - transformer_encoder_layer_nested
+      notes: "Eval-only form gated by batch_first, norm_first, activation, bias, LayerNorm eps, and even head count."
+    witness:
+      inputs:
+        - "TransformerEncoderLayer(8, 2, 16, batch_first=True).eval(); nested src components float32[3, 8] and float32[5, 8]; torch.no_grad()"
+      checks:
+        - "output.is_nested is True"
+        - "output components have last axis 8"
+        - "training mode with the same input raises AssertionError"
+
+combination_notes:
+  - "Catalog stage-1 form allows sequence length 1 only; S>1 mixes tokens sequence-wide."
+  - "The fast path requires eval/no-grad, batch_first=True, 3D or NestedTensor input, relu/gelu activation, at most one mask, consistent LayerNorm eps, and even nhead."
+  - "is_causal is a hint; torch 2.12 still requires the explicit src_mask."
+  - "norm_first changes the residual/LayerNorm order and therefore numerical behavior."
+  - "3D src_mask first axis is N*nhead; mask_check in TransformerEncoder enforces the same convention."
+  - "Dropout is applied inside attention and feedforward blocks in training; evaluation is deterministic."
+
+open_questions:
+  - "The docs describe is_causal as applying a causal mask, but torch 2.12.0+cpu raises when src_mask is None; the intended stable contract is unclear."
+  - "NestedTensor support is prototype and was verified only on CPU eval/no-grad; compile and other backends are unverified."

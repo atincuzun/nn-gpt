@@ -1,0 +1,55 @@
+operation: glu
+namespace: torch.nn.functional
+group: Non-linear activation functions
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.functional.glu.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.functional.glu/default
+    description: "Gated linear unit: split input in half along dim into a and b, return a * sigmoid(b)."
+    inputs:
+      - {name: input, kind: tensor, dtype: "float16, bfloat16, float32, float64", rank: ">= 1", shape: "[..., 2*n, ...]", required: true}
+    outputs:
+      - {name: output, kind: tensor, dtype: "same as input", rank: "same as input", shape: "[..., n, ...]"}
+    settings:
+      dim: {type: int, default: -1, domain: "valid axis of input"}
+    shape_rules:
+      - "rank must be at least 1"
+      - "input.size(dim) must be even; it is split into two equal halves"
+      - "output shape equals input shape except output.size(dim) = input.size(dim) / 2"
+      - "negative dim is normalized against the input rank"
+    dtype_rules:
+      - "CPU 2.12.0 supports float16, bfloat16, float32, float64"
+      - "integer, bool, and complex inputs are rejected"
+    layout_rules:
+      - "any strided layout accepted; output strides are not guaranteed to match the input"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: "none when dim is a feature axis; sequence-wide when dim is the token axis because position i is paired with position i + size(dim)/2"
+    needs:
+      producers: []
+      consumers:
+        - "consumer must accept the reduced size along dim"
+    representation:
+      rule_ids: [f_activations_norm.glu.halve_dim]
+      notes: "The split halves are a = input[..., :n, ...] and b = input[..., n:, ...]. Output is a * sigmoid(b). No in-place argument exists in 2.12."
+    witness:
+      inputs: ["input: float32[2, 4] = [[1.0, 2.0, 3.0, 4.0], [0.0, 0.0, 0.0, 0.0]]"]
+      checks:
+        - "output shape [2, 2] for dim=1"
+        - "row 0 equals [1.0*sigmoid(3.0), 2.0*sigmoid(4.0)]"
+        - "odd size along dim raises RuntimeError"
+        - "gradient reaches input"
+
+combination_notes:
+  - "dim is positional to the input rank; an upstream reshape or transpose invalidates a previously chosen dim."
+  - "The channel or token count along dim is halved, so downstream shape rules must use the halved value."
+open_questions:
+  - "Device support beyond CPU was not verified."

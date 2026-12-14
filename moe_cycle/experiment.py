@@ -116,6 +116,18 @@ def build_experiment_parser():
     )
     group.add_argument("--train", choices=TRAIN_MODES, default="none")
     group.add_argument(
+        "--gate-weights",
+        type=Path,
+        help="Gate checkpoint (a gate store's weights/ or an arm's final_gate/) loaded "
+        "after the function-preserving install check: re-measures a trained gate.",
+    )
+    group.add_argument(
+        "--lora-weights",
+        type=Path,
+        help="LoRA state saved by an arm (its final_lora.pt): injected with the same "
+        "--lora-rank/--lora-alpha and loaded, then measured; requires --train none.",
+    )
+    group.add_argument(
         "--measure-initial",
         action="store_true",
         help="Also measure before the first training round",
@@ -155,6 +167,8 @@ def _validate(args) -> None:
         raise ValueError("nothing to do: --epochs 0 without --measure-initial")
     if args.grad_accum < 1:
         raise ValueError("--grad-accum must be >= 1")
+    if getattr(args, "lora_weights", None) is not None and args.train != "none":
+        raise ValueError("--lora-weights re-measures a saved adapter: use it with --train none")
 
 
 def _gate_source(spec: str) -> tuple[str, str]:
@@ -195,7 +209,9 @@ def _inject_lora(model, sites, args) -> dict[str, Any]:
         name for name, module in model.named_modules()
         if isinstance(module, nn.Linear)
         and id(module) not in router_ids
-        and not name.endswith("lm_head")
+        # ChatBot's DTypeSafeLinearWrapper turns lm_head into lm_head.module;
+        # the output head stays out of LoRA either way (as in nn-gpt's LoRA).
+        and not name.endswith(("lm_head", "lm_head.module"))
     ]
     if not targets:
         raise RuntimeError("No nn.Linear modules found for LoRA")
@@ -214,6 +230,32 @@ def _inject_lora(model, sites, args) -> dict[str, Any]:
         "target_modules": len(targets),
         "parameters": int(sum(parameter.numel() for parameter in lora_parameters)),
     }
+
+
+def _load_lora_weights(model, path: Path) -> dict[str, Any]:
+    """Copy a saved LoRA state (``_save_weights``) into freshly injected adapters.
+
+    Every injected ``lora_`` parameter must be present with the same shape and
+    nothing may be left over, so a different target set or rank fails loudly.
+    """
+    import torch
+
+    state = torch.load(path, map_location="cpu")
+    params = {name: p for name, p in model.named_parameters() if "lora_" in name}
+    missing = sorted(set(params) - set(state))
+    unexpected = sorted(set(state) - set(params))
+    mismatched = sorted(n for n in set(params) & set(state) if params[n].shape != state[n].shape)
+    if missing or unexpected or mismatched:
+        raise RuntimeError(
+            f"LoRA state {path} does not match the injected adapters: "
+            f"{len(missing)} missing, {len(unexpected)} unexpected, {len(mismatched)} shape mismatches "
+            f"(e.g. {(missing or unexpected or mismatched)[:3]})"
+        )
+    with torch.no_grad():
+        for name, parameter in params.items():
+            parameter.copy_(state[name].to(device=parameter.device, dtype=parameter.dtype))
+    return {"path": str(path), "tensors": len(params),
+            "nonzero_lora_B": sum(1 for n, t in state.items() if "lora_B" in n and bool(t.abs().sum() > 0))}
 
 
 def _lora_parameters(model) -> list:
@@ -311,7 +353,8 @@ def _step_zero(ctx, args) -> dict[str, Any]:
 
     logits = _model_logits(ctx.session.model, ctx.sample_input)
     max_abs = float((ctx.native_logits - logits).abs().max().item())
-    expected_native = args.gate_spec != "constant" and not args.router_noise
+    expected_native = (args.gate_spec != "constant" and not args.router_noise
+                       and getattr(args, "gate_weights", None) is None)
     equivalent = bool(torch.allclose(ctx.native_logits, logits, rtol=1e-5, atol=1e-5))
     if expected_native and not equivalent:
         raise RuntimeError(
@@ -345,7 +388,12 @@ def _summarize_outcomes(outcomes: list[dict]) -> dict[str, Any]:
     }
 
 
-def _measure(ctx, args, round_index: int, root: Path) -> dict[str, Any]:
+#: Harvest rounds sample with their own seeds, never the measured rounds' ones.
+HARVEST_SEED_OFFSET = 7919
+
+
+def _measure(ctx, args, round_index: int, root: Path, *, subdir: str = "rounds",
+             tag: str = "R", seed_offset: int = 0) -> dict[str, Any]:
     from .epochs import _measure_cv_epoch
     from .morphism import _seed_all
 
@@ -355,13 +403,13 @@ def _measure(ctx, args, round_index: int, root: Path) -> dict[str, Any]:
 
     from .context import _release_cuda_memory
 
-    epoch_path = root / "rounds" / f"R{round_index}"
+    epoch_path = root / subdir / f"{tag}{round_index}"
     started = time.monotonic()
     requested_batch = args.generation_batch
     while True:
         shutil.rmtree(epoch_path, ignore_errors=True)
         epoch_path.mkdir(parents=True, exist_ok=True)
-        _seed_all(args.gen_seed + round_index)
+        _seed_all(args.gen_seed + seed_offset + round_index)
         try:
             measured = _measure_cv_epoch(ctx, round_index, epoch_path)
             break
@@ -400,6 +448,39 @@ def _measure(ctx, args, round_index: int, root: Path) -> dict[str, Any]:
     summary["seconds"] = round(time.monotonic() - started, 1)
     summary["generation_batch"] = used_batch
     return {"summary": summary, "slots": slots, "path": str(epoch_path)}
+
+
+def _harvest(ctx, args, round_index: int, root: Path) -> dict[str, Any]:
+    """Closed loop: generate on the harvest prompts and keep the successful pairs.
+
+    The harvest prompts are disjoint from the measured ones, so what the model
+    is tuned on never includes the prompts it is scored on.
+    """
+    from .lemur_pairs import harvest_successful_pairs
+
+    previous_seed_file = os.environ.get("NNGPT_SEED_FILE")
+    previous_test_nn = args.test_nn
+    os.environ["NNGPT_SEED_FILE"] = str(args.harvest_seed_file)
+    if args.harvest_test_nn:
+        args.test_nn = args.harvest_test_nn
+    try:
+        measured = _measure(ctx, args, round_index, root, subdir="harvest", tag="H",
+                            seed_offset=HARVEST_SEED_OFFSET)
+    finally:
+        args.test_nn = previous_test_nn
+        if previous_seed_file is None:
+            os.environ.pop("NNGPT_SEED_FILE", None)
+        else:
+            os.environ["NNGPT_SEED_FILE"] = previous_seed_file
+    measured["lemur_pairs"] = harvest_successful_pairs(
+        ctx, args, Path(measured["path"]), round_index,
+        {"arm": args.arm, "stage": args.stage, "round": round_index, "phase": "harvest"},
+    )
+    summary = measured["summary"]
+    print(f"[EXP] {args.arm} H{round_index}: valid={summary['n_measured']}/{summary['n_slots']} "
+          f"mean={summary['mean_accuracy']} pairs_saved="
+          f"{measured['lemur_pairs'].get('successful_saved')}", flush=True)
+    return measured
 
 
 def _training_loaders(ctx, args, round_index: int):
@@ -449,6 +530,16 @@ def _train_round(ctx, args, round_index: int) -> dict[str, Any]:
 
     started = time.monotonic()
     train_loader, val_loader, train_dataset = _training_loaders(ctx, args, round_index)
+    from .experience import build_training_loader
+
+    train_loader, experience_info = build_training_loader(
+        ctx, args, train_loader, seed=args.seed + 3000 + round_index,
+    )
+    if train_loader is None:
+        return {"examples": 0, "experience": experience_info, "steps": 0,
+                "skipped": experience_info.get("skipped"),
+                "seconds": round(time.monotonic() - started, 1)}
+    max_steps = min(args.gate_train_steps, experience_info.get("max_steps") or args.gate_train_steps)
     _seed_all(args.seed + 2000 + round_index)
     optimizer = torch.optim.AdamW(groups, weight_decay=args.weight_decay)
     model.train()
@@ -464,7 +555,7 @@ def _train_round(ctx, args, round_index: int) -> dict[str, Any]:
     iterator = iter(train_loader)
     step_losses: list[float] = []
     skipped_micro = 0
-    for step in range(1, args.gate_train_steps + 1):
+    for step in range(1, max_steps + 1):
         optimizer.zero_grad(set_to_none=True)
         micro_losses = []
         for _ in range(args.grad_accum):
@@ -488,10 +579,10 @@ def _train_round(ctx, args, round_index: int) -> dict[str, Any]:
         torch.nn.utils.clip_grad_norm_(trainable, 1.0)
         optimizer.step()
         step_losses.append(sum(micro_losses) / len(micro_losses))
-        if step % 10 == 0 or step == args.gate_train_steps:
+        if step % 10 == 0 or step == max_steps:
             window = step_losses[-10:]
             print(
-                f"[EXP] round={round_index} step={step:04d}/{args.gate_train_steps} "
+                f"[EXP] round={round_index} step={step:04d}/{max_steps} "
                 f"loss={sum(window) / len(window):.4f}",
                 flush=True,
             )
@@ -518,6 +609,7 @@ def _train_round(ctx, args, round_index: int) -> dict[str, Any]:
     tail = step_losses[-10:]
     return {
         "examples": len(train_dataset),
+        "experience": experience_info,
         "steps": len(step_losses),
         "grad_accum": args.grad_accum,
         "skipped_micro_batches_oom": skipped_micro,
@@ -606,10 +698,17 @@ def main() -> None:
     result["probe"] = probe.capture_reference(ctx.session.model, ctx.sites)
     print(f"[EXP] {args.arm}: native routing captured {result['probe']}", flush=True)
 
-    if args.train in ("lora", "lora+gate"):
+    if args.train in ("lora", "lora+gate") or getattr(args, "lora_weights", None) is not None:
         result["lora"] = _inject_lora(ctx.session.model, ctx.sites, args)
         print(f"[EXP] {args.arm}: LoRA injected {result['lora']}", flush=True)
+        if getattr(args, "lora_weights", None) is not None:
+            result["lora"]["loaded"] = _load_lora_weights(ctx.session.model, args.lora_weights)
+            print(f"[EXP] {args.arm}: loaded LoRA weights {result['lora']['loaded']}", flush=True)
     result["install"] = _install(ctx, args)
+    if getattr(args, "gate_weights", None) is not None:
+        result["install"]["loaded_weights"] = str(args.gate_weights)
+        result["install"]["load_report"] = ctx.session.load_weights(args.gate_weights)
+        print(f"[EXP] {args.arm}: loaded trained gate weights {args.gate_weights}", flush=True)
     result["step_zero"] = _step_zero(ctx, args)
     result["trainable_parameters"] = _set_trainable(ctx, args.train)
     result["training_prefixes"] = list(_nas_prefixes(args))
@@ -629,6 +728,10 @@ def main() -> None:
     rounds = range(0 if args.measure_initial else 1, args.epochs + 1)
     for round_index in rounds:
         record: dict[str, Any] = {"round": round_index}
+        if round_index > 0 and args.harvest_seed_file is not None:
+            print(f"\n[{_ts()}] [EXP] {args.arm}: harvest round {round_index}", flush=True)
+            record["harvest"] = _harvest(ctx, args, round_index, root)
+            _release_cuda_memory()
         if round_index > 0 and args.train != "none":
             print(f"\n[{_ts()}] [EXP] {args.arm}: training round {round_index}", flush=True)
             record["training"] = _train_round(ctx, args, round_index)
@@ -639,6 +742,19 @@ def main() -> None:
         print(f"[{_ts()}] [EXP] {args.arm}: measuring round {round_index}", flush=True)
         record["measurement"] = _measure(ctx, args, round_index, root)
         _release_cuda_memory()
+        from .experience import harvest_into_buffer
+
+        record["experience_harvested"] = harvest_into_buffer(
+            ctx, args, Path(record["measurement"]["path"]),
+            {"arm": args.arm, "stage": args.stage, "round": round_index},
+        )
+        if args.harvest_seed_file is None:
+            from .lemur_pairs import harvest_successful_pairs
+
+            record["lemur_pairs"] = harvest_successful_pairs(
+                ctx, args, Path(record["measurement"]["path"]), round_index,
+                {"arm": args.arm, "stage": args.stage, "round": round_index, "phase": "measure"},
+            )
         summary = record["measurement"]["summary"]
         diag = record["diagnostics"]
         print(

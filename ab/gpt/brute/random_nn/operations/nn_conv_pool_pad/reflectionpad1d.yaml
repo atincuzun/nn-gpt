@@ -1,0 +1,72 @@
+operation: torch.nn.ReflectionPad1d
+namespace: torch.nn
+group: Padding Layers
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.nn.ReflectionPad1d.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.ReflectionPad1d/default
+    description: Pads the trailing axis by mirroring it without repeating the edge sample.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "floating point, integer, or complex64"
+        rank: "2 or 3"
+        shape: "(C, W_in) or (N, C, W_in)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "(C, W_out) or (N, C, W_out) with W_out = W_in + padding[0] + padding[1]"
+    settings:
+      padding:
+        type: "int or tuple[int]"
+        domain: "documented form is int or 2-tuple; each positive side must be < W_in; negative padding crops"
+    shape_rules:
+      - "the 2-tuple is (left, right); an int applies to both sides"
+      - "each positive pad must be strictly less than W_in; padding == W_in raises RuntimeError"
+      - "negative padding crops and is applied after the mirror region is defined; the net length must stay positive"
+      - "the mirrored values exclude the edge sample: left pad of 2 on arange(10) yields [2, 1, 0, ...]"
+    dtype_rules:
+      - "float16, bfloat16, float32, float64, int32, int64, complex64 verified"
+    layout_rules:
+      - "any strided layout accepted; the result is a fresh dense copy"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "a tensor whose last axis is the intended padded axis and is longer than every positive pad"
+      consumers:
+        - "ops that expect the new last-axis length"
+    representation:
+      rule_ids:
+        - reflectionpad1d_shape
+        - pad_tuple_axis_map
+      notes: "Pads within one token only. The pad limit depends on the current axis size, so it must be revalidated after upstream shape changes."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 10]"
+      checks:
+        - "ReflectionPad1d((2, 3)) -> float32[2, 3, 15]"
+        - "first two outputs equal input positions 2 and 1; last three equal positions 8, 7, 6"
+        - "gradient reaches the input, with mirrored positions accumulating gradient"
+        - "ReflectionPad1d(10) raises RuntimeError"
+
+combination_notes:
+  - "Prior pooling/conv that shrinks the axis can invalidate a fixed reflection pad."
+  - "A 4-tuple is accepted on a 3-D input by the underlying pad path and mirrors two axes; this is outside the documented 1-D module form."
+  - "Because mirrored copies accumulate gradient, a reflected axis changes the gradient scale relative to zero padding."
+
+open_questions:
+  - "Extended 4-tuple padding on 3-D input is accepted in 2.12 but undocumented for ReflectionPad1d."
+  - "The exact net-length rule for combined positive and negative padding is not documented."

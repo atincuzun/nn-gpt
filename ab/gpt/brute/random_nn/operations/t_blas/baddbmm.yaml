@@ -1,0 +1,168 @@
+operation: torch.baddbmm
+namespace: torch
+group: BLAS and LAPACK Operations
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.baddbmm.html
+status: forward_operation
+
+forms:
+  - id: torch.baddbmm/default
+    description: "Batched affine matrix product: out[b] = beta * input[b] + alpha * (batch1[b] @ batch2[b])."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "same as batch1"
+        rank: "0 to 3"
+        shape: "broadcastable to [b, n, p]"
+        required: true
+      - name: batch1
+        kind: tensor
+        dtype: "float, double, complex, or integer"
+        rank: "3"
+        shape: "[b, n, m]"
+        required: true
+      - name: batch2
+        kind: tensor
+        dtype: "same as batch1"
+        rank: "3"
+        shape: "[b, m, p]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as batch1"
+        rank: "3"
+        shape: "[b, n, p]"
+    settings:
+      beta:
+        type: number
+        default: 1
+      alpha:
+        type: number
+        default: 1
+      out_dtype:
+        type: "dtype or None"
+        default: "None"
+    shape_rules:
+      - "batch1 and batch2 must both be exactly 3-D and have the same b"
+      - "batch1.shape[-1] must equal batch2.shape[-2] (m)"
+      - "input must broadcast to [b, n, p]; a 2-D input is accepted and expanded over b, a 4-D input is rejected (verified)"
+      - "output is [b, n, p]"
+    dtype_rules:
+      - "all operands must have the same dtype; no implicit promotion"
+      - "float16, bfloat16, float32, float64, complex64, complex128 and int64 are accepted on CPU (verified)"
+      - "complex inputs use ordinary matrix products, without conjugation"
+      - "out_dtype is not implemented on the CPU backend in 2.12.0+cpu (aten::baddbmm.dtype is unavailable)"
+    layout_rules:
+      - "matrices occupy the last two axes; axis 0 is the shared batch axis"
+      - "any strided layout is accepted; inputs need not be contiguous"
+      - "output is a fresh [b, n, p] tensor"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - baddbmm_shape
+        - baddbmm_dtype
+        - baddbmm_batch
+      notes: "Encode as a batched GEMM plus a broadcast affine add; unlike bmm the input is also broadcast over the batch axis."
+    witness:
+      inputs:
+        - "batch1: float32[4, 2, 5]"
+        - "batch2: float32[4, 5, 3]"
+        - "input: float32[2, 3]"
+      checks:
+        - "output shape [4, 2, 3]"
+        - "output[b] equals input + batch1[b] @ batch2[b]"
+        - "gradient reaches input, batch1, and batch2"
+
+  - id: torch.baddbmm/out
+    description: "Same computation with a caller-provided output tensor."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "same as batch1"
+        rank: "0 to 3"
+        shape: "broadcastable to [b, n, p]"
+        required: true
+      - name: batch1
+        kind: tensor
+        dtype: "same as batch2"
+        rank: "3"
+        shape: "[b, n, m]"
+        required: true
+      - name: batch2
+        kind: tensor
+        dtype: "same as batch1"
+        rank: "3"
+        shape: "[b, m, p]"
+        required: true
+      - name: out
+        kind: tensor
+        dtype: "same as batch1"
+        rank: "3"
+        shape: "[b, n, p]"
+        required: true
+    outputs:
+      - name: out
+        kind: tensor
+        dtype: "same as batch1"
+        rank: "3"
+        shape: "[b, n, p]"
+    settings:
+      beta:
+        type: number
+        default: 1
+      alpha:
+        type: number
+        default: 1
+    shape_rules:
+      - "same as torch.baddbmm/default; out must have exactly [b, n, p]"
+    dtype_rules:
+      - "out dtype must equal the operand dtype"
+    layout_rules:
+      - "out may be any strided tensor of shape [b, n, p]; its storage is written in place"
+    effects:
+      alias: "alias of an input"
+      mutation: "out= destination"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - baddbmm_out
+      notes: "Model out as a destination port; the returned tensor aliases out."
+    witness:
+      inputs:
+        - "batch1: float64[2, 2, 3]"
+        - "batch2: float64[2, 3, 4]"
+        - "input: float64[2, 4]"
+        - "out: float64[2, 2, 4]"
+      checks:
+        - "returned tensor is out"
+        - "out[b] contains input + batch1[b] @ batch2[b]"
+
+combination_notes:
+  - "The batch axis of batch1 and batch2 cannot broadcast; only input broadcasts over it."
+  - "dtype must match exactly across input, batch1, batch2, and out."
+  - "beta=0 ignores input values, including NaN and Inf (verified)."
+
+open_questions:
+  - "out_dtype appears in the 2.12 signature but is unavailable on CPU; whether it works on other backends was not tested."
+  - "The complex alpha/beta scalar path was not exercised."

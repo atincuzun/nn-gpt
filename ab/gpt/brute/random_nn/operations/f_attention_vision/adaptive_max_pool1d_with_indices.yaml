@@ -1,0 +1,87 @@
+operation: torch.nn.functional.adaptive_max_pool1d_with_indices
+namespace: torch.nn.functional
+group: Source-only functional forms
+docs: https://github.com/pytorch/pytorch/blob/v2.12.0/torch/nn/functional.py#L1200
+status: forward_operation
+
+forms:
+  - id: torch.nn.functional.adaptive_max_pool1d_with_indices/default
+    description: "Source-only adaptive 1D max pooling that always returns both pooled values and int64 indices."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "2 or 3"
+        shape: "(N, C, L_in) or unbatched (C, L_in)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "(N, C, L_out) or (C, L_out)"
+      - name: indices
+        kind: tensor
+        dtype: int64
+        rank: "same as output"
+        shape: "same shape as output; values index the flattened L_in spatial extent"
+    settings:
+      output_size:
+        type: "int or tuple[int]"
+        domain: ">= 0; may exceed L_in, in which case positions repeat (verified)"
+      return_indices:
+        type: bool
+        default: false
+        domain: "ignored by this function; both values return the (values, indices) tuple (verified)"
+    shape_rules:
+      - "the output extent is exactly output_size, independent of the input extent"
+      - "output_size greater than L_in is accepted and duplicates source positions (verified)"
+      - "output_size 0 produces an empty spatial axis (verified)"
+      - "a tuple output_size must have length 1; other lengths raise"
+      - "an unbatched 2D input produces an unbatched 2D output and 2D indices"
+    dtype_rules:
+      - "floating input only; an int64 input raised NotImplementedError (verified)"
+      - "float16 and float32 verified on CPU"
+      - "indices are always int64"
+    layout_rules:
+      - "strided and non-contiguous inputs are accepted (verified)"
+      - "the last axis is spatial; preceding axes are N and C"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: "index values depend on the input values; output shapes are static given output_size"
+      token_mixing: none
+    needs:
+      producers:
+        - "tensor with a 1D spatial axis"
+      consumers:
+        - "index-only branch; max_unpool is not the inverse of adaptive pooling"
+    representation:
+      rule_ids:
+        - adaptive_max_pool_with_indices_1d
+        - adaptive_max_pool_indices_flat
+        - adaptive_max_pool_return_indices_ignored
+      notes: "Adaptive pooling does not use kernel/stride geometry, so max_unpool cannot reconstruct the input from these indices."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 8], output_size=4"
+      checks:
+        - "output and indices shapes are both [2, 3, 4]"
+        - "indices are int64 with values in [0, 7]"
+        - "gradient reaches the input values"
+        - "output_size=100 produces shape [2, 3, 100]"
+
+combination_notes:
+  - "Adaptive indices are not unpool-compatible because there is no fixed kernel/stride geometry."
+  - "output_size is independent of the input extent; it is a static setting and remains symbolic-safe only when fixed."
+  - "A larger output size duplicates positions, so downstream consumers must tolerate repeated indices."
+
+open_questions:
+  - "No generated docs page exists; the docs link points to the v2.12.0 source docstring."
+  - "Behavior for output_size 0 in 2D/3D adaptive pooling was not probed; only 1D was."
+  - "CUDA/MPS behavior and determinism were not tested."

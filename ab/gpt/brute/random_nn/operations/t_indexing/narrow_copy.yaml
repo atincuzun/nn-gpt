@@ -1,0 +1,82 @@
+operation: narrow_copy
+namespace: torch
+group: Indexing, Slicing, Joining, Mutating Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.narrow_copy.html
+status: forward_operation
+verified_against: torch 2.12.0+cpu CPU runtime probe; PyTorch 2.12 docs
+forms:
+- id: torch.narrow_copy/default
+  description: Returns a fresh copy of the narrow window along dim.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: any dtype
+    rank: any
+    shape: '[...]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: same as input
+    rank: same as input
+    shape: '[... with dim extent length]'
+  settings:
+    dim:
+      type: int
+      domain: '[-rank(input), rank(input)-1]'
+    start:
+      type: int
+      domain: '[-size(dim), size(dim)]'
+    length:
+      type: int
+      domain: '>= 0'
+  shape_rules:
+  - 'shape rules match torch.narrow: start may be negative; start+length <= size(dim); length >= 0'
+  - output rank equals input rank; dim extent equals length
+  - output does not share storage with input
+  dtype_rules:
+  - output dtype equals input dtype
+  - a 0-dim integral tensor start was accepted in 2.12 (probe), although the docs show int
+  layout_rules:
+  - fresh contiguous output; out= is supported
+  effects:
+    alias: fresh
+    mutation: none by default; out= destination when supplied
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: false
+    token_mixing: none
+    role_axis_change: dim keeps its role with a copied window; no rank change
+  needs:
+    producers:
+    - start and length must be in bounds
+    consumers:
+    - consumers get independent storage; no alias with input
+  representation:
+    rule_ids:
+    - shape_axis_roles
+    - shape_axis_index
+    - shape_alias_effect
+    notes: 'Registry entry: copying narrow. Shape rules match narrow; alias=fresh.'
+  witness:
+    inputs:
+    - 'input: float32[3, 4]'
+    - dim=1, start=1, length=2
+    checks:
+    - output shape is [3, 2]
+    - output data_ptr differs from input
+    - start=-1 length=1 selects the last column
+    - overflow raises
+combination_notes:
+- narrow_copy is the safe alternative to narrow when a downstream op mutates the window.
+- The shape descriptor is shared with narrow; only the alias effect differs.
+- After permute, dim must be remapped.
+- For sparse input, narrow_copy exists specifically because sparse narrow may not share storage.
+open_questions:
+- The tensor-start form is undocumented for narrow_copy; only int is documented.
+- Sparse, quantized, and CUDA behavior were not tested.
+- The out= resize rules were not exhaustively tested.
+- Higher-order gradients were not tested.

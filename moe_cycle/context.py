@@ -45,6 +45,16 @@ class RunContext:
     outer_summary: dict | None = None
     author_gate_id: int | None = None
     llm_version: str = "base"
+    #: Identity of the LLM without the proposer adapter (the gate scorer under
+    #: --gate-scoring-adapters off); set once at setup, never changes in a run.
+    base_version: str | None = None
+    #: Outer cycle of the current candidate (gate designs between SFT batches).
+    outer_cycle: int | None = None
+    #: Set for confirmation re-measures (--gate-persist): the gate re-measured.
+    confirm_of: int | None = None
+    confirm_repeat: int | None = None
+    #: Start condition under --gate-persist stack (inherited persisted gate).
+    start_gate_identity: str | None = None
     rematch_for: int | None = None
     gate_pool: list = field(default_factory=list)
     seeded: bool = False

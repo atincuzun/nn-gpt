@@ -1,0 +1,86 @@
+operation: select_scatter
+namespace: torch
+group: Indexing, Slicing, Joining, Mutating Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.select_scatter.html
+status: forward_operation
+verified_against: torch 2.12.0+cpu CPU runtime probe; PyTorch 2.12 docs
+forms:
+- id: torch.select_scatter/default
+  description: Returns a fresh tensor with src embedded at the slice selected by dim and index.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: any dtype
+    rank: '>= 1'
+    shape: '[...]'
+    required: true
+  - name: src
+    kind: tensor
+    dtype: same as input
+    rank: one less than input
+    shape: shape of select(input, dim, index)
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: same as input
+    rank: same as input
+    shape: same as input
+  settings:
+    dim:
+      type: int
+      domain: '[-rank(input), rank(input)-1]'
+    index:
+      type: int
+      domain: '[-input.size(dim), input.size(dim)-1]'
+  shape_rules:
+  - 'src shape must equal torch.select(input, dim, index) exactly (probe: mismatch raises)'
+  - index may be negative; -1 selects the last slice (probe)
+  - output shape equals input shape; input is not mutated
+  dtype_rules:
+  - input and src must have the same dtype and device
+  layout_rules:
+  - dense strided input accepted; output has fresh storage; in the probe it followed the transposed input memory format (non-contiguous output), while contiguous input gave contiguous output
+  effects:
+    alias: fresh
+    mutation: none
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: false
+    token_mixing: none
+    role_axis_change: axis roles are preserved; one slice along dim is replaced
+  needs:
+    producers:
+    - src shape must match the selected slice
+    - index must be in range
+    consumers:
+    - consumers get an independent tensor
+  representation:
+    rule_ids:
+    - shape_axis_roles
+    - shape_axis_index
+    - shape_alias_effect
+    notes: 'Registry entry: slice write. Record dim, index, the select-shape constraint, and fresh output.'
+  witness:
+    inputs:
+    - 'input: float32[3, 2] zeros'
+    - 'src: float32[2] ones'
+    - dim=0, index=0
+    checks:
+    - output row 0 is ones and rows 1-2 are zeros
+    - input remains zeros
+    - negative index -1 targets the last slice
+    - wrong src shape raises
+combination_notes:
+- src must match torch.select(input, dim, index), not the full input shape.
+- The output is fresh; a downstream in-place op does not mutate input.
+- After permute, dim must be remapped to the new axis position.
+- select_scatter is the write counterpart of select, but select returns a view while select_scatter returns fresh storage.
+open_questions:
+- Sparse, quantized, complex, and zero-size slices were not tested.
+- index as a tensor is not accepted; only int is documented (not probed).
+- CUDA and compile behavior were not tested.
+- The exact error for an out-of-range negative index was not exhaustively checked.

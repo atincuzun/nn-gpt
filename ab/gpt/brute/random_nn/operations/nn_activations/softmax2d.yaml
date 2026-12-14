@@ -1,0 +1,77 @@
+operation: torch.nn.Softmax2d
+namespace: torch.nn
+group: Non-linear Activations (other)
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.Softmax2d.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.Softmax2d/default
+    description: "Softmax over the channel axis for 3-D or 4-D inputs: implemented as softmax along dim=-3."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "3 or 4"
+        shape: "[C, H, W] or [N, C, H, W]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "same as input"
+        shape: "[C, H, W] or [N, C, H, W]"
+    settings: {}
+    shape_rules:
+      - "input rank must be 3 or 4; 2-D and 0-dim inputs raise ValueError"
+      - "output shape equals input shape"
+      - "the normalized axis is always dim=-3 (channel axis): dim 0 for 3-D input and dim 1 for 4-D input"
+      - "empty 3-D or 4-D inputs are accepted"
+    dtype_rules:
+      - "float16, bfloat16, float32, float64 verified on CPU"
+      - "integer and complex inputs rejected (NotImplementedError)"
+      - "inherits Softmax dtype behavior because the forward pass calls F.softmax"
+    layout_rules:
+      - "any strided layout accepted"
+      - "non-contiguous input returns a contiguous output (verified permuted 4-D input)"
+      - "4-D inputs are interpreted in NCHW channel order because the normalized axis is -3"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "producer must emit a 3-D or 4-D tensor with the channel axis at -3"
+      consumers:
+        - "consumers must expect per-spatial-position channel distributions that sum to 1"
+    representation:
+      rule_ids:
+        - softmax2d_axis_minus3
+        - softmax2d_rank_3_or_4
+      notes: "Module-only operation: torch.nn.functional has no softmax2d, so the registry needs a dedicated entry rather than a functional alias. No dim setting exists; the axis is fixed at -3. Channel semantics for 3-D inputs mean C is dim 0."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 4, 5]"
+        - "input: float32[3, 2, 2]"
+      checks:
+        - "4-D output sums to 1 along dim=1 at every spatial position"
+        - "3-D output sums to 1 along dim=0 at every spatial position"
+        - "output equals F.softmax(input, dim=-3)"
+        - "2-D input raises ValueError"
+        - "output shape equals input shape"
+
+combination_notes:
+  - "Because the normalized axis is -3, a 4-D producer must be NCHW; an NHWC producer normalizes the wrong axis."
+  - "It is not per-token mixing when used on image-like NCHW tensors, because the reduction is over channels at each spatial position."
+  - "For 3-D input the first axis is treated as channels, not batch."
+  - "It has no functional counterpart, so functional-only graph builders need a shim or a softmax(dim=-3) substitution."
+
+open_questions:
+  - "CUDA, MPS, float8, and quantized behavior not tested; floating CPU dtypes were verified."
+  - "Second-order gradients and functorch/vmap/torch.compile behavior not tested."
+  - "The module is documented but its lack of a functional form is not discussed in the docs; whether that is intentional is unknown."

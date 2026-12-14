@@ -1,0 +1,296 @@
+operation: torch.clamp
+namespace: torch
+group: Pointwise Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.clamp.html
+status: forward_operation
+value_domain:
+  - If min > max, every element becomes max.
+  - nan input propagates.
+index_mask:
+  - No index or mask inputs; no data-dependent indexing or masking.
+forms:
+  - id: torch.clamp/scalar_bounds
+    description: Clamps every element into the inclusive [min, max] range with scalar bounds.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: bool, int or float
+        rank: '>= 0'
+        shape: any
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: promoted result dtype
+        rank: '>= 0'
+        shape: same as input
+    settings:
+      min:
+        type: number
+        default: null
+        domain: optional; at least one of min or max
+      max:
+        type: number
+        default: null
+        domain: optional; at least one of min or max
+    shape_rules:
+      - output shape equals input shape
+      - min and max are scalars
+    dtype_rules:
+      - Standard promotion between input and scalar bounds.
+      - Integral input with float scalar bounds promotes to float32; bool input with int bounds promotes to int64.
+      - float16/bfloat16/float32/float64 preserve or promote by standard rules; complex is rejected.
+      - Bool scalar bounds are rejected.
+    layout_rules:
+      - any strided CPU layout is accepted
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - producer must supply a tensor of a dtype accepted by dtype_rules
+      consumers:
+        - consumer must accept the promoted result dtype
+    representation:
+      rule_ids:
+        - clamp_scalar_bounds
+        - scalar_setting
+        - dtype_promotion
+        - no_index_or_mask
+      notes: Both bounds are Python scalars; a float bound changes an integral input to float32.
+    witness:
+      inputs:
+        - 'input: int32[2, 3]'
+        - 'min: 0.0'
+        - 'max: 1.0'
+      checks:
+        - output dtype float32
+        - values are clamped
+        - min > max returns max
+  - id: torch.clamp/tensor_bounds
+    description: Clamps every element into the inclusive [min, max] range with tensor bounds.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: bool, int or float
+        rank: '>= 0'
+        shape: broadcastable
+        required: true
+      - name: min
+        kind: tensor
+        dtype: bool, int or float tensor
+        rank: '>= 0'
+        shape: broadcastable
+        required: false
+      - name: max
+        kind: tensor
+        dtype: bool, int or float tensor
+        rank: '>= 0'
+        shape: broadcastable
+        required: false
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: promoted result dtype
+        rank: '>= 0'
+        shape: broadcast shape
+    settings: {}
+    shape_rules:
+      - input and tensor bounds broadcast to a common shape
+      - at least one of min or max must be a tensor
+    dtype_rules:
+      - Standard promotion between input and bounds; complex is rejected.
+      - Integral input with float bounds promotes to float32; bool input with int bounds promotes to int64; bool bounds are
+        rejected.
+      - float16/bfloat16/float32/float64 preserve or promote by standard rules.
+    layout_rules:
+      - any strided CPU layout is accepted
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - producer must supply a tensor of a dtype accepted by dtype_rules
+      consumers:
+        - consumer must accept the promoted result dtype
+    representation:
+      rule_ids:
+        - clamp_tensor_bounds
+        - broadcast_bounds
+        - no_index_or_mask
+      notes: Bounds are tensors and broadcast; scalar and tensor bounds cannot be mixed in one call.
+    witness:
+      inputs:
+        - 'input: float32[2, 1]'
+        - 'min: float32[1, 3]'
+        - 'max: float32[1, 3]'
+      checks:
+        - output shape [2, 3]
+        - int input with float tensor bounds promotes
+        - min > max returns max
+  - id: torch.clamp/inplace
+    description: 'In-place form: clamps every element into the inclusive [min, max] range on owned storage.'
+    inputs:
+      - name: self
+        kind: tensor
+        dtype: bool, int or float; writable
+        rank: '>= 0'
+        shape: any
+        required: true
+      - name: min
+        kind: number or tensor
+        dtype: number or bool/int/float tensor
+        rank: '>= 0'
+        shape: broadcastable to self
+        required: false
+      - name: max
+        kind: number or tensor
+        dtype: number or bool/int/float tensor
+        rank: '>= 0'
+        shape: broadcastable to self
+        required: false
+    outputs:
+      - name: self
+        kind: tensor
+        dtype: same as self
+        rank: '>= 0'
+        shape: same as self
+    settings: {}
+    shape_rules:
+      - self shape must equal the broadcast result shape
+      - bounds broadcast to self shape
+      - at least one bound must be supplied
+    dtype_rules:
+      - self dtype is fixed; the computed result must be safely castable to self dtype or the call raises.
+      - integral self with a float result (float operand, scalar, or true division) is rejected.
+      - Standard promotion between input and bounds; complex is rejected.
+      - Integral input with float bounds promotes to float32; bool input with int bounds promotes to int64; bool bounds are
+        rejected.
+      - float16/bfloat16/float32/float64 preserve or promote by standard rules.
+      - integral self with float bounds is rejected because the result is float.
+    layout_rules:
+      - self must be writable; its layout is preserved
+    effects:
+      alias: alias of self
+      mutation: in-place on owned storage
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - self must be graph-owned storage with no live aliases
+      consumers:
+        - no consumer may retain a stale alias of self
+    representation:
+      rule_ids:
+        - inplace_owned_storage
+        - clamp_bounds
+        - dtype_back_cast
+      notes: Scalar or tensor bounds are accepted, but both bounds must be the same kind; integral self rejects float bounds.
+    witness:
+      inputs:
+        - 'self: float32[2, 3]'
+        - 'min: 0.0'
+        - 'max: 1.0'
+      checks:
+        - self.data_ptr() is unchanged
+        - values equal the out-of-place result
+        - int self with float bounds raises
+  - id: torch.clamp/out
+    description: 'out= form: clamps every element into the inclusive [min, max] range.'
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: bool, int or float
+        rank: '>= 0'
+        shape: any
+        required: true
+      - name: min
+        kind: number or tensor
+        dtype: number or bool/int/float tensor
+        rank: '>= 0'
+        shape: broadcastable
+        required: false
+      - name: max
+        kind: number or tensor
+        dtype: number or bool/int/float tensor
+        rank: '>= 0'
+        shape: broadcastable
+        required: false
+      - name: out
+        kind: tensor
+        dtype: preallocated; dtype per dtype_rules
+        rank: '>= 0'
+        shape: result shape
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: out dtype
+        rank: '>= 0'
+        shape: same as out
+    settings: {}
+    shape_rules:
+      - out shape must equal the input shape
+      - at least one bound must be supplied
+    dtype_rules:
+      - out dtype must be safely castable from the result dtype; cross-kind casts such as float to int or bool raise.
+      - Standard promotion between input and bounds; complex is rejected.
+      - Integral input with float bounds promotes to float32; bool input with int bounds promotes to int64; bool bounds are
+        rejected.
+      - float16/bfloat16/float32/float64 preserve or promote by standard rules.
+    layout_rules:
+      - out must be writable; aliasing an input is not allowed
+    effects:
+      alias: alias of out
+      mutation: out= destination
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - out must be fresh or graph-owned and must not alias an input
+      consumers:
+        - consume out, not the input, as the result
+    representation:
+      rule_ids:
+        - out_destination
+        - clamp_bounds
+        - out_no_alias
+      notes: Scalar or tensor bounds are accepted; the output storage dtype must be cast-compatible with the promoted result.
+    witness:
+      inputs:
+        - 'input: int32[2, 3]'
+        - 'min: 0.0'
+        - 'max: 1.0'
+        - 'out: float32[2, 3]'
+      checks:
+        - out holds the clamped result
+        - int out with float bounds raises
+        - out.data_ptr() is unchanged
+combination_notes:
+  - The broadcast shape must match the consumer's expected shape; the op does not restore the input shape after broadcasting.
+  - Scalar and tensor bounds cannot be mixed in one call; min > max makes every result equal to max.
+open_questions: []

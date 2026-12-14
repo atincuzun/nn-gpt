@@ -1,0 +1,71 @@
+operation: hstack
+namespace: torch
+group: Indexing, Slicing, Joining, Mutating Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.hstack.html
+status: forward_operation
+verified_against: torch 2.12.0+cpu CPU runtime probe; PyTorch 2.12 docs
+forms:
+- id: torch.hstack/default
+  description: Concatenates along dim 0 for 1-D inputs and dim 1 for all other ranks.
+  inputs:
+  - name: tensors
+    kind: tensor_sequence
+    dtype: same dtype after promotion
+    rank: same rank
+    shape: '[...]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: promoted dtype of all inputs
+    rank: max(1, input rank)
+    shape: '[... with the join axis summed; rank-0 scalars become a 1-D result]'
+  settings: {}
+  shape_rules:
+  - 1-D inputs are concatenated along dim 0; output is 1-D with summed length
+  - rank >= 2 inputs are concatenated along dim 1
+  - all inputs must have the same rank and matching non-join extents
+  - scalars (rank 0) are concatenated along dim 0, producing a 1-D output (probe)
+  dtype_rules:
+  - output dtype is the joint promotion of all inputs
+  layout_rules:
+  - fresh contiguous output; out= is supported
+  effects:
+    alias: fresh
+    mutation: none by default; out= destination when supplied
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: false
+    token_mixing: none
+    role_axis_change: the join axis role is preserved and summed; other roles are positional
+  needs:
+    producers:
+    - all inputs must have equal rank and matching non-join extents
+    consumers:
+    - consumers see one tensor with the summed join axis
+  representation:
+    rule_ids:
+    - shape_axis_roles
+    - shape_alias_effect
+    notes: 'Registry entry: horizontal stack. Choose dim 0 for rank 1 and dim 1 otherwise, then cat.'
+  witness:
+    inputs:
+    - 'tensors: two float32[3] tensors'
+    - 'tensors: two float32[2, 3] tensors'
+    checks:
+    - 1-D inputs give [6]
+    - 2-D inputs give [2,6]
+    - mixed ranks raise
+    - scalars give [2]
+combination_notes:
+- 'hstack is not column_stack for 1-D inputs: hstack concatenates, column_stack makes columns.'
+- The axis depends on rank, so the binding must normalize it.
+- The output is fresh; inputs are not aliased.
+open_questions:
+- The exact rank-0 behavior was probed once.
+- Sparse, quantized, and CUDA behavior were not tested.
+- The promotion table was not enumerated.
+- Higher-order gradients were not tested.

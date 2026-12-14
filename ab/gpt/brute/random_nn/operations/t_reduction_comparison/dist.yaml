@@ -1,0 +1,77 @@
+operation: dist
+namespace: torch
+group: Reduction Ops
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.dist.html
+status: forward_operation
+forms:
+- id: torch.dist/p-norm
+  description: Computes the p-norm of the elementwise difference of two broadcastable tensors.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: floating point or complex
+    rank: '>= 0'
+    shape: '[*]'
+    required: true
+  - name: other
+    kind: tensor
+    dtype: floating point or complex
+    rank: '>= 0'
+    shape: broadcastable with input
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: real floating type; real dtype for complex inputs
+    rank: '0'
+    shape: '[]'
+  settings:
+    p:
+      type: float
+      default: 2
+  shape_rules:
+  - input and other are broadcast to a common shape and all elements are reduced
+  - The output is always a 0-D tensor
+  dtype_rules:
+  - Integer input is rejected
+  - Complex inputs are accepted and produce a real result
+  - float16 and bfloat16 are preserved
+  - p=0, positive, negative, inf and -inf are accepted at runtime
+  layout_rules:
+  - any strided layout accepted
+  effects:
+    alias: fresh
+    mutation: none
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: scalar result depends on all compared elements
+    token_mixing: sequence-wide
+  needs:
+    producers:
+    - both inputs must have matching or broadcastable shapes
+    consumers:
+    - scalar loss-like value; not a distance matrix
+  representation:
+    rule_ids:
+    - reduction_dist
+    notes: Record p and the broadcasted shape; no dim or keepdim settings exist.
+  witness:
+    inputs:
+    - 'input: float32[2] = [1,2]'
+    - 'other: float32[2] = [4,6]'
+    checks:
+    - dist(..., p=2) returns 0-D 5.0
+    - p=1 returns 7.0
+    - empty inputs return 0.0
+combination_notes:
+- Broadcasting is allowed even though the result is a single scalar
+- Complex inputs produce a real output
+- Integer inputs must be cast first
+- The full tensor is reduced, so this is a sequence-wide scalar when applied to token tensors
+open_questions:
+- Negative p values are accepted at runtime but not documented
+- NaN propagation and exact p=0 semantics are not documented
+- out= support was not verified

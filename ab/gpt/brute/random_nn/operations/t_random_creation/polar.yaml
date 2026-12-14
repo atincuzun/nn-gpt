@@ -1,0 +1,146 @@
+operation: torch.polar
+namespace: torch
+group: Creation Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.polar.html
+status: forward_operation
+
+forms:
+  - id: torch.polar/default
+    description: "Constructs a complex tensor from polar absolute value and angle."
+    inputs:
+      - name: abs
+        kind: tensor
+        dtype: "float32 or float64"
+        rank: "any"
+        shape: "broadcast-compatible with angle"
+        required: true
+      - name: angle
+        kind: tensor
+        dtype: "same as abs"
+        rank: "any"
+        shape: "broadcast-compatible with abs"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "complex64 for float32, complex128 for float64"
+        rank: "broadcast rank"
+        shape: "broadcast(abs, angle)"
+    settings:
+      in_place_form:
+        value: none
+      like_form:
+        value: none
+    shape_rules:
+      - "output shape is the broadcast of the abs and angle shapes"
+    dtype_rules:
+      - "abs and angle must have the same dtype"
+      - "only float32 and float64 are supported"
+      - "float16, bfloat16, integer, bool, and complex inputs are rejected"
+      - "float32 maps to complex64 and float64 to complex128"
+    layout_rules:
+      - "strided CPU tensor verified; other layouts and devices unverified"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: complex
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "same-dtype float32 or float64 abs and angle tensors with broadcast-compatible shapes"
+      consumers:
+        - "downstream complex-aware consumers"
+    representation:
+      rule_ids:
+        - complex_construction
+        - polar_coordinates
+        - numeric_domain_hazard
+      notes: "The docs state that behavior is undefined for negative abs or NaN abs, and for infinite angle. Gradients exist but inherit the undefined domain; probes at abs=0 returned a zero gradient."
+    witness:
+      inputs:
+        - "abs: float32[2] ones"
+        - "angle: float32[2] zeros"
+      checks:
+        - "output is complex64 [1+0j, 1+0j]"
+        - "float64 inputs produce complex128"
+        - "broadcasting works"
+        - "half input raises"
+        - "int input raises"
+        - "gradient reaches abs and angle"
+
+  - id: torch.polar/out
+    description: "Writes a polar-constructed complex tensor into a caller-provided output tensor."
+    inputs:
+      - name: abs
+        kind: tensor
+        dtype: "float32 or float64"
+        rank: "any"
+        shape: "broadcast-compatible with angle"
+        required: true
+      - name: angle
+        kind: tensor
+        dtype: "same as abs"
+        rank: "any"
+        shape: "broadcast-compatible with abs"
+        required: true
+      - name: out
+        kind: tensor
+        dtype: "matching complex dtype"
+        rank: "broadcast rank"
+        shape: "broadcast(abs, angle)"
+        required: true
+    outputs:
+      - name: out
+        kind: tensor
+        dtype: "same as out"
+        rank: "same as out"
+        shape: "same as out"
+    settings: {}
+    shape_rules:
+      - "out shape must equal broadcast(abs, angle)"
+    dtype_rules:
+      - "out dtype must match the default complex output dtype for the input dtype"
+    layout_rules:
+      - "strided CPU tensor verified; other layouts and devices unverified"
+    effects:
+      alias: "alias of an input"
+      mutation: "out= destination"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: complex
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "abs, angle, and a distinct complex out tensor"
+      consumers:
+        - "consumers of out must be ordered after the write"
+    representation:
+      rule_ids:
+        - complex_construction_out
+        - polar_coordinates
+      notes: "Out-destination form. Reject out aliasing abs or angle."
+    witness:
+      inputs:
+        - "abs: float32[1]"
+        - "angle: float32[1]"
+        - "out: complex64[1] zeros"
+      checks:
+        - "returns the supplied out object"
+        - "out value is 1+0j"
+
+combination_notes:
+  - "Reject out aliasing abs or angle."
+  - "Reject negative or NaN abs and non-finite angle before the node is accepted; the result is undefined there."
+  - "Do not assume the output has modulus equal to abs when abs is negative or angle is non-finite."
+
+open_questions:
+  - "The exact backward formula near abs=0 and near the undefined domain is not documented; only one abs=0 probe was run."
+  - "Exact CUDA and non-strided behavior is unverified on the installed torch 2.12.0+cpu build."

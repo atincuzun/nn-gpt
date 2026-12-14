@@ -1,0 +1,81 @@
+operation: torch.triu_indices
+namespace: torch
+group: Other Operations
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.triu_indices.html
+status: forward_operation
+
+forms:
+  - id: torch.triu_indices/default
+    description: "Returns the row and column coordinates of the upper-triangular part of a row-by-col matrix."
+    inputs: []
+    outputs:
+      - name: indices
+        kind: tensor
+        dtype: "int64 by default, or int32 when requested"
+        rank: "2"
+        shape: "[2, N]"
+    settings:
+      row:
+        type: int
+        domain: ">= 0"
+      col:
+        type: int
+        domain: ">= 0"
+      offset:
+        type: int
+        default: 0
+      dtype:
+        type: "torch.dtype"
+        default: "torch.long (int32 is also allowed)"
+      device:
+        type: "torch.device or None"
+        default: null
+      layout:
+        type: "torch.layout"
+        default: "torch.strided"
+      pin_memory:
+        type: "bool or None"
+        default: null
+    shape_rules:
+      - "N is the number of pairs (i, j) with 0 <= i < row, 0 <= j < col, and j >= i + offset"
+      - "indices are ordered by row, then by column"
+      - "a positive offset excludes diagonals above the main diagonal; a negative offset includes diagonals below it"
+      - "if no position satisfies the condition the output shape is [2, 0]"
+    dtype_rules:
+      - "only int32 and int64 output dtypes are accepted"
+    layout_rules:
+      - "torch.strided only"
+    effects:
+      alias: fresh
+      mutation: "none (the out= ATen overload exists but is not part of the public call here)"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: index
+      gradient: non-differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers:
+        - "index-based construction of upper-triangular masks"
+    representation:
+      rule_ids:
+        - triu_indices_shape
+      notes: "Constant index generator whose shape depends only on row, col, and offset. Verified 3x3 offsets: +1 gives N=3, -1 gives N=8."
+    witness:
+      inputs:
+        - "row: 3, col: 4, offset: 0"
+      checks:
+        - "output shape [2, 9] and dtype int64"
+        - "rows [0, 0, 0, 0, 1, 1, 1, 2, 2]; cols [0, 1, 2, 3, 1, 2, 3, 2, 3]"
+        - "offset=1 on a 3x3 input gives shape [2, 3]"
+        - "offset=-1 on a 3x3 input gives shape [2, 8]"
+        - "dtype=torch.int32 yields int32"
+
+combination_notes:
+  - "The generated indices can feed index_put or scatter to build a mask without dense comparisons."
+  - "Values are indices only; they are not differentiable and carry no data dependence."
+
+open_questions:
+  - "Behavior for negative row or col values is unverified."

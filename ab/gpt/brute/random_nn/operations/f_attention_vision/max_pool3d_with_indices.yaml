@@ -1,0 +1,100 @@
+operation: torch.nn.functional.max_pool3d_with_indices
+namespace: torch.nn.functional
+group: Source-only functional forms
+docs: https://github.com/pytorch/pytorch/blob/v2.12.0/torch/nn/functional.py#L849
+status: forward_operation
+
+forms:
+  - id: torch.nn.functional.max_pool3d_with_indices/default
+    description: "Source-only 3D max pooling that always returns both the pooled values and int64 indices of the selected maxima."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "floating or integer"
+        rank: "4 or 5"
+        shape: "(N, C, D_in, H_in, W_in) or unbatched (C, D_in, H_in, W_in)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "(N, C, D_out, H_out, W_out) or (C, D_out, H_out, W_out)"
+      - name: indices
+        kind: tensor
+        dtype: int64
+        rank: "same as output"
+        shape: "same shape as output; values index the flattened D_in*H_in*W_in spatial extent"
+    settings:
+      kernel_size:
+        type: "int or tuple[int, int, int]"
+        domain: "each entry >= 1"
+      stride:
+        type: "int, tuple[int, int, int], or None"
+        default: null
+        domain: "None means kernel_size; each entry > 0"
+      padding:
+        type: "int or tuple[int, int, int]"
+        default: 0
+        domain: "each entry <= floor(kernel_size/2); larger values raise"
+      dilation:
+        type: "int or tuple[int, int, int]"
+        default: 1
+        domain: "each entry >= 1"
+      ceil_mode:
+        type: bool
+        default: false
+        domain: "true uses ceil for the three output extents"
+      return_indices:
+        type: bool
+        default: false
+        domain: "ignored by this function; both values return the (values, indices) tuple (verified)"
+    shape_rules:
+      - "D_out, H_out and W_out use the 1D pooling formula independently on each spatial axis"
+      - "all output extents must be > 0"
+      - "an unbatched 4D input produces an unbatched 4D output and 4D indices (verified)"
+      - "indices are flattened offsets into D_in*H_in*W_in (verified: values reached 63 for a 2x4x8 spatial input)"
+    dtype_rules:
+      - "float32 verified on CPU; integer input was verified for 1D max pooling but not for 3D; float16/float64 were not separately probed"
+      - "indices are always int64"
+    layout_rules:
+      - "the last three axes are spatial; preceding axes are N and C"
+      - "strided and channels-last inputs are expected to be accepted; channels-last was verified for 1D/2D max pooling"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: "index values depend on the input values; output shapes are static given the settings"
+      token_mixing: none
+    needs:
+      producers:
+        - "5D volume tensor or 4D unbatched volume"
+      consumers:
+        - "max_unpool3d with matching geometry, or an index-only non-training branch"
+    representation:
+      rule_ids:
+        - max_pool_with_indices_3d
+        - max_pool_indices_flat
+        - max_pool_return_indices_ignored
+      notes: "Indices are flattened over D*H*W. max_unpool3d expects this flattened form."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 4, 8, 8], kernel_size=2"
+      checks:
+        - "output and indices shapes are both [2, 3, 2, 4, 4]"
+        - "indices are int64 with values in [0, 255]"
+        - "gradient reaches the input values"
+
+combination_notes:
+  - "max_unpool3d requires the same kernel, stride, padding and dilation geometry that produced the indices."
+  - "Indices are flattened over all three spatial axes; a reshape that changes D, H or W invalidates them."
+  - "ceil_mode can produce windows that start in the padding; indices still refer to the unpadded input."
+
+open_questions:
+  - "No generated docs page exists; the docs link points to the v2.12.0 source docstring."
+  - "float16, float64, bool and complex input support were not separately probed for 3D."
+  - "CUDA/MPS behavior and determinism were not tested."

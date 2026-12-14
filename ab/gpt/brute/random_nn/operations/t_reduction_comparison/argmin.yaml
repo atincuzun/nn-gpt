@@ -1,0 +1,129 @@
+operation: argmin
+namespace: torch
+group: Reduction Ops
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.argmin.html
+status: forward_operation
+forms:
+- id: torch.argmin/global
+  description: Returns the flat index of the first minimum over all elements.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: floating point or integer
+    rank: '>= 0'
+    shape: '[*]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: int64
+    rank: 0; [1]*input.rank when keepdim=True without dim
+    shape: '[]'
+  settings:
+    keepdim:
+      type: bool
+      default: false
+    out:
+      type: tensor or tuple of tensors or null
+      default: null
+  shape_rules:
+  - The input is flattened before the index is computed
+  - keepdim=True without dim is accepted on 2.12 CPU and returns shape [1]*input.rank
+  dtype_rules:
+  - bool and complex inputs are rejected on CPU 2.12
+  - Index values are int64
+  layout_rules:
+  - any strided layout accepted
+  effects:
+    alias: fresh
+    mutation: out= destination (optional)
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: index
+    gradient: index-only
+    data_dependent: index value depends on data; the first minimum is chosen
+    token_mixing: sequence-wide
+  needs:
+    producers:
+    - input must be non-empty
+    consumers:
+    - int64 index; feed to flat indexing or unravel_index
+  representation:
+    rule_ids:
+    - reduction_argmin_global
+    notes: Mirror argmax with minimum semantics.
+  witness:
+    inputs:
+    - 'input: float32[2,3] = [[1,5,3],[4,2,6]]'
+    checks:
+    - argmin() returns 0-D int64 0
+    - argmin(keepdim=True) returns shape [1,1] on a 2-D input
+    - ties return the first minimal flat index
+- id: torch.argmin/dim
+  description: Returns the index of the first minimum along a dimension.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: floating point or integer
+    rank: '>= 0'
+    shape: '[*]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: int64
+    rank: same as input with the reduced dim removed or size 1
+    shape: '[*]'
+  settings:
+    dim:
+      type: int
+      required: true
+    keepdim:
+      type: bool
+      default: false
+    out:
+      type: tensor or tuple of tensors or null
+      default: null
+  shape_rules:
+  - Reduces exactly one dimension
+  - keepdim=True keeps that dim with size 1
+  dtype_rules:
+  - Same dtype restrictions as the global form
+  - Ties return the first minimal index
+  layout_rules:
+  - any strided layout accepted
+  effects:
+    alias: fresh
+    mutation: out= destination (optional)
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: index
+    gradient: index-only
+    data_dependent: index values depend on data
+    token_mixing: sequence-wide
+  needs:
+    producers:
+    - reduced slice must be non-empty
+    consumers:
+    - int64 index suitable for gather/index_select if unsqueezed
+  representation:
+    rule_ids:
+    - reduction_argmin_dim
+    notes: Encode dim as an int and preserve keepdim; no gradient path exists.
+  witness:
+    inputs:
+    - 'input: float32[2,3] = [[1,5,3],[4,2,6]]'
+    checks:
+    - dim=1 returns [0, 1]
+    - dim=1, keepdim=True returns shape [2,1]
+    - empty reduced dim raises
+combination_notes:
+- Index output is non-differentiable and int64
+- Empty reduced slices raise
+- Bool and complex inputs are rejected on CPU 2.12
+open_questions:
+- Docs do not document keepdim for the no-dim overload; 2.12 CPU accepts it
+- dim=None behavior is not documented
+- Cross-device tie behavior was not verified

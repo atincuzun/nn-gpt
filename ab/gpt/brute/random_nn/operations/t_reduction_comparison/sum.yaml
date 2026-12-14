@@ -1,0 +1,129 @@
+operation: sum
+namespace: torch
+group: Reduction Ops
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.sum.html
+status: forward_operation
+forms:
+- id: torch.sum/global
+  description: Returns the sum of all elements.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: any dtype
+    rank: '>= 0'
+    shape: '[*]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: int64 for bool and integer inputs; same floating/complex dtype otherwise
+    rank: '0'
+    shape: '[]'
+  settings:
+    dtype:
+      type: torch.dtype or null
+      default: null
+  shape_rules:
+  - All elements are reduced to a 0-D tensor
+  - Empty input returns 0
+  dtype_rules:
+  - Bool, uint8, int8, int16 and int32 inputs promote to int64
+  - float16 and bfloat16 are preserved
+  - Complex is preserved
+  - NaN propagates
+  layout_rules:
+  - any strided layout accepted
+  effects:
+    alias: fresh
+    mutation: none
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: sum value depends on all elements
+    token_mixing: sequence-wide
+  needs:
+    producers: []
+    consumers:
+    - additive reduction; empty identity is 0
+  representation:
+    rule_ids:
+    - reduction_sum_global
+    notes: Record the integer/bool promotion to int64 and the empty identity.
+  witness:
+    inputs:
+    - 'input: float32[2,3] = [[1,2,3],[4,5,6]]'
+    - 'input: bool[3] = [True, False, True]'
+    checks:
+    - sum() returns 0-D 21.0
+    - bool input returns int64 2
+    - empty input returns 0
+- id: torch.sum/dim
+  description: Returns the sum along the selected dimension or dimensions.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: any dtype
+    rank: '>= 0'
+    shape: '[*]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: int64 for bool and integer inputs; same floating/complex dtype otherwise
+    rank: same as input with reduced dims removed or size 1
+    shape: '[*]'
+  settings:
+    dim:
+      type: int or tuple of ints
+      default: null
+    keepdim:
+      type: bool
+      default: false
+    dtype:
+      type: torch.dtype or null
+      default: null
+  shape_rules:
+  - dim=None reduces all dimensions to 0-D
+  - keepdim=True with a dim keeps that dim with size 1
+  - keepdim is rejected if dim is omitted
+  dtype_rules:
+  - Same dtype promotion as the global form
+  - Empty reduced slices return 0
+  layout_rules:
+  - any strided layout accepted
+  effects:
+    alias: fresh
+    mutation: none
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: sum values depend on data
+    token_mixing: sequence-wide
+  needs:
+    producers: []
+    consumers:
+    - keepdim output broadcasts against the input
+  representation:
+    rule_ids:
+    - reduction_sum_dim
+    notes: Encode dim as int or tuple and preserve keepdim; the global overload is separate.
+  witness:
+    inputs:
+    - 'input: float32[2,3] = [[1,2,3],[4,5,6]]'
+    checks:
+    - dim=0 returns [5, 7, 9]
+    - dim=1, keepdim=True returns [[6], [15]]
+    - dim=(0,1) returns 21.0
+combination_notes:
+- keepdim requires dim; the global overload rejects keepdim
+- Bool and integer inputs promote to int64
+- Empty reductions use the identity 0
+- 2.12 CPU rejects out= for sum
+open_questions:
+- The 2.12 CPU runtime rejects out= even though some reduction docs mention it; behavior may differ elsewhere
+- dim=() semantics were not verified
+- Integer promotion for unsigned dtypes larger than uint8 was not verified

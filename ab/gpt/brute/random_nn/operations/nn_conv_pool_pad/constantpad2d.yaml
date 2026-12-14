@@ -1,0 +1,75 @@
+operation: torch.nn.ConstantPad2d
+namespace: torch.nn
+group: Padding Layers
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.nn.ConstantPad2d.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.ConstantPad2d/default
+    description: Pads the last two axes with a constant value, or crops them when padding is negative.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "floating point, integer, or complex64"
+        rank: ">= 2 (docs document 3 or 4)"
+        shape: "(C, H_in, W_in) or (N, C, H_in, W_in); F.pad accepts higher ranks"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "H_out = H_in + padding[2] + padding[3]; W_out = W_in + padding[0] + padding[1]"
+    settings:
+      padding:
+        type: "int or tuple[int]"
+        domain: "documented 2-D form is int or 4-tuple; a 2-tuple pads only W; even-length 6-tuples pad an extra trailing axis"
+      value:
+        type: "float"
+        domain: "required; complex fill is rejected"
+    shape_rules:
+      - "a 4-tuple is (left, right, top, bottom)"
+      - "an int pads all four sides by the same amount"
+      - "a 2-tuple pads only the last axis (width), not height"
+      - "negative padding crops; resulting axis lengths must be non-negative"
+    dtype_rules:
+      - "float16, bfloat16, float32, float64, int32, int64, complex64 verified"
+      - "the fill value is a Python float; complex input gets a real-valued fill only"
+    layout_rules:
+      - "any strided layout accepted; the result is a fresh dense copy"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "a tensor whose last two axes are the intended spatial axes"
+      consumers:
+        - "conv/pool layers that expect the new spatial sizes"
+    representation:
+      rule_ids:
+        - constantpad2d_shape
+        - pad_tuple_axis_map
+      notes: "Pads within one token only. Require the documented int or 4-tuple form so that both spatial axes are explicit."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 10, 10]"
+      checks:
+        - "ConstantPad2d((1, 2, 3, 4), 0.5) -> float32[2, 3, 17, 13]"
+        - "border values equal 0.5"
+        - "gradient reaches the input interior"
+
+combination_notes:
+  - "Both spatial axes change; downstream shapes must use H_out and W_out."
+  - "A 2-tuple is accepted but pads only width, which is a common source of silent shape errors."
+  - "Negative padding crops both axes independently."
+
+open_questions:
+  - "Higher rank and 2-/6-tuple padding are accepted by 2.12 but undocumented for this module."
+  - "Behavior when a crop reduces an axis to zero is not documented."

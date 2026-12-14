@@ -1,0 +1,126 @@
+operation: torch.det
+namespace: torch
+group: BLAS and LAPACK Operations
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.det.html
+status: forward_operation
+
+forms:
+  - id: torch.det/default
+    description: "Determinant of a square matrix or batch of square matrices; alias of torch.linalg.det."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "[..., n, n]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "rank(input) - 2"
+        shape: "[...] batch of scalars"
+    settings: {}
+    shape_rules:
+      - "the last two axes must be square and equal, n x n"
+      - "all leading axes are batch axes and are preserved"
+      - "the n = 0 empty matrix has determinant 1 (verified)"
+      - "non-square input raises a square-matrix error (verified for linalg.det)"
+    dtype_rules:
+      - "float32, float64, complex64 and complex128 are supported"
+      - "integer, float16 and bfloat16 inputs are rejected by the LU backend on CPU (verified)"
+      - "complex input produces a complex determinant"
+    layout_rules:
+      - "matrices occupy the last two axes; any strided layout is accepted"
+      - "output is a fresh batch of scalars"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - det_shape
+        - det_dtype
+        - det_singular
+      notes: "Encode as an LU-based determinant with a batch-scalar output; singular inputs are valid and return zero."
+    witness:
+      inputs:
+        - "input: float32[4, 3, 3]"
+      checks:
+        - "output shape [4]"
+        - "output[i] equals the determinant of input[i]"
+        - "gradient reaches input"
+      failure_checks:
+        - "singular 3x3 input returns 0.0 without raising (verified)"
+        - "integer input raises (verified)"
+
+  - id: torch.det/out
+    description: "Same computation with a caller-provided output tensor."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "[..., n, n]"
+        required: true
+      - name: out
+        kind: tensor
+        dtype: "same as input"
+        rank: "rank(input) - 2"
+        shape: "[...]"
+        required: true
+    outputs:
+      - name: out
+        kind: tensor
+        dtype: "same as input"
+        rank: "rank(input) - 2"
+        shape: "[...]"
+    settings: {}
+    shape_rules:
+      - "same as torch.det/default; out must match the batch shape"
+    dtype_rules:
+      - "out dtype must equal the input dtype"
+    layout_rules:
+      - "out may be any strided tensor of the exact batch shape; its storage is written in place"
+    effects:
+      alias: "alias of an input"
+      mutation: "out= destination"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - det_out
+      notes: "Model out as a destination port; the returned tensor aliases out."
+    witness:
+      inputs:
+        - "input: float64[2, 3, 3]"
+        - "out: float64[2]"
+      checks:
+        - "returned tensor is out"
+        - "out contains the two determinants"
+
+combination_notes:
+  - "det is an alias of torch.linalg.det; both share singular-input behavior and dtype restrictions."
+  - "Determinants of large or ill-conditioned matrices can underflow to 0 or overflow to Inf; logdet or slogdet is safer when the magnitude matters."
+  - "A singular matrix is not an error for det, so consumers must not treat a zero determinant as a failure signal."
+  - "Because the output is a batch of scalars, det collapses the two matrix axes and cannot feed matrix-expecting ports."
+
+open_questions:
+  - "The exact overflow/underflow thresholds for large n were not measured."

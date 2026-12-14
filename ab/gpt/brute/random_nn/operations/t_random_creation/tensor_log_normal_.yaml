@@ -1,0 +1,90 @@
+operation: torch.Tensor.log_normal_
+namespace: torch
+group: Random sampling
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.Tensor.log_normal_.html
+status: forward_operation
+
+forms:
+  - id: torch.Tensor.log_normal_/inplace
+    description: "Fills self in place with samples from a log-normal distribution whose underlying normal has the given mean and standard deviation."
+    inputs:
+      - name: self
+        kind: tensor
+        dtype: "floating; not integer, bool, or complex"
+        rank: "any"
+        shape: "any"
+        required: true
+    outputs:
+      - name: self
+        kind: tensor
+        dtype: "same as self"
+        rank: "same as self"
+        shape: "same as self"
+    settings:
+      mean:
+        type: float
+        default: 1
+        note: "mean of the underlying normal, not of the returned log-normal"
+      std:
+        type: float
+        default: 2
+        domain: "> 0"
+        note: "standard deviation of the underlying normal, not of the returned log-normal"
+      generator:
+        type: torch.Generator
+        default: "None (global default generator)"
+        requirement: "use an explicitly seeded generator; otherwise the global RNG state is consumed"
+      in_place_form:
+        value: "this form"
+      out_of_place_form:
+        value: none
+      like_form:
+        value: none
+    shape_rules:
+      - "self shape is unchanged"
+    dtype_rules:
+      - "self must be float16, bfloat16, float32, or float64"
+      - "integer, bool, and complex self are rejected"
+    layout_rules:
+      - "strided CPU tensor verified; other layouts and devices unverified on the installed CPU-only build"
+    effects:
+      alias: "alias of an input"
+      mutation: "in-place on owned storage"
+      state: "generator state"
+      randomness: "seeded random"
+      mode: invariant
+      value_semantics: real
+      gradient: non-differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "mutable floating tensor on storage owned by the graph, with no observable alias"
+      consumers:
+        - "all consumers must be ordered after the mutation"
+        - "PyTorch rejects in-place use on a leaf tensor that requires grad"
+    representation:
+      rule_ids:
+        - random_seeded_inplace
+        - log_normal_positive
+      notes: "Stateful in-place random node. Defaults are mean=1 and std=2. Samples are positive but can overflow reduced-precision dtypes. Record the seeded generator and reject std <= 0. The docs list this under In-place random sampling."
+    witness:
+      inputs:
+        - "self: float32[2, 3] zeros"
+        - "mean: 0.0"
+        - "std: 1.0"
+        - "generator: manual_seed(0)"
+      checks:
+        - "returns the same tensor object and dtype"
+        - "all values are strictly positive"
+        - "same generator seed reproduces identical values"
+        - "std=0 or std<0 raises"
+        - "integer self raises"
+
+combination_notes:
+  - "Reject the form if any live alias or view can observe self."
+  - "Use an explicit generator; do not rely on global RNG consumption order."
+  - "Downstream log transforms invert the underlying normal distribution only when overflow has not occurred."
+
+open_questions:
+  - "Exact CUDA and non-strided behavior is unverified on the installed torch 2.12.0+cpu build."

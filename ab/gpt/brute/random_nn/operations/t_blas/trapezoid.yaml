@@ -1,0 +1,99 @@
+operation: torch.trapezoid
+namespace: torch
+group: BLAS and LAPACK Operations
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.trapezoid.html
+status: forward_operation
+
+forms:
+  - id: torch.trapezoid/default
+    description: "Trapezoidal integration along one axis, reducing that axis by one; spacing comes from x or a constant dx."
+    inputs:
+      - name: y
+        kind: tensor
+        dtype: "any numeric dtype"
+        rank: ">= 1"
+        shape: "any; the integrated axis has length n >= 1"
+        required: true
+      - name: x
+        kind: "tensor or None"
+        dtype: "numeric"
+        rank: "same as y"
+        shape: "same shape as y"
+        required: false
+      - name: dx
+        kind: "number or None"
+        dtype: "numeric scalar"
+        rank: "0"
+        shape: "scalar spacing"
+        required: false
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "float32 for integer y; otherwise same as y"
+        rank: "rank(y) - 1"
+        shape: "y.shape with axis dim removed"
+    settings:
+      dim:
+        type: int
+        default: -1
+        domain: "valid axis of y"
+      dx:
+        type: number
+        default: "None"
+      x:
+        type: tensor
+        default: "None"
+    shape_rules:
+      - "y must have rank at least 1; a 0-D y raises an index error (verified)"
+      - "the integrated axis must have length n >= 1; n = 1 returns 0 for that lane (verified)"
+      - "the output has the same shape as y with axis dim removed"
+      - "x must have the same full shape as y; a mismatched x raises"
+      - "x and dx are mutually exclusive; passing both raises a TypeError (verified)"
+    dtype_rules:
+      - "integer y is promoted to the default float dtype, float32 on CPU (verified)"
+      - "float16, bfloat16, float32, float64, complex64 and complex128 are preserved (verified)"
+      - "x may have a different numeric dtype; the result follows the computation's promotion"
+    layout_rules:
+      - "the integrated axis is dim, defaulting to the last axis"
+      - "all other axes, including leading batch axes, are independent integration lanes"
+      - "any strided layout is accepted; output is fresh"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: fixed-window
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - trapezoid_shape
+        - trapezoid_spacing
+        - trapezoid_dtype
+      notes: "Encode as a pairwise weighted sum that removes one axis. fixed-window applies only when dim is a token axis."
+    witness:
+      inputs:
+        - "y: float32[5] = [0, 1, 2, 3, 4]"
+        - "dx: 1.0"
+      checks:
+        - "output is 0-D"
+        - "output equals 8"
+        - "gradient reaches y"
+      failure_checks:
+        - "0-D y raises IndexError (verified)"
+        - "x of the wrong length raises (verified)"
+
+combination_notes:
+  - "The output loses one element along dim; consumers expecting the input length must pad or resample."
+  - "x must match y's full shape, not only the integrated axis."
+  - "Integer y changes dtype to float32, so downstream integer-only consumers need an explicit cast."
+  - "If dim is a token axis, each output position depends on one adjacent pair of tokens; it is a fixed two-token window, not a pointwise map."
+
+open_questions:
+  - "The exact promotion rule when x and y have differing floating dtypes was not characterized beyond the verified integer-to-float32 case."
+  - "Numerical error for long axes or highly varying spacing was not measured."

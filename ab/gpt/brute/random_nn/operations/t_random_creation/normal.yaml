@@ -1,0 +1,306 @@
+operation: torch.normal
+namespace: torch
+group: Random sampling
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.normal.html
+status: forward_operation
+
+forms:
+  - id: torch.normal/tensor_params
+    description: "Draws independent normal samples from per-element or broadcast mean and standard-deviation tensors."
+    inputs:
+      - name: mean
+        kind: "tensor or float"
+        dtype: "floating or complex tensor; Python float"
+        rank: "any"
+        shape: "broadcast-compatible with std"
+        required: true
+      - name: std
+        kind: "tensor or float"
+        dtype: "floating tensor or Python float; not complex"
+        rank: "any"
+        shape: "broadcast-compatible with mean"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "tensor mean dtype if mean is a tensor, otherwise tensor std dtype"
+        rank: "broadcast rank"
+        shape: "broadcast(mean, std)"
+    settings:
+      generator:
+        type: torch.Generator
+        default: "None (global default generator)"
+        requirement: "use an explicitly seeded generator; otherwise the global RNG state is consumed"
+      in_place_form:
+        value: torch.Tensor.normal_
+      like_form:
+        value: none
+    shape_rules:
+      - "output shape is the broadcast of the mean and std shapes"
+      - "the docs note that the mean shape is used when shapes differ, but torch 2.12.0+cpu was observed to broadcast"
+    dtype_rules:
+      - "tensor mean may be floating or complex; tensor std must be floating and non-complex"
+      - "integer tensors raise"
+      - "output dtype follows a tensor mean when mean is a tensor; a complex mean gives complex output"
+      - "std is effectively cast to the output dtype; mixed float32/float64 inputs did not promote the output"
+      - "all std values must be finite and non-negative"
+    layout_rules:
+      - "strided CPU tensors verified; other layouts and devices unverified on the installed CPU-only build"
+    effects:
+      alias: fresh
+      mutation: none
+      state: "generator state"
+      randomness: "seeded random"
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "floating mean and std tensors or scalars with broadcast-compatible shapes"
+      consumers:
+        - "downstream consumers of the sampled values"
+    representation:
+      rule_ids:
+        - random_seeded_factory
+        - normal_broadcast_params
+      notes: "Records NormalBackward3 when mean or std requires grad, but the observed backward returns zero. Not a training path despite the grad_fn. Record the seeded generator."
+    witness:
+      inputs:
+        - "mean: float32[2, 1] zeros"
+        - "std: float32[2, 3] ones"
+        - "generator: manual_seed(0)"
+      checks:
+        - "output shape is [2, 3]"
+        - "same generator seed reproduces identical values"
+        - "negative std raises"
+        - "integer mean tensor raises"
+        - "backward through mean and std produces zero grads"
+
+  - id: torch.normal/tensor_params_out
+    description: "Draws normal samples from tensor parameters into a caller-provided output tensor."
+    inputs:
+      - name: mean
+        kind: "tensor or float"
+        dtype: "floating or complex tensor; Python float"
+        rank: "any"
+        shape: "broadcast-compatible with std"
+        required: true
+      - name: std
+        kind: "tensor or float"
+        dtype: "floating tensor or Python float; not complex"
+        rank: "any"
+        shape: "broadcast-compatible with mean"
+        required: true
+      - name: out
+        kind: tensor
+        dtype: "floating or complex"
+        rank: "broadcast rank"
+        shape: "broadcast(mean, std)"
+        required: true
+    outputs:
+      - name: out
+        kind: tensor
+        dtype: "same as out"
+        rank: "same as out"
+        shape: "same as out"
+    settings:
+      generator:
+        type: torch.Generator
+        default: "None (global default generator)"
+        requirement: "use an explicitly seeded generator; otherwise the global RNG state is consumed"
+    shape_rules:
+      - "out shape must equal broadcast(mean, std)"
+    dtype_rules:
+      - "out may be any floating or complex dtype; the supplied out dtype controls the stored result"
+      - "mean/std follow the same rules as the default tensor-parameter form"
+    layout_rules:
+      - "strided CPU tensors verified; other layouts and devices unverified on the installed CPU-only build"
+    effects:
+      alias: "alias of an input"
+      mutation: "out= destination"
+      state: "generator state"
+      randomness: "seeded random"
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "floating mean and std tensors or scalars with broadcast-compatible shapes"
+        - "distinct out tensor"
+      consumers:
+        - "consumers of out must be ordered after the write"
+    representation:
+      rule_ids:
+        - random_seeded_out
+        - normal_broadcast_params
+      notes: "Out-destination form. Reject storage overlap between out and mean or std."
+    witness:
+      inputs:
+        - "mean: float32[3] zeros"
+        - "std: float32[3] ones"
+        - "out: float64[3] zeros"
+        - "generator: manual_seed(0)"
+      checks:
+        - "returns the supplied out object with dtype float64"
+        - "same generator seed reproduces identical values"
+
+  - id: torch.normal/scalar_size
+    description: "Draws independent normal samples from scalar mean and std into a tensor of the requested size."
+    inputs: []
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "global default float dtype, or the dtype override"
+        rank: "len(size)"
+        shape: "size"
+    settings:
+      mean:
+        type: float
+        default: 0.0
+      std:
+        type: float
+        default: 1.0
+        domain: ">= 0"
+      size:
+        type: "tuple of ints"
+        required: true
+      generator:
+        type: torch.Generator
+        default: "None (global default generator)"
+        requirement: "use an explicitly seeded generator; otherwise the global RNG state is consumed"
+      dtype:
+        type: torch.dtype
+        default: "None (global default float dtype)"
+      device:
+        type: torch.device
+        default: "None (current default device)"
+      layout:
+        type: torch.layout
+        default: torch.strided
+      requires_grad:
+        type: bool
+        default: false
+      in_place_form:
+        value: torch.Tensor.normal_
+      like_form:
+        value: none
+    shape_rules:
+      - "output shape equals size"
+    dtype_rules:
+      - "dtype defaults to the global default float dtype"
+      - "integer and bool dtypes are rejected"
+      - "complex dtypes are accepted and produce complex normal samples"
+      - "std must be finite and non-negative"
+    layout_rules:
+      - "strided layout; other layouts unverified"
+    effects:
+      alias: fresh
+      mutation: none
+      state: "generator state"
+      randomness: "seeded random"
+      mode: invariant
+      value_semantics: real
+      gradient: non-differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers:
+        - "downstream consumers of the sampled values"
+    representation:
+      rule_ids:
+        - random_seeded_factory
+        - normal_scalar_size
+      notes: "No tensor inputs. The op itself is non-differentiable; requires_grad only marks the output as a leaf."
+    witness:
+      inputs:
+        - "mean: 0.0"
+        - "std: 1.0"
+        - "size: [2, 3]"
+        - "generator: manual_seed(0)"
+      checks:
+        - "output shape is [2, 3] and dtype is float32"
+        - "same generator seed reproduces identical values"
+        - "std<0 raises"
+
+  - id: torch.normal/scalar_size_out
+    description: "Draws scalar-parameter normal samples into a caller-provided output tensor."
+    inputs:
+      - name: out
+        kind: tensor
+        dtype: "floating"
+        rank: "len(size)"
+        shape: "size"
+        required: true
+    outputs:
+      - name: out
+        kind: tensor
+        dtype: "same as out"
+        rank: "same as out"
+        shape: "same as out"
+    settings:
+      mean:
+        type: float
+        default: 0.0
+      std:
+        type: float
+        default: 1.0
+        domain: ">= 0"
+      size:
+        type: "tuple of ints"
+        required: true
+      generator:
+        type: torch.Generator
+        default: "None (global default generator)"
+        requirement: "use an explicitly seeded generator; otherwise the global RNG state is consumed"
+    shape_rules:
+      - "out shape must equal size"
+    dtype_rules:
+      - "out must be floating or complex; its dtype controls the stored result"
+    layout_rules:
+      - "strided CPU tensor verified; other layouts and devices unverified on the installed CPU-only build"
+    effects:
+      alias: "alias of an input"
+      mutation: "out= destination"
+      state: "generator state"
+      randomness: "seeded random"
+      mode: invariant
+      value_semantics: real
+      gradient: non-differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "distinct floating out tensor"
+      consumers:
+        - "consumers of out must be ordered after the write"
+    representation:
+      rule_ids:
+        - random_seeded_out
+        - normal_scalar_size
+      notes: "Out-destination form. Reject out aliasing any live tensor."
+    witness:
+      inputs:
+        - "out: float64[2, 3] zeros"
+        - "mean: 0.0"
+        - "std: 1.0"
+        - "size: [2, 3]"
+        - "generator: manual_seed(0)"
+      checks:
+        - "returns the supplied out object with dtype float64"
+        - "same generator seed reproduces identical values"
+
+combination_notes:
+  - "Use an explicit generator; do not rely on global RNG consumption order."
+  - "Reject out aliasing mean, std, or any live view of them."
+  - "The zero-valued backward means the tensor-parameter form is not a training path."
+  - "Normal samples are unbounded; do not assume finite values in reduced precision."
+
+open_questions:
+  - "The docs say mismatched mean/std shapes are allowed when the total element count matches and the mean shape is used, but torch 2.12.0+cpu required broadcast compatibility and broadcast the output shape."
+  - "The exact dtype promotion rule for std is undocumented; probes show the output follows a tensor mean or std when the other side is a scalar, and mixed float widths are cast to that dtype."
+  - "Exact CUDA and non-strided behavior is unverified on the installed CPU-only build."

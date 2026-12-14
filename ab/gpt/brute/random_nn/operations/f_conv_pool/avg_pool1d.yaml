@@ -1,0 +1,94 @@
+operation: torch.nn.functional.avg_pool1d
+namespace: torch.nn.functional
+group: Pooling functions
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.functional.avg_pool1d.html
+status: forward_operation
+forms:
+  - id: torch.nn.functional.avg_pool1d/default
+    description: Averages each 1-D pooling window with optional zero padding, ceil-mode extent, and padded-value counting.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: floating point or integer
+        rank: 2 or 3
+        shape: (N, C, L_in) or (C, L_in)
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: same as input
+        shape: (N, C, L_out) or (C, L_out)
+    settings:
+      kernel_size:
+        type: int or tuple of 1 int
+        domain: each entry >= 1
+      stride:
+        type: int or tuple of 1 int
+        default: kernel_size
+        domain: each entry >= 1; None means kernel_size
+      padding:
+        type: int or tuple of 1 int
+        default: 0
+        domain: each entry >= 0 and <= kernel_size/2
+      ceil_mode:
+        type: bool
+        default: false
+        domain: True uses ceil for the output extent and may drop a trailing window that starts in the right padded region
+      count_include_pad:
+        type: bool
+        default: true
+        domain: True includes zero-padding in the averaging divisor
+    shape_rules:
+      - L_out = floor((L_in + 2*padding - kernel_size)/stride + 1)
+      - padding entries must be at most half of the corresponding kernel entry (verified RuntimeError otherwise)
+      - rank and channel axes are unchanged; the number of channels is preserved
+      - when ceil_mode=True, compute the extent with ceil and drop the last window if it would start in the right padded region
+      - output rank equals input rank
+    dtype_rules:
+      - float16, bfloat16, float32 and float64 verified on CPU
+      - int64 accepted on CPU and returns int64 with truncating integer division (verified, undocumented); complex and bool rejected
+      - divisor_override is not accepted by avg_pool1d in 2.12.0 (TypeError, verified)
+    layout_rules:
+      - dense strided input accepted; axis 1 is the channel axis
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real; integer input produces integer-valued means
+      gradient: differentiable for floating inputs; integer inputs are non-differentiable
+      data_dependent: false
+      token_mixing: fixed-window
+    needs:
+      producers:
+        - 'input: any tensor producer with rank 2 or 3 whose axis 1 is the channel axis'
+      consumers:
+        - activation, normalization, dropout, convolution, another pooling op, or reshape/flatten consumers that accept the reduced spatial extent
+    representation:
+      rule_ids:
+        - avg_pool1d_shape
+        - avg_pool1d_ceil_padding
+      notes: Encode kernel_size, stride, padding, ceil_mode and count_include_pad. The divisor is the window size unless divisor_override is set (2-D and 3-D only). The padding bound and ceil-mode drop rule are hard shape constraints.
+    witness:
+      inputs:
+        - float32[2, 3, 10]
+        - kernel_size=3, stride=2
+      checks:
+        - output shape [2, 3, 4]
+        - output equals the mean of each window
+        - count_include_pad=False excludes padded zeros from the divisor
+        - padding = kernel_size/2 + 1 raises RuntimeError
+        - gradient reaches the input for floating input
+        - divisor_override raises TypeError
+combination_notes:
+  - Pooling reduces the spatial extent; every downstream shape that depends on the spatial size must be updated from the output formula.
+  - Padding is implicit zero padding; if a reflected or replicated border is required, produce it with F.pad first.
+  - count_include_pad changes the divisor only when padding is non-zero; with padding=0 the setting has no effect.
+  - avg_pool1d has no divisor_override; use avg_pool2d or explicit scaling after pooling when a custom divisor is required.
+  - When the kernel covers the whole spatial extent, the operation becomes sequence-wide rather than a local fixed window.
+open_questions:
+  - CUDA, MPS, float8, quantized dtypes, torch.compile, functorch/vmap, and second-order gradients were not tested; only a 2.12.0+cpu build was available.
+  - The exact integer arithmetic of avg_pool for integer inputs (truncation vs floor) is not documented; only one small case was probed.
+  - Non-contiguous and channels_last layouts were not exhaustively probed.

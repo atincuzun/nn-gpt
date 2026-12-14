@@ -1,0 +1,73 @@
+operation: torch.view_as_complex
+namespace: torch
+group: Other Operations
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.view_as_complex.html
+status: forward_operation
+
+forms:
+  - id: torch.view_as_complex/default
+    description: "Views a real tensor whose last dimension is 2 as a complex tensor."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "float16, float32, or float64"
+        rank: ">= 1"
+        shape: "[..., 2]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "complex32 for float16, complex64 for float32, complex128 for float64"
+        rank: "input rank - 1"
+        shape: "[...]"
+    settings: {}
+    shape_rules:
+      - "the last input dimension must have size 2"
+      - "input must have rank at least 1"
+      - "output shape drops the final dimension"
+    dtype_rules:
+      - "only float16, float32, and float64 inputs are accepted"
+      - "integer, bool, and complex inputs raise RuntimeError"
+      - "float16 maps to complex32, which is experimental"
+    layout_rules:
+      - "returns a view of the input storage"
+      - "the last dimension must have stride 1"
+      - "all other strides must be even"
+    effects:
+      alias: view
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: complex
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "real tensor with a trailing size-2 axis, such as the real view of a complex STFT"
+      consumers:
+        - "complex arithmetic"
+    representation:
+      rule_ids:
+        - view_as_complex_rule
+      notes: "Zero-copy reinterpretation: the real part is input[..., 0] and the imaginary part is input[..., 1]."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 2]"
+      checks:
+        - "output shape [2, 3]"
+        - "output dtype complex64"
+        - "output base is the input tensor"
+        - "float64 input maps to complex128"
+        - "a last dimension of size 3 raises RuntimeError"
+        - "a last stride of 2 raises RuntimeError"
+        - "an int32 input raises RuntimeError"
+
+combination_notes:
+  - "The even-stride and unit-last-stride requirements forbid many transposed or sliced layouts; clone or contiguous first."
+  - "The output shares storage, so complex in-place writes alter the real input."
+  - "The trailing size-2 layout is exactly what torch.view_as_real produces."
+
+open_questions:
+  - "float16 to complex32 is accepted but complex32 is marked experimental; downstream complex op coverage is unverified."

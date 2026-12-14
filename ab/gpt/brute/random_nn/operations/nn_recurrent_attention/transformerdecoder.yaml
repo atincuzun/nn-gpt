@@ -1,0 +1,229 @@
+operation: torch.nn.TransformerDecoder
+namespace: torch.nn
+group: Transformer Layers
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.nn.TransformerDecoder.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.TransformerDecoder/batched
+    description: "Stack of num_layers cloned decoder layers over batched target and memory sequences."
+    inputs:
+      - name: tgt
+        kind: tensor
+        dtype: float
+        rank: "3"
+        shape: "(T, N, d_model) if the layer's batch_first=False; (N, T, d_model) if True"
+        required: true
+      - name: memory
+        kind: tensor
+        dtype: float
+        rank: "3"
+        shape: "(S, N, d_model) if batch_first=False; (N, S, d_model) if True"
+        required: true
+      - name: tgt_mask
+        kind: tensor
+        dtype: "bool or float"
+        rank: "2 or 3"
+        shape: "(T, T) or (N*num_heads, T, T)"
+        required: false
+      - name: memory_mask
+        kind: tensor
+        dtype: "bool or float"
+        rank: "2 or 3"
+        shape: "(T, S) per docs; (N*num_heads, T, S) accepted in torch 2.12 (verified)"
+        required: false
+      - name: tgt_key_padding_mask
+        kind: tensor
+        dtype: "bool or float"
+        rank: "2"
+        shape: "(N, T)"
+        required: false
+      - name: memory_key_padding_mask
+        kind: tensor
+        dtype: "bool or float"
+        rank: "2"
+        shape: "(N, S)"
+        required: false
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: float
+        rank: "3"
+        shape: "(T, N, d_model) if batch_first=False; (N, T, d_model) if True"
+    settings:
+      decoder_layer:
+        type: "TransformerDecoderLayer"
+        domain: "an instantiated decoder layer"
+      num_layers:
+        type: int
+        domain: ">= 1"
+      norm:
+        type: "module or None"
+        default: null
+      tgt_is_causal:
+        type: "bool or None"
+        default: null
+      memory_is_causal:
+        type: bool
+        default: false
+    shape_rules:
+      - "tgt and memory ranks must be 3 in this form"
+      - "last axis of tgt and memory equals the layer's d_model"
+      - "target length T is preserved; memory length S maps to T query positions"
+      - "3D tgt_mask and memory_mask first axis must equal N*num_heads"
+      - "tgt_is_causal=True requires tgt_mask in torch 2.12 (verified)"
+      - "memory_is_causal=True with memory_mask=None raises RuntimeError in torch 2.12 (verified)"
+    dtype_rules:
+      - "tgt, memory, masks, and layer parameters must share dtype and device"
+      - "bool masks and floating masks are accepted; a floating mask must match the query dtype"
+      - "bool True means the position cannot be attended; float values are added to attention weights"
+    layout_rules:
+      - "dense input only in this form"
+      - "batch_first comes from the supplied decoder_layer"
+      - "NestedTensor input is not supported because the cross-attention path is not a self-attention fast path (verified at the layer level)"
+    effects:
+      alias: fresh
+      mutation: none
+      state:
+        - "parameters of the cloned decoder layers, including self-attention, cross-attention, feedforward, and LayerNorm weights/biases"
+        - "optional norm parameters when norm is supplied"
+      randomness: seeded random
+      mode: different in train and eval
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: sequence-wide
+    needs:
+      producers:
+        - "tgt last axis equals d_model"
+        - "memory last axis equals d_model"
+        - "tgt_mask shaped for T; memory_mask shaped for T and S"
+      consumers:
+        - "output last axis is d_model"
+    representation:
+      rule_ids:
+        - transformer_decoder_batched
+        - transformer_decoder_cross_attention
+      notes: "Represent both the self-attention and cross-attention mask roles; memory and tgt mask shapes differ."
+    witness:
+      inputs:
+        - "decoder_layer = TransformerDecoderLayer(8, 2, 16); TransformerDecoder(decoder_layer, num_layers=2); tgt: float32[6, 2, 8]; memory: float32[5, 2, 8]"
+      checks:
+        - "output shape [6, 2, 8]"
+        - "output is finite"
+        - "gradient reaches layers.0.self_attn.in_proj_weight and layers.0.multihead_attn.in_proj_weight"
+        - "tgt_mask float32[6, 6] and memory_mask float32[6, 5] are accepted"
+        - "batch_first=True with tgt [2, 6, 8] and memory [2, 5, 8] gives output [2, 6, 8]"
+        - "3D tgt_mask [4, 6, 6] and memory_mask [4, 6, 5] are accepted for N=2, num_heads=2"
+
+  - id: torch.nn.TransformerDecoder/unbatched
+    description: "Stack of decoder layers over single unbatched target and memory sequences."
+    inputs:
+      - name: tgt
+        kind: tensor
+        dtype: float
+        rank: "2"
+        shape: "(T, d_model)"
+        required: true
+      - name: memory
+        kind: tensor
+        dtype: float
+        rank: "2"
+        shape: "(S, d_model)"
+        required: true
+      - name: tgt_mask
+        kind: tensor
+        dtype: "bool or float"
+        rank: "2 or 3"
+        shape: "(T, T) or (num_heads, T, T); N=1"
+        required: false
+      - name: memory_mask
+        kind: tensor
+        dtype: "bool or float"
+        rank: "2 or 3"
+        shape: "(T, S) or (num_heads, T, S)"
+        required: false
+      - name: tgt_key_padding_mask
+        kind: tensor
+        dtype: "bool or float"
+        rank: "1"
+        shape: "(T)"
+        required: false
+      - name: memory_key_padding_mask
+        kind: tensor
+        dtype: "bool or float"
+        rank: "1"
+        shape: "(S)"
+        required: false
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: float
+        rank: "2"
+        shape: "(T, d_model)"
+    settings:
+      decoder_layer:
+        type: "TransformerDecoderLayer"
+        domain: "an instantiated decoder layer"
+      num_layers:
+        type: int
+        domain: ">= 1"
+      norm:
+        type: "module or None"
+        default: null
+      tgt_is_causal:
+        type: "bool or None"
+        default: null
+      memory_is_causal:
+        type: bool
+        default: false
+    shape_rules:
+      - "tgt and memory ranks must be 2"
+      - "3D masks first axis is num_heads because N=1 (verified)"
+      - "key_padding masks are 1D"
+      - "batch_first is ignored for this form"
+    dtype_rules:
+      - "same dtype/device and mask rules as the batched form"
+    layout_rules:
+      - "no batch axis is added or removed"
+      - "NestedTensor input is not supported"
+    effects:
+      alias: fresh
+      mutation: none
+      state:
+        - "parameters of the cloned decoder layers and optional norm"
+      randomness: seeded random
+      mode: different in train and eval
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: sequence-wide
+    needs:
+      producers:
+        - "tgt last axis equals d_model"
+        - "memory last axis equals d_model"
+      consumers:
+        - "output last axis is d_model"
+    representation:
+      rule_ids:
+        - transformer_decoder_unbatched
+      notes: "Separate form because the batch axis disappears from tgt, memory, output, and masks."
+    witness:
+      inputs:
+        - "decoder_layer = TransformerDecoderLayer(8, 2, 16); TransformerDecoder(decoder_layer, num_layers=1); tgt: float32[6, 8]; memory: float32[5, 8]"
+      checks:
+        - "output shape [6, 8]"
+        - "output is finite"
+        - "3D tgt_mask [2, 6, 6] and memory_mask [2, 6, 5] are accepted"
+
+combination_notes:
+  - "Catalog stage-1 form allows sequence length 1 only; T>1 or S>1 mixes tokens sequence-wide."
+  - "All cloned layers start with identical parameters; the docs warn to reinitialize them."
+  - "tgt_mask controls self-attention over target positions; memory_mask controls cross-attention from target to source."
+  - "memory_mask is documented as (T, S); 3D N*num_heads masks are accepted in torch 2.12 but are outside the documented shape."
+  - "tgt_is_causal/memory_is_causal are hints; torch 2.12 still requires the matching explicit mask."
+  - "NestedTensor is not supported here because the cross-attention block is not self-attention, so the inference fast path is unavailable."
+
+open_questions:
+  - "Docs describe is_causal hints as applying masks, but torch 2.12.0+cpu raises when the matching mask is None; the intended stable contract is unclear."
+  - "The 3D memory_mask acceptance is undocumented; the stable registry contract should not rely on it without confirmation."

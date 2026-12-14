@@ -1,0 +1,109 @@
+operation: normalize
+namespace: torch.nn.functional
+group: Non-linear activation functions
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.functional.normalize.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.functional.normalize/default
+    description: "L_p normalize each vector along dim: v / max(||v||_p, eps)."
+    inputs:
+      - {name: input, kind: tensor, dtype: "float16, bfloat16, float32, float64, complex64, complex128", rank: ">= 0", shape: "[...]", required: true}
+    outputs:
+      - {name: output, kind: tensor, dtype: "same as input", rank: "same as input", shape: "[...]"}
+    settings:
+      p: {type: float, default: 2.0, domain: "float; 0, negative, and +/-inf are accepted in 2.12"}
+      dim: {type: "int or tuple[int]", default: 1, domain: "valid axis or axes of input"}
+      eps: {type: float, default: 1.0e-12}
+      out: {type: tensor, default: null, domain: "null for this form"}
+    shape_rules:
+      - "output shape equals input shape"
+      - "each dim must satisfy -rank <= dim < rank; rank 0 accepts dim 0"
+      - "a tuple dim is reduced jointly"
+      - "zero vectors produce zero output because the denominator is max(norm, eps)"
+    dtype_rules:
+      - "CPU 2.12.0 supports float16, bfloat16, float32, float64, complex64, complex128"
+      - "integer and bool inputs are rejected"
+      - "p is documented as float; the string 'fro' is also accepted in 2.12"
+    layout_rules:
+      - "any strided layout accepted; output strides are not guaranteed to match the input"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: "real; complex when input is complex"
+      gradient: differentiable
+      data_dependent: "each output value depends on all values along dim"
+      token_mixing: "none when dim is a feature axis; sequence-wide when dim is the token axis"
+    needs:
+      producers: []
+      consumers:
+        - "consumer must accept the same shape and dtype"
+    representation:
+      rule_ids: [f_activations_norm.normalize.axis_norm]
+      notes: "Default dim=1 is invalid for rank-1 input; use dim=0 explicitly. p=0 divides by the count of nonzero entries because vector_norm(p=0) counts nonzeros. No in-place argument exists; use the out form for destination mutation."
+    witness:
+      inputs: ["input: float32[2, 3] = [[3.0, 4.0, 0.0], [0.0, 0.0, 0.0]]"]
+      checks:
+        - "output shape [2, 3] and dtype float32"
+        - "row 0 has L2 norm 1 and equals [0.6, 0.8, 0.0]"
+        - "row 1 remains all zeros"
+        - "p=0 and p=inf produce finite outputs"
+
+  - id: torch.nn.functional.normalize/out
+    description: "L_p normalization written into a supplied destination tensor."
+    inputs:
+      - {name: input, kind: tensor, dtype: "float16, bfloat16, float32, float64, complex64, complex128", rank: ">= 0", shape: "[...]", required: true}
+      - {name: out, kind: tensor, dtype: "floating dtype compatible with the result", rank: "same as input", shape: "same as input", required: true}
+    outputs:
+      - {name: output, kind: tensor, dtype: "same as out", rank: "same as input", shape: "[...]"}
+    settings:
+      p: {type: float, default: 2.0, domain: "float; 0, negative, and +/-inf are accepted in 2.12"}
+      dim: {type: "int or tuple[int]", default: 1, domain: "valid axis or axes of input"}
+      eps: {type: float, default: 1.0e-12}
+      out: {type: tensor, required: true}
+    shape_rules:
+      - "out must have the same shape as input"
+      - "all dim normalization rules of the default form apply"
+    dtype_rules:
+      - "out must be a floating dtype that can hold the result; a float64 out accepts float32 input"
+      - "integer out is rejected with a result-type cast error"
+    layout_rules:
+      - "out may have any strided layout compatible with the same shape"
+    effects:
+      alias: alias of an input
+      mutation: "out= destination"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: "real; complex when input is complex"
+      gradient: non-differentiable
+      data_dependent: "each output value depends on all values along dim"
+      token_mixing: "none when dim is a feature axis; sequence-wide when dim is the token axis"
+    needs:
+      producers:
+        - "out tensor with the same shape as input"
+      consumers:
+        - "consumer must accept output shape"
+    representation:
+      rule_ids: [f_activations_norm.normalize.out_destination]
+      notes: "The returned tensor is the out tensor. Encode this as a mutating destination form and keep it out of differentiable paths."
+    witness:
+      inputs:
+        - "input: float32[2, 3]"
+        - "out: float64[2, 3]"
+      checks:
+        - "output.data_ptr() equals out.data_ptr()"
+        - "output dtype is float64"
+        - "input is not modified"
+        - "integer out raises an error"
+
+combination_notes:
+  - "dim is positional to the input rank; an upstream reshape or transpose invalidates a previously chosen dim."
+  - "A tuple dim reduces several axes jointly; downstream shape is unchanged but the normalization group is larger."
+open_questions:
+  - "Docs describe p as float, but the implementation also accepts 'fro'; whether that is stable is unknown."
+  - "Behavior for duplicate axes in a tuple dim was not verified."
+  - "Device support beyond CPU was not verified."

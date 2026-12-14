@@ -1,0 +1,249 @@
+operation: dropout3d
+namespace: torch.nn.functional
+group: Dropout functions
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.functional.dropout3d.html
+status: forward_operation
+verified_against: "torch 2.12.0+cpu; PyTorch 2.12 docs; manual probes 2026-11-24"
+
+forms:
+  - id: torch.nn.functional.dropout3d/train-out-of-place
+    description: "Channel-wise dropout for 3-D feature maps, with optional batch axis."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "4 or 5"
+        shape: "[C, D, H, W] or [N, C, D, H, W]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: float
+        rank: "same as input"
+        shape: "[C, D, H, W] or [N, C, D, H, W]"
+    settings:
+      p:
+        type: float
+        default: 0.5
+        domain: "[0, 1]"
+        note: "validated before the shape warnings"
+      training:
+        type: bool
+        default: true
+        value: true
+      inplace:
+        type: bool
+        default: false
+        value: false
+      channel_axis:
+        type: int
+        value: "0 for rank 4; 1 for rank 5"
+      accepted_ranks:
+        type: list
+        value: "[4, 5]"
+        note: "rank 4 is unbatched; rank 5 is batched"
+      generator:
+        available: false
+        note: "no generator argument; global default CPU generator"
+    reduction: none
+    shape_rules:
+      - "rank 5 input [N, C, D, H, W] uses channels on axis 1 and a mask [N, C, 1, 1, 1]"
+      - "rank 4 input [C, D, H, W] is temporarily unsqueezed to [1, C, D, H, W] and uses channels on axis 0"
+      - "any rank >= 1 other than 4 or 5 is accepted with a deprecation warning in 2.12.0 but is excluded from this plan; rank 0 raises RuntimeError when 0 < p < 1"
+      - "output has the same shape as input"
+    dtype_rules:
+      - "training with 0 < p < 1 supports floating dtypes; float16, bfloat16, float32, and float64 verified"
+      - "training with 0 < p < 1 rejects integer inputs and complex CPU inputs"
+      - "p=0 and p=1 accept integer inputs in probes"
+    layout_rules:
+      - "strided input; output is fresh for 0 < p < 1 and p=1"
+      - "rank-4 p=0/eval returns a squeezed view; rank-5 p=0/eval returns the input object"
+    effects:
+      alias: "fresh for 0 < p < 1 and p=1; alias of input storage for p=0"
+      mutation: none
+      state: none
+      randomness: "seeded or unseeded Bernoulli(1-p) draws per channel from the global RNG when 0 < p < 1; none for p=0 or p=1"
+      mode: train-only
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers:
+        - "consumer must accept the same rank and shape"
+    representation:
+      rule_ids:
+        - dropout3d_train_out_of_place
+        - dropout3d_channel_mask
+      notes: "The mask is one value per (N, C) and is shared across D, H, and W. The rank-4 unbatched path uses a temporary batch axis."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 4, 5, 6]"
+        - "input: float32[3, 4, 5, 6]"
+      checks:
+        - "rank-5 output shape [2, 3, 4, 5, 6]"
+        - "within each (n, c), the entire D x H x W block is zero or scaled by 1/(1-p)"
+        - "rank-4 output shape [3, 4, 5, 6] uses axis 0 as channels"
+        - "same seed produces the same channel mask"
+        - "rank-3 and rank-6 inputs emit deprecation warnings and are excluded"
+
+  - id: torch.nn.functional.dropout3d/train-in-place
+    description: "In-place channel-wise dropout for 3-D feature maps."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "4 or 5"
+        shape: "[C, D, H, W] or [N, C, D, H, W]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: float
+        rank: "same as input"
+        shape: "[C, D, H, W] or [N, C, D, H, W]"
+    settings:
+      p:
+        type: float
+        default: 0.5
+        domain: "[0, 1]"
+      training:
+        type: bool
+        default: true
+        value: true
+      inplace:
+        type: bool
+        default: false
+        value: true
+      channel_axis:
+        type: int
+        value: "0 for rank 4; 1 for rank 5"
+      accepted_ranks:
+        type: list
+        value: "[4, 5]"
+      generator:
+        available: false
+        note: "global default CPU generator"
+    reduction: none
+    shape_rules:
+      - "rank 4 [C, D, H, W] or rank 5 [N, C, D, H, W]"
+      - "any rank >= 1 other than 4 or 5 is deprecated and excluded; rank 0 raises RuntimeError when 0 < p < 1"
+    dtype_rules:
+      - "training with 0 < p < 1 requires a floating dtype"
+      - "p=0 and p=1 accept integer dtypes in probes"
+    layout_rules:
+      - "input must be mutable; rank-4 input is temporarily unsqueezed"
+    effects:
+      alias: "alias of the input (same object and storage for rank 4 and rank 5)"
+      mutation: "in-place on the input for p > 0; none for p=0"
+      state: none
+      randomness: "seeded or unseeded Bernoulli(1-p) per channel when 0 < p < 1; none for p=0 or p=1"
+      mode: train-only
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers:
+        - "no other consumer may read the input after this node"
+    representation:
+      rule_ids:
+        - dropout3d_train_in_place
+      notes: "Destructive update on owned storage. The rank-4 path changes the input's shape metadata with in-place unsqueeze/squeeze and restores it; the returned object is the input."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 4, 5, 6]"
+      checks:
+        - "output is the input object"
+        - "p=0 leaves every element unchanged"
+        - "p=1 leaves all zeros"
+
+  - id: torch.nn.functional.dropout3d/eval
+    description: "Evaluation identity for dropout3d."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "any"
+        rank: "4 or 5"
+        shape: "[C, D, H, W] or [N, C, D, H, W]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "[C, D, H, W] or [N, C, D, H, W]"
+    settings:
+      p:
+        type: float
+        default: 0.5
+        domain: "[0, 1]"
+        note: "validated even in evaluation"
+      training:
+        type: bool
+        default: true
+        value: false
+      inplace:
+        type: bool
+        default: false
+        note: "ignored; no mutation occurs"
+      channel_axis:
+        type: int
+        value: "0 for rank 4; 1 for rank 5"
+      accepted_ranks:
+        type: list
+        value: "[4, 5]"
+      generator:
+        available: false
+        note: "not used"
+    reduction: none
+    shape_rules:
+      - "rank 4 or rank 5; the same shape checks apply in evaluation"
+    dtype_rules:
+      - "any dtype; integer and complex inputs returned unchanged in probes"
+    layout_rules:
+      - "output aliases input storage; rank-4 returns a squeezed view"
+    effects:
+      alias: "alias of input storage; rank-4 is a view, rank-5 is the same object"
+      mutation: none
+      state: none
+      randomness: none
+      mode: eval-only
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers:
+        - "consumer must not rely on a fresh tensor"
+    representation:
+      rule_ids:
+        - dropout3d_eval_identity
+      notes: "Evaluation is an identity alias. The rank-4 path still performs an unsqueeze/squeeze view."
+    witness:
+      inputs:
+        - "input: float32[3, 4, 5, 6]"
+      checks:
+        - "every element equals the input"
+        - "no RNG state change"
+
+weight_ownership:
+  owner: none
+  parameters: []
+  notes: "No weights, bias, buffers, or running statistics."
+
+combination_notes:
+  - "Use rank 5 [N, C, D, H, W] for batched 3-D channel dropout and rank 4 [C, D, H, W] for unbatched input."
+  - "The channel mask is tied across D, H, and W. Keep those axes inside one token; do not let them span tokens."
+  - "Rank 3 and rank 6 inputs are deprecated and will become errors; they are excluded from the registry."
+  - "Training randomness uses the global default generator in execution order; record the RNG state and node order."
+  - "The in-place form is destructive and must not share its input with another consumer."
+
+open_questions:
+  - "The docs list rank-4 [C, D, H, W] and rank-5 [N, C, D, H, W]; the rank-4 path works through a temporary unsqueeze, but the returned p=0/eval tensor is a view rather than the exact input object."
+  - "Ranks >= 1 other than 4 or 5 still run with a deprecation warning in 2.12.0; confirm they should be rejected now."
+  - "Tied channel randomness is recorded as token_mixing none; confirm the classification when D/H/W span tokens."
+  - "Complex training with 0 < p < 1 is not implemented on CPU."

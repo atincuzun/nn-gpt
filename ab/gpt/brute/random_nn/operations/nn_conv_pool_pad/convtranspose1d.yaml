@@ -1,0 +1,173 @@
+operation: torch.nn.ConvTranspose1d
+namespace: torch.nn
+group: Convolution Layers
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.nn.ConvTranspose1d.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.ConvTranspose1d/default
+    description: Transposed 1-D convolution that spreads each input value through a learned kernel, adding an optional bias.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "floating point; complex64 with complex parameters (experimental)"
+        rank: "2 or 3"
+        shape: "(C_in, L_in) or (N, C_in, L_in)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "(C_out, L_out) or (N, C_out, L_out)"
+    settings:
+      in_channels:
+        type: int
+        domain: ">= 1; must equal the input channel size"
+      out_channels:
+        type: int
+        domain: ">= 1; must be divisible by groups"
+      kernel_size:
+        type: "int or tuple[int]"
+        domain: ">= 1"
+      stride:
+        type: "int or tuple[int]"
+        default: 1
+        domain: ">= 1"
+      padding:
+        type: "int or tuple[int]"
+        default: 0
+        domain: ">= 0; negative padding is rejected"
+      output_padding:
+        type: "int or tuple[int]"
+        default: 0
+        domain: ">= 0 and < max(stride, dilation) per spatial dimension"
+      groups:
+        type: int
+        default: 1
+        domain: ">= 1; divides in_channels and out_channels"
+      bias:
+        type: bool
+        default: true
+      dilation:
+        type: "int or tuple[int]"
+        default: 1
+        domain: ">= 1"
+      padding_mode:
+        type: str
+        default: zeros
+        domain: "zeros only; reflect, replicate, and circular raise ValueError in 2.12"
+    shape_rules:
+      - "L_out = (L_in - 1)*stride - 2*padding + dilation*(kernel_size - 1) + output_padding + 1"
+      - "output_padding only changes the computed output size on one side; it adds no values by itself"
+      - "output_padding >= max(stride, dilation) is rejected; stride=1 with dilation=3 allows output_padding up to 2"
+      - "weight shape [in_channels, out_channels//groups, kernel_size]; bias shape [out_channels]"
+      - "unbatched (C_in, L_in) input is accepted"
+    dtype_rules:
+      - "input and parameters must have the same dtype"
+      - "float16, bfloat16, float32, float64 verified on CPU; complex64 verified with complex parameters (experimental)"
+      - "integer input is rejected"
+    layout_rules:
+      - "any strided layout accepted"
+    effects:
+      alias: fresh
+      mutation: none
+      state:
+        - weight
+        - bias
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: fixed-window
+    needs:
+      producers:
+        - "view/reshape that maps one token vector to (C_in, L_in) inside the same token"
+      consumers:
+        - "operations that accept channel-first 1-D maps; flatten back to one vector per token"
+    representation:
+      rule_ids:
+        - convtranspose1d_shape
+        - convnd_parameters
+        - convtranspose_padding_mode
+      notes: "Catalog tag F: keep the spatial axis inside one token. Record output_padding separately from padding; the two do not mean the same thing."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 10]"
+      checks:
+        - "ConvTranspose1d(3, 4, 3, stride=2) -> float32[2, 4, 21]"
+        - "output is finite and gradient reaches weight and bias"
+        - "ConvTranspose1d(3, 4, 3, stride=2, padding=1, output_padding=1) -> [2, 4, 20]"
+
+  - id: torch.nn.ConvTranspose1d/output_size
+    description: Transposed 1-D convolution with the output length selected explicitly from the valid ambiguity window instead of from output_padding.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "floating point; complex64 with complex parameters (experimental)"
+        rank: "2 or 3"
+        shape: "(C_in, L_in) or (N, C_in, L_in)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "(C_out, L_out) or (N, C_out, L_out) with L_out taken from output_size"
+    settings:
+      output_size:
+        type: "list[int]"
+        default: none
+        domain: "spatial-only list of length 1, or a full-rank list; each spatial value in [base, base + stride - 1]"
+      output_padding:
+        type: "int or tuple[int]"
+        default: 0
+        domain: "ignored for the output size when output_size is supplied"
+    shape_rules:
+      - "base = (L_in - 1)*stride - 2*padding + dilation*(kernel_size - 1) + 1"
+      - "L_out must lie in [base, base + stride - 1]; values outside raise ValueError"
+      - "output_size resolves only stride ambiguity, not dilation ambiguity; it does not add zero padding"
+      - "the extra length is appended on one side: the shorter result is a prefix of the longer result"
+      - "an int is rejected; a tuple or list is accepted"
+    dtype_rules:
+      - "same dtype rules as the default form"
+    layout_rules:
+      - "any strided layout accepted"
+    effects:
+      alias: fresh
+      mutation: none
+      state:
+        - weight
+        - bias
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: fixed-window
+    needs:
+      producers:
+        - "view/reshape that maps one token vector to (C_in, L_in) inside the same token"
+      consumers:
+        - "downstream ops that need an exact output length, such as a matching Conv1d"
+    representation:
+      rule_ids:
+        - convtranspose1d_output_size
+      notes: "Encode output_size as a forward argument, not a constructor setting. It overrides output_padding for shape selection and must be validated against the base-to-base+stride-1 window."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 10]"
+      checks:
+        - "ConvTranspose1d(3, 4, 3, stride=2)(input, output_size=[22]) -> [2, 4, 22]"
+        - "output_size=[21] -> [2, 4, 21]"
+        - "output_size=[20] raises ValueError"
+
+combination_notes:
+  - "Paired with a Conv1d using the same kernel, stride, padding, and dilation, the default shape is the inverse of the Conv1d input shape; output_size resolves only the stride-induced ambiguity."
+  - "Only zeros padding_mode is accepted; a non-zero mode that works on Conv1d cannot be copied to this module."
+  - "Storing output_padding and output_size together is redundant; the generator must pick one shape mechanism."
+
+open_questions:
+  - "The signature advertises four padding modes but 2.12 implements only zeros; future-build behavior is unknown."
+  - "Validation of leading batch/channel entries when a full-rank output_size list is passed is not documented."

@@ -1,0 +1,99 @@
+operation: Tensor.scatter_reduce_
+namespace: torch
+group: Indexing, Slicing, Joining, Mutating Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.Tensor.scatter_reduce_.html
+status: forward_operation
+verified_against: torch 2.12.0+cpu CPU runtime probe; PyTorch 2.12 docs
+forms:
+- id: Tensor.scatter_reduce_/inplace
+  description: In-place indexed reduction of src into self with sum, prod, mean, amax, or amin.
+  inputs:
+  - name: self
+    kind: tensor
+    dtype: any dtype
+    rank: any
+    shape: '[...]'
+    required: true
+  - name: index
+    kind: tensor
+    dtype: int64 or int32
+    rank: same as self
+    shape: '[...]'
+    required: true
+  - name: src
+    kind: tensor
+    dtype: same as self
+    rank: same as index
+    shape: '[...]'
+    required: true
+  outputs:
+  - name: self
+    kind: tensor_alias
+    dtype: same as self
+    rank: same as self
+    shape: '[...]'
+  settings:
+    dim:
+      type: int
+      domain: '[-rank(self), rank(self)-1]'
+    reduce:
+      type: str
+      domain: '''sum'' | ''prod'' | ''mean'' | ''amax'' | ''amin'''
+    include_self:
+      type: bool
+      default: true
+  shape_rules:
+  - index, src, and self must have the same rank
+  - index.size(d) <= src.size(d) for every d; index.size(d) <= self.size(d) for d != dim
+  - index values in [0, self.size(dim)-1]; negatives rejected
+  - duplicate indices are reduced; include_self=false treats the destination as the reduction identity
+  dtype_rules:
+  - self and src must have the same dtype; int and float verified on CPU
+  - index int32 and int64 verified; reduce='max' and 'min' were accepted as aliases of amax/amin in 2.12 (probe)
+  - backward is implemented only when src.shape == index.shape (docs)
+  layout_rules:
+  - any strided layout accepted; self storage is preserved
+  effects:
+    alias: alias of an input (returns self)
+    mutation: in-place on self storage; returns self
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: false
+    token_mixing: sequence-wide if dim is a token axis, otherwise none
+    role_axis_change: none; dim and axis roles are preserved
+  needs:
+    producers:
+    - index and src shapes must satisfy the scatter inequalities
+    - self must be non-leaf when it requires grad
+    consumers:
+    - consumers read the mutated self; reduction order for duplicate indices is unspecified
+  representation:
+    rule_ids:
+    - shape_axis_index
+    - shape_index_provenance
+    - shape_alias_effect
+    notes: 'Registry entry: mutating scatter-reduce. Carry reduce enum, include_self, duplicate policy, and the beta marker.'
+  witness:
+    inputs:
+    - 'self: float32[3] = [0,1,2]'
+    - 'index: int64[3] = [0,0,2]'
+    - 'src: float32[3] = [3,4,5]'
+    - reduce='sum'
+    checks:
+    - returns self
+    - position 0 becomes 7 with include_self=true and 7 with include_self=false because self[0]=0
+    - reduce='mul' raises
+    - reduce='max' behaves like amax
+combination_notes:
+- 'Beta API: the accepted reduce spellings and dtype coverage may change.'
+- Duplicate index reduction order is unspecified; downstream checks must use set-like or order-independent comparisons.
+- If dim is the token axis, token values are reduced at matching feature positions.
+- The out-of-place torch.scatter_reduce accepts out= in 2.12 although its docstring omits out.
+open_questions:
+- The max/min alias behavior is undocumented and was only probed on CPU.
+- CUDA nondeterminism for duplicate indices was not tested.
+- Integer mean truncation behavior and signed/unsigned edge cases were not tested.
+- Higher-order gradients and compile behavior were not tested.

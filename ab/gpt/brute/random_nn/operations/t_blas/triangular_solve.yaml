@@ -1,0 +1,181 @@
+operation: torch.triangular_solve
+namespace: torch
+group: BLAS and LAPACK Operations
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.triangular_solve.html
+status: forward_operation
+
+forms:
+  - id: torch.triangular_solve/default
+    description: "Deprecated triangular solve A X = b, returning the solution and a clone of the triangular coefficient."
+    inputs:
+      - name: b
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "[..., n, k]"
+        required: true
+      - name: A
+        kind: tensor
+        dtype: "same as b"
+        rank: ">= 2"
+        shape: "[..., n, n] square triangular"
+        required: true
+    outputs:
+      - name: solution
+        kind: tensor
+        dtype: "same as b"
+        rank: "same as b"
+        shape: "[..., n, k]"
+      - name: cloned_coefficient
+        kind: tensor
+        dtype: "same as A"
+        rank: "same as A"
+        shape: "[..., n, n]"
+    settings:
+      upper:
+        type: bool
+        default: true
+      transpose:
+        type: bool
+        default: false
+      unitriangular:
+        type: bool
+        default: false
+    shape_rules:
+      - "b must have at least 2 dimensions; a 1-D b is rejected (verified)"
+      - "A must have square last two axes n x n and match b's row dimension"
+      - "all leading axes are batch axes; b and A batch axes must be equal or one must be singleton (verified)"
+      - "non-square A raises (verified)"
+      - "the solution has b's shape; the second output is a clone of A with A's shape"
+      - "transpose=True solves with A^T, which for complex A is a plain transpose, not a conjugate transpose (verified by residual)"
+    dtype_rules:
+      - "float32, float64, complex64 and complex128 are supported"
+      - "integer, float16 and bfloat16 inputs are rejected on CPU (verified)"
+      - "complex input uses complex arithmetic; transpose=True does not conjugate"
+    layout_rules:
+      - "matrices occupy the last two axes; any strided layout is accepted"
+      - "A is read according to upper=True/False; the other triangle is ignored"
+      - "unitriangular=True treats the diagonal as all ones and ignores its stored values"
+      - "both outputs are fresh tensors"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - triangular_solve_shape
+        - triangular_solve_flags
+        - triangular_solve_no_check
+      notes: "Encode the upper/transpose/unitriangular switches and the two-output return. No singularity check exists."
+    witness:
+      inputs:
+        - "b: float32[3, 2]"
+        - "A: float32[3, 3] lower triangular with nonzero diagonal"
+      checks:
+        - "solution shape [3, 2], cloned coefficient shape [3, 3]"
+        - "A @ solution approximately equals b"
+        - "gradient reaches b and A"
+      failure_checks:
+        - "a zero diagonal without unitriangular produces Inf or NaN without raising (verified)"
+        - "unitriangular=True with a zero stored diagonal still solves by assuming ones (verified)"
+
+  - id: torch.triangular_solve/out
+    description: "Same solve with caller-provided output tensors."
+    inputs:
+      - name: b
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "[..., n, k]"
+        required: true
+      - name: A
+        kind: tensor
+        dtype: "same as b"
+        rank: ">= 2"
+        shape: "[..., n, n]"
+        required: true
+      - name: out_solution
+        kind: tensor
+        dtype: "same as b"
+        rank: "same as b"
+        shape: "[..., n, k]"
+        required: true
+      - name: out_clone
+        kind: tensor
+        dtype: "same as A"
+        rank: "same as A"
+        shape: "[..., n, n]"
+        required: true
+    outputs:
+      - name: out_solution
+        kind: tensor
+        dtype: "same as b"
+        rank: "same as b"
+        shape: "[..., n, k]"
+      - name: out_clone
+        kind: tensor
+        dtype: "same as A"
+        rank: "same as A"
+        shape: "[..., n, n]"
+    settings:
+      upper:
+        type: bool
+        default: true
+      transpose:
+        type: bool
+        default: false
+      unitriangular:
+        type: bool
+        default: false
+    shape_rules:
+      - "same as torch.triangular_solve/default; out_solution matches b and out_clone matches A"
+    dtype_rules:
+      - "out_solution must match b's dtype; out_clone must match A's dtype"
+    layout_rules:
+      - "both outputs may be any strided tensors of the exact shapes; their storage is written in place"
+    effects:
+      alias: "alias of an input"
+      mutation: "out= destination"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - triangular_solve_out
+      notes: "Model both outputs as destination ports; the returned tuple aliases them."
+    witness:
+      inputs:
+        - "b: float64[2, 3, 2]"
+        - "A: float64[3, 3] upper triangular"
+        - "out_solution: float64[2, 3, 2]"
+        - "out_clone: float64[3, 3]"
+      checks:
+        - "returned tensors are the provided out tensors"
+        - "out_clone equals A and out_solution solves the system"
+
+combination_notes:
+  - "torch.triangular_solve is deprecated in favor of torch.linalg.solve_triangular; the two differ in return value (this op also returns a cloned coefficient) and in transpose conjugation semantics."
+  - "transpose=True is a plain transpose; for complex Hermitian systems use an explicit conjugate transpose or linalg.solve_triangular."
+  - "The upper flag must match A's actual triangle; a mismatch silently solves a different system."
+  - "There is no singularity check: a zero diagonal yields Inf or NaN, and unitriangular=True ignores the diagonal entirely."
+  - "The cloned coefficient output is an extra full matrix and should not be mistaken for a factorization."
+
+open_questions:
+  - "The exact behavior for a non-finite A or b was not characterized."
+  - "The removal release for the deprecated function is not documented."

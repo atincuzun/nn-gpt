@@ -25,6 +25,9 @@ def _validate_args(args: Namespace) -> None:
         raise ValueError(
             "--gate-outer-search generates gates itself; do not pass --gate-source"
         )
+    from .gate_persist import configure_args as _configure_persist
+
+    _configure_persist(args)
     if args.gate_author != "native" and not args.gate_outer_search:
         raise ValueError(
             "--gate-author last/best installs a trained gate while proposing and "
@@ -203,6 +206,15 @@ def _setup_run(args: Namespace) -> RunContext:
     tokenizer = session.tokenizer
     if tokenizer.pad_token_id is None:
         tokenizer.pad_token = tokenizer.eos_token
+    if args.adapter is not None and (args.load_in_4bit or args.load_in_8bit):
+        print(
+            "[CYCLE] WARNING: merging --adapter into an already bitsandbytes-quantized "
+            "backbone re-quantizes the LoRA delta and rounds most of it away (measured: "
+            "the 4-bit model stops emitting <nn> code). Merge in bf16 first "
+            "(moe_experiments/merge_adapter_bf16.py) and pass the merged checkpoint "
+            "as --model without --adapter.",
+            flush=True,
+        )
     if args.adapter is not None:
         if not args.adapter.is_dir():
             raise FileNotFoundError(f"LoRA adapter directory does not exist: {args.adapter}")
@@ -253,6 +265,15 @@ def _setup_run(args: Namespace) -> RunContext:
     # constructed, so generation (proposals and CV NN code) flows through the
     # adapter for the rest of the run. Adapter parameters stay frozen except
     # during Phase B training batches.
+    from .gate_lemur import apply_score_objective
+    from .phase_b import llm_version
+
+    score_objective = apply_score_objective(args)
+    print(f"[GATE SCORE] objective: {score_objective}; proposer adapters while scoring: "
+          f"{getattr(args, 'gate_scoring_adapters', 'off')}", flush=True)
+    # The LLM without any proposer adapter: the gate scorer under
+    # --gate-scoring-adapters off. Taken before the proposer LoRA is attached.
+    base_version = llm_version(session.model, args)
     merge_from = None
     merged_from_version = None
     if getattr(args, "gate_outer_sft", False):
@@ -273,10 +294,19 @@ def _setup_run(args: Namespace) -> RunContext:
                 print(
                     f"[GATE SEARCH] outer-loop SFT: continuing proposer from {merge_from}"
                 )
-        from .phase_b import wrap_proposer_with_lora
+        from .phase_b import load_proposer_adapter, wrap_proposer_with_lora
 
-        wrap_proposer_with_lora(session, args, merge_from=merge_from)
-    from .phase_b import llm_version
+        kbit = bool(getattr(args, "load_in_4bit", False) or getattr(args, "load_in_8bit", False))
+        if merge_from is not None and (getattr(args, "gate_scoring_adapters", "off") == "off" or kbit):
+            # (also on a k-bit base: merging into NF4/int8 weights rounds the
+            # adapter away, the lossy merge found in the q0 smoke)
+            # Merging would bake earlier proposer training into the backbone and
+            # so into the gate scorer. Load it into the fresh adapter instead:
+            # the proposer continues, the scorer stays the base model.
+            wrap_proposer_with_lora(session, args, merge_from=None)
+            load_proposer_adapter(session.model, merge_from)
+        else:
+            wrap_proposer_with_lora(session, args, merge_from=merge_from)
 
     proposer_version = llm_version(session.model, args, merged_from=merged_from_version)
 
@@ -284,6 +314,8 @@ def _setup_run(args: Namespace) -> RunContext:
         session.model, tokenizer,
         temperature=args.temperature, top_k=args.top_k, top_p=args.top_p,
     )
+    # Read by gate_prompt_scope: proposals sample hotter than CV generation.
+    chat_bot.gate_temperature = getattr(args, "gate_temperature", None)
     # The chat model has no stop-sequence support, so a generation runs to the
     # token cap even when the requested block closed long before. Stopping at
     # the closing tag is what makes a large CV sweep affordable.
@@ -335,4 +367,5 @@ def _setup_run(args: Namespace) -> RunContext:
         previous_feedback_summary="",
         gate_root=gate_root,
         llm_version=proposer_version,
+        base_version=base_version,
     )

@@ -1,0 +1,87 @@
+operation: torch.linalg.vander
+namespace: torch.linalg
+group: torch.linalg
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.linalg.vander.html
+status: forward_operation
+
+forms:
+  - id: torch.linalg.vander/default
+    description: "Vandermonde matrix with ascending powers of the last axis of x; output shape (*, n, N)."
+    inputs:
+      - name: x
+        kind: tensor
+        dtype: "float32, float64, complex64, complex128, or integer"
+        rank: ">= 0; normally >= 1"
+        shape: "(*, n)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as x for floating and complex; int64 for integer input"
+        rank: "input rank plus 1"
+        shape: "(*, n, N)"
+    settings:
+      N:
+        type: "int or None"
+        default: null
+        domain: "None uses x.size(-1); an explicit N must be at least 2"
+    shape_rules:
+      - "output last axis is N; the axis before it is the vector axis n"
+      - "N=None uses x.size(-1), which must be at least 2"
+      - "N < 2 raises RuntimeError, including N=0 and N=1"
+      - "a 0-D input with N=None raises because the inferred N is invalid; an explicit N >= 2 returns a 2-D result"
+      - "output size is n * N per vector; cost is proportional to the output size"
+    dtype_rules:
+      - "float32, float64, complex64 and complex128 preserve their dtype"
+      - "integer inputs are promoted to int64"
+      - "float16, bfloat16 and bool are rejected"
+    layout_rules:
+      - "dense strided input; no out= argument exists"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: "real, complex or integer following x"
+      gradient: "differentiable for floating and complex x; integer output is non-differentiable"
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "vector-shaped tensor of a supported dtype with last extent at least 2 when N is omitted"
+      consumers:
+        - "matrix consumers that accept an added last axis"
+    representation:
+      rule_ids:
+        - vander_output_powers
+        - vander_N_minimum
+        - vander_dtype_promotion
+      notes: "Powers are ascending (1, x, x^2, ...), unlike numpy.vander. The output adds one axis; a consumer expecting a square matrix only gets one when N equals the vector length."
+    witness:
+      inputs:
+        - "x: float32[4] equal to [1, 2, 3, 5]"
+        - "y: int16[3]"
+        - "z: complex128[2]"
+        - "s: 0-D float32 scalar"
+      checks:
+        - "default output is [4, 4] with ascending powers"
+        - "N=3 returns [3, 3] for a length-3 input"
+        - "int16 input returns int64"
+        - "complex128 input keeps complex128"
+        - "N=0 and N=1 raise RuntimeError"
+        - "a length-1 input with N=None raises; an explicit N=2 returns [1, 2]"
+        - "a 0-D scalar with N=None raises"
+        - "gradient reaches a floating x"
+
+combination_notes:
+  - "The extra last axis changes the consumer's rank; downstream matrix ops must select the intended two axes."
+  - "N is a shape setting, not a runtime tensor; freeze it in the form."
+  - "Integer input is promoted to int64, so a later floating op needs an explicit cast."
+  - "Powers grow quickly and can overflow for large N or large |x|; no warning is raised."
+  - "No token axis is introduced, but the vector axis must lie inside one token."
+
+open_questions:
+  - "The docs list integral support and do not mention float16/bfloat16; the installed build rejected float16 and bfloat16 but promoted all probed integer widths to int64."
+  - "Overflow behavior for large N was not characterized."
+  - "Only torch 2.12.0+cpu was probed; CUDA, MPS and float8 behavior were not tested."

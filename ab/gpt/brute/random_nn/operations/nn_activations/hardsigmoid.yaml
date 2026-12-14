@@ -1,0 +1,125 @@
+operation: torch.nn.Hardsigmoid
+namespace: torch.nn
+group: Non-linear Activations (weighted sum, nonlinearity)
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.Hardsigmoid.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.Hardsigmoid/default
+    description: "Piecewise-linear sigmoid: 0 for x <= -3, 1 for x >= 3, x/6 + 1/2 otherwise."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "any, including 0"
+        shape: "[*]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "same as input"
+        shape: "[*]"
+    settings:
+      inplace:
+        type: bool
+        default: false
+    shape_rules:
+      - "output shape equals input shape for every rank, including 0-dim and empty tensors"
+    dtype_rules:
+      - "float16, bfloat16, float32, float64 verified on CPU"
+      - "integer, bool, and complex inputs rejected"
+    layout_rules:
+      - "any strided layout accepted"
+      - "non-contiguous input returns a non-contiguous output with the same strides (verified 2-D transpose)"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "any tensor producer with a supported floating dtype"
+      consumers:
+        - "any consumer accepting the same shape and dtype"
+    representation:
+      rule_ids:
+        - elementwise_fixed_piecewise_same_shape
+      notes: "Unary elementwise fixed piecewise-linear op with no tunable settings beyond inplace. Saturation points are exactly -3 and 3; the middle slope is 1/6."
+    witness:
+      inputs:
+        - "input: [-4, -3, 0, 3, 4] float32"
+      checks:
+        - "output is [0, 0, 0.5, 1, 1]"
+        - "output shape equals input shape"
+        - "gradient is 1/6 inside (-3, 3) and 0 outside"
+        - "output stays in [0, 1]"
+
+  - id: torch.nn.Hardsigmoid/inplace
+    description: "Same Hardsigmoid computation with inplace=True; the caller's input storage is overwritten."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "any, including 0"
+        shape: "[*]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "same as input"
+        shape: "[*]"
+    settings:
+      inplace:
+        type: bool
+        default: true
+    shape_rules:
+      - "output shape equals input shape"
+    dtype_rules:
+      - "same dtype rules as the default form"
+    layout_rules:
+      - "output aliases the input tensor; strides are unchanged"
+    effects:
+      alias: alias of an input
+      mutation: "in-place on input storage (caller-owned); not an out= destination"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "input must be a non-leaf tensor when it requires grad"
+        - "input must not be reused by another consumer after this call"
+      consumers:
+        - "consumers must treat the returned tensor as owning the mutated storage"
+    representation:
+      rule_ids:
+        - elementwise_fixed_piecewise_same_shape
+        - inplace_mutates_input
+      notes: "Mutating variant; fails on leaf tensors that require grad."
+    witness:
+      inputs:
+        - "input: float32[2, 3], requires_grad=false"
+      checks:
+        - "returned tensor is the same object as input"
+        - "input values equal the Hardsigmoid result after the call"
+
+combination_notes:
+  - "Hardsigmoid is shape-preserving and bounded, so it can precede any consumer that accepts a [0, 1] signal."
+  - "The flat saturated regions have zero gradient; stacking Hardsigmoid with another saturating activation can freeze large parts of the network."
+  - "Inplace Hardsigmoid conflicts with residual and multi-branch reuse."
+  - "It is the piecewise-linear approximation of Sigmoid; substituting one for the other changes numerics and gradients."
+
+open_questions:
+  - "CUDA, MPS, float8, and quantized behavior not tested; only a CPU build was available."
+  - "Second-order gradients and functorch/vmap/torch.compile behavior not tested."
+  - "Exact boundary gradient at x=-3 and x=3 was not checked; only values were verified."

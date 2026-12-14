@@ -1,0 +1,86 @@
+operation: Tensor.narrow
+namespace: torch
+group: Indexing, Slicing, Joining, Mutating Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.Tensor.narrow.html
+status: forward_operation
+verified_against: torch 2.12.0+cpu CPU runtime probe; PyTorch 2.12 docs
+forms:
+- id: Tensor.narrow/view
+  description: Returns a view of self with dim narrowed to [start, start+length).
+  inputs:
+  - name: self
+    kind: tensor
+    dtype: any dtype
+    rank: any
+    shape: '[...]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor_view
+    dtype: same as self
+    rank: same as self
+    shape: '[... with dim extent length]'
+  settings:
+    dimension:
+      type: int
+      domain: '[-rank(self), rank(self)-1]'
+    start:
+      type: int or 0-dim integral tensor
+      domain: '[-size(dim), size(dim)]'
+    length:
+      type: int
+      domain: '>= 0'
+  shape_rules:
+  - start may be negative and is normalized from the end of dim (probe)
+  - 'start + length must be <= size(dim) (probe: overflow raises)'
+  - length=0 is allowed and produces a zero-extent view; start may equal size(dim) (probe)
+  - output rank equals self rank; only the dim extent changes
+  dtype_rules:
+  - output dtype equals self dtype
+  - a 0-dim integral tensor is accepted for start; bool tensors are rejected (probe)
+  - length must be an int; a negative length raises (probe)
+  layout_rules:
+  - output shares self storage with a shifted storage offset; strides are unchanged
+  effects:
+    alias: view
+    mutation: none
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: false
+    token_mixing: none
+    role_axis_change: dim keeps its role with a window; no rank change; removed elements remain outside the view
+  needs:
+    producers:
+    - start and length must be within bounds
+    - the base tensor must outlive the view
+    consumers:
+    - consumers must not write through this view if another branch still owns the base; writes alias self
+  representation:
+    rule_ids:
+    - shape_axis_roles
+    - shape_axis_index
+    - shape_alias_effect
+    notes: 'Registry entry: method-only narrow view. Record dim, start, length, the base identity, and the offset shift.'
+  witness:
+    inputs:
+    - 'self: float32[3, 4]'
+    - dimension=1, start=1, length=2
+    checks:
+    - output shape is [3, 2]
+    - output shares self storage
+    - start=-1 length=1 selects the last column
+    - start+length beyond size raises
+    - negative length raises
+combination_notes:
+- narrow is a view; an in-place op on it mutates self and every sibling view.
+- narrow differs from torch.narrow only by call form; the shape and alias rules are the same.
+- After permute, dim must be remapped; the view strides follow the original layout.
+- narrow followed by cat cannot restore the original tensor unless the outside window is also kept.
+open_questions:
+- The Tensor.start form and the exact negative-start normalization on all backends were only probed on CPU.
+- Sparse tensors may not support a shared-storage narrow; the docs mention sparse exceptions.
+- CUDA and compile behavior were not tested.
+- Zero-length views with a null data pointer were observed; downstream consumers must tolerate them.

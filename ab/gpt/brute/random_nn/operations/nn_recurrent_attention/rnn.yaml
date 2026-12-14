@@ -1,0 +1,309 @@
+operation: torch.nn.RNN
+namespace: torch.nn
+group: Recurrent Layers
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.nn.RNN.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.RNN/dense-batched
+    description: "Multi-layer Elman RNN over a dense batched sequence; each layer computes h_t = nonlinearity(x_t W_ih^T + b_ih + h_{t-1} W_hh^T + b_hh)."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "3"
+        shape: "(L, N, input_size) if batch_first=False; (N, L, input_size) if batch_first=True"
+        required: true
+      - name: hx
+        kind: tensor
+        dtype: float
+        rank: "3"
+        shape: "(D*num_layers, N, hidden_size); per-layer forward direction at row 2k, reverse at row 2k+1 when bidirectional"
+        required: false
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: float
+        rank: "3"
+        shape: "(L, N, D*hidden_size) if batch_first=False; (N, L, D*hidden_size) if batch_first=True"
+      - name: h_n
+        kind: tensor
+        dtype: float
+        rank: "3"
+        shape: "(D*num_layers, N, hidden_size)"
+    settings:
+      input_size:
+        type: int
+        domain: ">= 1"
+      hidden_size:
+        type: int
+        domain: ">= 1"
+      num_layers:
+        type: int
+        domain: ">= 1"
+        default: 1
+      nonlinearity:
+        type: str
+        domain: "'tanh' or 'relu'"
+        default: tanh
+      bias:
+        type: bool
+        default: true
+      batch_first:
+        type: bool
+        default: false
+      dropout:
+        type: float
+        domain: "[0, 1)"
+        default: 0.0
+      bidirectional:
+        type: bool
+        default: false
+    shape_rules:
+      - "H_in = input_size; H_out = hidden_size; D = 2 if bidirectional else 1"
+      - "last input axis must equal input_size"
+      - "output length equals input length L"
+      - "hx is optional and defaults to zeros"
+      - "hx must be (D*num_layers, N, hidden_size) for batched input"
+      - "bidirectional output concatenates forward and reverse directions on the last axis"
+    dtype_rules:
+      - "input, hx, and parameters must share dtype and device"
+      - "floating point only; integer input raises ValueError"
+      - "float32, float64, float16, and bfloat16 verified on CPU in torch 2.12.0+cpu"
+      - "parameters are initialized from U(-sqrt(k), sqrt(k)) with k = 1/hidden_size"
+    layout_rules:
+      - "dense input may be non-contiguous (verified on CPU)"
+      - "batch_first transposes dense input and output only; hx layout is unchanged"
+      - "batch_first is ignored for unbatched 2D input"
+      - "sparse and NestedTensor inputs are not documented; not tested"
+    effects:
+      alias: fresh
+      mutation: none
+      state:
+        - "parameters: weight_ih_l[k], weight_hh_l[k], bias_ih_l[k], bias_hh_l[k] for each layer and direction"
+        - "recurrent state is supplied through hx; no persistent buffer is updated"
+      randomness: seeded random
+      mode: different in train and eval
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: sequence-wide
+    needs:
+      producers:
+        - "dense input with last axis equal to input_size"
+        - "hx built for D*num_layers and hidden_size"
+      consumers:
+        - "output last axis is D*hidden_size"
+        - "h_n can feed hx of a compatible RNN"
+    representation:
+      rule_ids:
+        - rnn_dense_layout
+        - rnn_recurrent_state
+        - rnn_bidirectional_concat
+      notes: "Encode L and N as symbolic axes selected by batch_first; dropout randomness and train/eval mode are part of the form."
+    witness:
+      inputs:
+        - "input: float32[5, 2, 4]; hx omitted; RNN(4, 6, num_layers=2, bidirectional=True)"
+      checks:
+        - "output shape [5, 2, 12]"
+        - "h_n shape [4, 2, 6]"
+        - "output and h_n are finite"
+        - "gradient reaches weight_ih_l0 and weight_hh_l0"
+
+  - id: torch.nn.RNN/dense-unbatched
+    description: "Elman RNN over a single unbatched sequence."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "2"
+        shape: "(L, input_size)"
+        required: true
+      - name: hx
+        kind: tensor
+        dtype: float
+        rank: "2"
+        shape: "(D*num_layers, hidden_size)"
+        required: false
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: float
+        rank: "2"
+        shape: "(L, D*hidden_size)"
+      - name: h_n
+        kind: tensor
+        dtype: float
+        rank: "2"
+        shape: "(D*num_layers, hidden_size)"
+    settings:
+      input_size:
+        type: int
+        domain: ">= 1"
+      hidden_size:
+        type: int
+        domain: ">= 1"
+      num_layers:
+        type: int
+        domain: ">= 1"
+        default: 1
+      nonlinearity:
+        type: str
+        domain: "'tanh' or 'relu'"
+        default: tanh
+      bias:
+        type: bool
+        default: true
+      batch_first:
+        type: bool
+        default: false
+      dropout:
+        type: float
+        domain: "[0, 1)"
+        default: 0.0
+      bidirectional:
+        type: bool
+        default: false
+    shape_rules:
+      - "input rank must be 2; there is no batch axis"
+      - "last input axis must equal input_size"
+      - "hx is (D*num_layers, hidden_size) and defaults to zeros"
+      - "batch_first is ignored for this form"
+    dtype_rules:
+      - "same dtype/device rules as the dense-batched form"
+    layout_rules:
+      - "non-contiguous 2D input accepted (verified on CPU)"
+      - "no batch axis is added or removed"
+    effects:
+      alias: fresh
+      mutation: none
+      state:
+        - "parameters: weight_ih_l[k], weight_hh_l[k], bias_ih_l[k], bias_hh_l[k]"
+      randomness: seeded random
+      mode: different in train and eval
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: sequence-wide
+    needs:
+      producers:
+        - "input with last axis equal to input_size"
+      consumers:
+        - "output last axis is D*hidden_size"
+    representation:
+      rule_ids:
+        - rnn_unbatched_layout
+      notes: "Separate form because output rank drops by one; do not reuse batched shape constraints."
+    witness:
+      inputs:
+        - "input: float32[5, 4]; hx omitted; RNN(4, 6)"
+      checks:
+        - "output shape [5, 6]"
+        - "h_n shape [1, 6]"
+        - "output is finite"
+
+  - id: torch.nn.RNN/packed
+    description: "Elman RNN over a PackedSequence of variable-length sequences."
+    inputs:
+      - name: input
+        kind: packed_sequence
+        dtype: float
+        rank: "packed"
+        shape: "data (sum(batch_sizes), input_size) plus batch_sizes, sorted_indices, unsorted_indices"
+        required: true
+      - name: hx
+        kind: tensor
+        dtype: float
+        rank: "3"
+        shape: "(D*num_layers, N, hidden_size)"
+        required: false
+    outputs:
+      - name: output
+        kind: packed_sequence
+        dtype: float
+        rank: "packed"
+        shape: "data (sum(batch_sizes), D*hidden_size)"
+      - name: h_n
+        kind: tensor
+        dtype: float
+        rank: "3"
+        shape: "(D*num_layers, N, hidden_size)"
+    settings:
+      input_size:
+        type: int
+        domain: ">= 1"
+      hidden_size:
+        type: int
+        domain: ">= 1"
+      num_layers:
+        type: int
+        domain: ">= 1"
+        default: 1
+      nonlinearity:
+        type: str
+        domain: "'tanh' or 'relu'"
+        default: tanh
+      bias:
+        type: bool
+        default: true
+      batch_first:
+        type: bool
+        default: false
+      dropout:
+        type: float
+        domain: "[0, 1)"
+        default: 0.0
+      bidirectional:
+        type: bool
+        default: false
+    shape_rules:
+      - "PackedSequence data last axis must equal input_size"
+      - "sum(batch_sizes) equals the number of data rows"
+      - "output.data last axis is D*hidden_size"
+      - "h_n is (D*num_layers, N, hidden_size)"
+      - "batch_first does not change PackedSequence handling (verified with both settings)"
+    dtype_rules:
+      - "same dtype/device rules as the dense forms; PackedSequence data carries the input dtype"
+    layout_rules:
+      - "input must be produced by pack_padded_sequence or pack_sequence"
+      - "lengths are sorted decreasing unless the producer used enforce_sorted=False"
+      - "unbatched input is not part of this form"
+    effects:
+      alias: fresh
+      mutation: none
+      state:
+        - "parameters: weight_ih_l[k], weight_hh_l[k], bias_ih_l[k], bias_hh_l[k]"
+      randomness: seeded random
+      mode: different in train and eval
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: "output data rows depend on the sum of sequence lengths; values do not affect shapes"
+      token_mixing: sequence-wide
+    needs:
+      producers:
+        - "PackedSequence whose data last axis equals input_size"
+      consumers:
+        - "PackedSequence output must be unpacked or consumed by another packed-aware op"
+        - "h_n shape ignores padding because it is per sequence"
+    representation:
+      rule_ids:
+        - rnn_packed_layout
+      notes: "Encode as a distinct form because the input/output container is not a strided tensor and the batch axis exists only inside the packed metadata."
+    witness:
+      inputs:
+        - "RNN(4, 6, batch_first=True); input = pack_padded_sequence(float32[2, 6, 4], lengths=[6, 3], batch_first=True)"
+      checks:
+        - "output.data shape [9, 6]"
+        - "h_n shape [1, 2, 6]"
+        - "output.data is finite"
+
+combination_notes:
+  - "Catalog stage-1 form allows sequence length 1 only; L>1 is sequence-wide and mixes tokens."
+  - "Dropout is applied only between layers; dropout>0 with num_layers=1 emits a warning and has no effect."
+  - "Bidirectional doubles the output last axis; h_n is not the last output element for the reverse direction."
+  - "PackedSequence requires a pack/unpack consumer or producer; batch_first has no effect on it (verified)."
+  - "hx must be built from num_layers and bidirectional; a wrong leading axis raises RuntimeError."
+
+open_questions:
+  - "Non-contiguous inputs were verified only on CPU; other layouts and devices are unverified."
+  - "cuDNN/CUDA determinism warnings from the docs were not tested on this CPU build."

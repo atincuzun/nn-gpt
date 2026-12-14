@@ -1,0 +1,87 @@
+operation: torch.nn.Unfold
+namespace: torch.nn
+group: Convolution Layers
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.nn.Unfold.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.Unfold/default
+    description: Extracts 2-D sliding local blocks into columns, copying each block into the last dimension.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "floating point or complex64"
+        rank: "3 or 4"
+        shape: "(C, H_in, W_in) or (N, C, H_in, W_in)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "input rank - 1"
+        shape: "(C*kH*kW, L) or (N, C*kH*kW, L)"
+    settings:
+      kernel_size:
+        type: "int or tuple[int, int]"
+        domain: ">= 1; a tuple must have exactly 2 entries"
+      dilation:
+        type: "int or tuple[int, int]"
+        default: 1
+        domain: ">= 1"
+      padding:
+        type: "int or tuple[int, int]"
+        default: 0
+        domain: ">= 0; negative padding is rejected"
+      stride:
+        type: "int or tuple[int, int]"
+        default: 1
+        domain: ">= 1"
+    shape_rules:
+      - "L = prod_d floor((spatial_size[d] + 2*padding[d] - dilation[d]*(kernel_size[d]-1) - 1)/stride[d]) + 1"
+      - "the computed L must be positive; a kernel that exceeds the padded input raises RuntimeError"
+      - "output dimension 1 is C * kH * kW; output last dimension is L"
+      - "only 3-D and 4-D inputs are accepted: exactly two spatial axes in 2.12"
+      - "padding may exceed the input size and produces zero-padded blocks"
+    dtype_rules:
+      - "float16, bfloat16, float32, float64 verified on CPU; complex64 verified"
+      - "integer input is rejected"
+    layout_rules:
+      - "any strided input accepted; the result is a fresh dense copy, not a view"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: fixed-window
+    needs:
+      producers:
+        - "a tensor whose last two axes are the declared spatial axes inside one token"
+      consumers:
+        - "Fold with identical geometry, or a reshape/matmul path that restores the spatial axes"
+    representation:
+      rule_ids:
+        - unfold_shape
+        - fold_unfold_pair
+      notes: "Catalog tag F: both spatial axes must stay inside one token. The constructor converts kernel_size with a pair conversion, so 1-D and 3-D windows cannot be expressed through this module."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 10, 10]"
+        - "unbatched input: float32[3, 10, 10]"
+      checks:
+        - "Unfold(3) -> float32[2, 27, 64]"
+        - "unbatched Unfold(3) -> float32[27, 64]"
+        - "Unfold((2, 3)) -> float32[2, 18, 72] (block order fixed by im2col)"
+        - "output is finite and gradient reaches the input"
+
+combination_notes:
+  - "With overlapping blocks, Unfold is not the inverse of Fold; Fold sums the duplicates, producing a divisor-shaped scaling."
+  - "The producer must supply exactly two spatial axes; a 5-D tensor is rejected even though the docs describe arbitrary spatial dimensions."
+  - "Unfold followed by Conv is an explicit im2col formulation only when the unfold geometry matches the conv kernel, stride, padding, and dilation."
+
+open_questions:
+  - "The 2.9 docs say an int or length-1 tuple is replicated across all spatial dimensions and allow arbitrary spatial rank; 2.12 module construction forces a 2-entry pair and accepts only 2-D spatial inputs."
+  - "Whether the functional torch.nn.functional.unfold supports other spatial ranks in 2.12 was not checked."

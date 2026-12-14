@@ -1,0 +1,73 @@
+operation: torch.gcd
+namespace: torch
+group: Other Operations
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.gcd.html
+status: forward_operation
+
+forms:
+  - id: torch.gcd/default
+    description: "Elementwise greatest common divisor of two integer tensors."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "integer (signed or unsigned)"
+        rank: ">= 0"
+        shape: "[...]"
+        required: true
+      - name: other
+        kind: tensor
+        dtype: "integer"
+        rank: ">= 0"
+        shape: "broadcast-compatible with input"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "promoted integer dtype"
+        rank: "broadcast rank"
+        shape: "broadcast shape"
+    settings:
+      out:
+        type: "tensor or None"
+        default: null
+    shape_rules:
+      - "standard broadcasting applies to both operands"
+      - "output shape is the broadcast shape"
+    dtype_rules:
+      - "integer dtypes only; float, bool, and complex raise NotImplementedError"
+      - "result keeps the promoted integer dtype (int8 stays int8, int64 stays int64)"
+    layout_rules:
+      - "strided; fresh output unless out= is provided"
+    effects:
+      alias: fresh
+      mutation: "none (out= destination when out is provided)"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: other
+      gradient: non-differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - gcd_rule
+      notes: "Result is always non-negative; gcd(0, 0) = 0 and gcd(0, x) = |x|. Negative inputs are accepted (gcd(-6, 4) = 2)."
+    witness:
+      inputs:
+        - "input: int64[2, 3] = [[1, 2, 3], [4, 5, 6]], other: int64[3] = [2, 4, 8]"
+      checks:
+        - "output shape [2, 3]"
+        - "values [[1, 2, 1], [2, 1, 2]]"
+        - "gcd(-6, 4) = 2"
+        - "float input raises NotImplementedError"
+        - "bool input raises NotImplementedError"
+
+combination_notes:
+  - "Integral-only op; cannot participate in float gradient paths."
+  - "Overflow is possible for unsigned dtypes during intermediate computation; the public result is the mathematical gcd when representable."
+
+open_questions:
+  - "Mixed signed/unsigned promotion rules were not exhaustively tested."

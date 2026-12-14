@@ -1,0 +1,69 @@
+operation: torch.view_as_real
+namespace: torch
+group: Other Operations
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.view_as_real.html
+status: forward_operation
+
+forms:
+  - id: torch.view_as_real/default
+    description: "Views a complex tensor as a real tensor with a trailing size-2 axis."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "complex32, complex64, or complex128"
+        rank: ">= 0"
+        shape: "[...]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "float16 for complex32, float32 for complex64, float64 for complex128"
+        rank: "input rank + 1"
+        shape: "[..., 2]"
+    settings: {}
+    shape_rules:
+      - "output shape is the input shape with a trailing dimension of size 2"
+      - "the last output axis holds the real and imaginary parts"
+    dtype_rules:
+      - "only complex inputs are accepted"
+      - "unresolved conjugate tensors are rejected with RuntimeError; call resolve_conj first (the resolved copy no longer aliases the original)"
+      - "a negative view bit is accepted and is preserved on the resulting real view"
+    layout_rules:
+      - "returns a view of the input storage; no copy is made for non-conjugate inputs"
+    effects:
+      alias: view
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "complex tensor"
+      consumers:
+        - "torch.view_as_complex for the inverse"
+    representation:
+      rule_ids:
+        - view_as_real_rule
+      notes: "Zero-copy reinterpretation for regular complex tensors. Unresolved conjugate inputs are rejected; a negative view bit is preserved on the real view."
+    witness:
+      inputs:
+        - "input: complex64[2, 3]"
+      checks:
+        - "output shape [2, 3, 2]"
+        - "output dtype float32"
+        - "output base is the input tensor"
+        - "complex128 input maps to float64"
+        - "a real input raises RuntimeError"
+        - "an unresolved conjugate input raises RuntimeError"
+        - "view_as_real(view_as_complex(x)) has the shape of x"
+
+combination_notes:
+  - "An unresolved conjugate input is rejected; resolve_conj first, which breaks aliasing with the original."
+  - "A negative view is accepted and survives into the real view; call resolve_neg before ops that reject negative views."
+  - "For a regular complex input the output shares storage, so real in-place writes alter the complex input."
+
+open_questions: []

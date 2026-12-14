@@ -1,0 +1,91 @@
+operation: torch.linalg.householder_product
+namespace: torch.linalg
+group: torch.linalg
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.linalg.householder_product.html
+status: forward_operation
+
+forms:
+  - id: torch.linalg.householder_product/default
+    description: "Forms the first n columns of a product of Householder matrices from a geqrf-style packed matrix and reflection coefficients."
+    inputs:
+      - name: A
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "(*, m, n) with m >= n"
+        required: true
+      - name: tau
+        kind: tensor
+        dtype: same as A
+        rank: "A.ndim - 1"
+        shape: "(*, k) with batch dims exactly A.shape[:-2] and k <= n"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as A
+        rank: "same as A"
+        shape: "(*, m, n)"
+    settings:
+      out:
+        type: "tensor or None"
+        default: null
+        domain: "optional destination matching the output shape"
+    shape_rules:
+      - "m >= n is required; otherwise RuntimeError"
+      - "tau.ndim must equal A.ndim - 1; tau batch dims must equal A.shape[:-2] exactly, with no broadcasting"
+      - "tau.shape[-1] must be <= n; otherwise RuntimeError"
+      - "output has the same shape as A"
+      - "no documented maximum size; cost is about O(m n k), with k = tau.shape[-1]"
+    dtype_rules:
+      - "float32, float64, complex64 and complex128 verified on CPU"
+      - "tau dtype must exactly match A dtype; a mismatch raises RuntimeError"
+      - "float16 and bfloat16 are rejected on CPU through geqrf"
+      - "integer and bool inputs rejected"
+    layout_rules:
+      - "dense strided input"
+    effects:
+      alias: fresh
+      mutation: "out= destination when out is provided; otherwise none"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: "real for real input, complex for complex input"
+      gradient: "differentiable; gradients are well-defined only when each tau_i is not 1/||a_i||^2, otherwise they may contain NaN without an error"
+      data_dependent: "values depend on A and tau; output shapes are static"
+      token_mixing: none
+    needs:
+      producers:
+        - "packed Householder output from geqrf or an equivalent raw QR form, plus matching tau"
+      consumers:
+        - "consumers of an orthonormal partial basis, such as a Q factor"
+    representation:
+      rule_ids:
+        - householder_product_shape
+        - householder_product_tau_layout
+        - householder_product_gradient_domain
+      notes: "This is not a general orthogonal-matrix generator. A must be in packed Householder form and tau must have the exact batch layout; shape checks alone do not validate the mathematical contract."
+    witness:
+      inputs:
+        - "A: float32[3, 2] random"
+        - "tau: float32[2] from torch.geqrf(A)"
+      checks:
+        - "output shape [3, 2]"
+        - "output equals the Q from linalg.qr(A)"
+        - "complex128[3, 2, 2] with complex128[3, 1] tau returns [3, 2, 2]"
+        - "m < n raises RuntimeError"
+        - "tau longer than n raises RuntimeError"
+        - "a tau batch of [1] against an input batch of [2] raises RuntimeError"
+        - "gradient reaches A"
+
+combination_notes:
+  - "Pair only with geqrf or another producer that guarantees the packed Householder layout; a generic square matrix is not valid input despite matching shapes."
+  - "tau batch dims must match exactly; unlike most linalg ops this form does not broadcast."
+  - "tau and A dtypes must match exactly, so a cast node is required if producers differ."
+  - "The output is a partial basis with n columns; downstream reconstruction must include the remaining columns or use the full QR form."
+  - "Matrix axes must lie inside one token; a sequence-axis matrix is token mixing."
+
+open_questions:
+  - "The gradient condition tau_i != 1/||a_i||^2 is documented but a NaN-producing case was not constructed."
+  - "Only torch 2.12.0+cpu was probed; CUDA, MPS and float8 behavior were not tested."
+  - "Second-order gradients and torch.compile/vmap behavior were not tested."

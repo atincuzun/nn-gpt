@@ -1,0 +1,32 @@
+{
+  "improve_moe_gate": {
+    "comment": [
+      "LEMUR query for proposer SFT on gate improvement pairs (moe_cycle/gate_lemur.py).",
+      "Same fields as NN_gen.json's improvement_classification_codeonly; the query runs",
+      "through NNGenPrompt._build_sql_conf + lemur.data exactly like NNGenPrompt's wide mode.",
+      "Rows: a gate (nn_code, accuracy) joined with a better gate (nn_code_2, accuracy_2)",
+      "of the same task/dataset/metric/epoch. epoch = CV training epochs of the gate's",
+      "assessment (filled from --nn-train-epochs when null). Pairs measured under different",
+      "conditions are dropped after the query (prm gate_conditions_fingerprint), until",
+      "nn-dataset's JoinConf can match on prm values.",
+      "Prompt text is built by moe_cycle/gate_prompt.py (gate_sft_examples) so training",
+      "prompts equal proposal prompts; input_list documents the column mapping."
+    ],
+    "task": "moe-gate",
+    "dataset": null,
+    "epoch": null,
+    "nn_prefixes": ["gate-"],
+    "num_joint_nns": 2,
+    "keep_same": ["epoch", "metric", "dataset", "task"],
+    "no_repeat": ["nn"],
+    "improve": true,
+    "input_list": [
+      {"para": "nn_code", "value": "nn_code"},
+      {"para": "accuracy", "value": "accuracy"},
+      {"para": "prm", "value": "prm"},
+      {"para": "addon_nn_code", "value": "nn_code_2"},
+      {"para": "addon_accuracy", "value": "accuracy_2"},
+      {"para": "addon_prm", "value": "prm_2"}
+    ]
+  }
+}

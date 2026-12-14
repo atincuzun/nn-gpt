@@ -1,0 +1,361 @@
+operation: torch.nn.functional.multi_head_attention_forward
+namespace: torch.nn.functional
+group: Source-only functional forms
+docs: https://github.com/pytorch/pytorch/blob/v2.12.0/torch/nn/functional.py#L6276
+status: forward_operation
+
+forms:
+  - id: torch.nn.functional.multi_head_attention_forward/eval
+    description: "Source-only explicit-weight multi-head attention forward pass with time-first (L, N, E) inputs, optional masks and projections, and no dropout."
+    inputs:
+      - name: query
+        kind: tensor
+        dtype: float
+        rank: "2 or 3"
+        shape: "(L, E) or (L, N, E)"
+        required: true
+      - name: key
+        kind: tensor
+        dtype: "same as query"
+        rank: "2 or 3"
+        shape: "(S, E) or (S, N, E)"
+        required: true
+      - name: value
+        kind: tensor
+        dtype: "same as query"
+        rank: "2 or 3"
+        shape: "(S, E) or (S, N, E)"
+        required: true
+      - name: in_proj_weight
+        kind: tensor
+        dtype: "same as query"
+        rank: "2"
+        shape: "(3*E, E); omit only when use_separate_proj_weight is true"
+        required: false
+      - name: in_proj_bias
+        kind: tensor
+        dtype: "same as query"
+        rank: "1"
+        shape: "(3*E)"
+        required: false
+      - name: out_proj_weight
+        kind: tensor
+        dtype: "same as query"
+        rank: "2"
+        shape: "(E, E)"
+        required: true
+      - name: out_proj_bias
+        kind: tensor
+        dtype: "same as query"
+        rank: "1"
+        shape: "(E)"
+        required: false
+      - name: q_proj_weight
+        kind: tensor
+        dtype: "same as query"
+        rank: "2"
+        shape: "(E, E); required when use_separate_proj_weight is true"
+        required: false
+      - name: k_proj_weight
+        kind: tensor
+        dtype: "same as query"
+        rank: "2"
+        shape: "(E, E); required when use_separate_proj_weight is true"
+        required: false
+      - name: v_proj_weight
+        kind: tensor
+        dtype: "same as query"
+        rank: "2"
+        shape: "(E, E); required when use_separate_proj_weight is true"
+        required: false
+      - name: bias_k
+        kind: tensor
+        dtype: "same as query"
+        rank: "3"
+        shape: "(1, 1, E); must be paired with bias_v"
+        required: false
+      - name: bias_v
+        kind: tensor
+        dtype: "same as query"
+        rank: "3"
+        shape: "(1, 1, E); must be paired with bias_k"
+        required: false
+      - name: key_padding_mask
+        kind: tensor
+        dtype: "bool or same floating dtype as query"
+        rank: "1 or 2"
+        shape: "(S) for unbatched query or (N, S) for batched query"
+        required: false
+      - name: attn_mask
+        kind: tensor
+        dtype: "bool or same floating dtype as query"
+        rank: "2 or 3"
+        shape: "(L, S) or (N*num_heads, L, S)"
+        required: false
+      - name: static_k
+        kind: tensor
+        dtype: "same as query"
+        rank: "3"
+        shape: "(N*num_heads, S, E/num_heads); must be paired with static_v"
+        required: false
+      - name: static_v
+        kind: tensor
+        dtype: "same as query"
+        rank: "3"
+        shape: "(N*num_heads, S, E/num_heads); must be paired with static_k"
+        required: false
+    outputs:
+      - name: attn_output
+        kind: tensor
+        dtype: "same as query"
+        rank: "2 or 3"
+        shape: "(L, E) for unbatched input or (L, N, E) for batched input"
+      - name: attn_output_weights
+        kind: tensor
+        dtype: "same as query"
+        rank: "2, 3 or 4"
+        shape: "(L, S), (N, L, S), (num_heads, L, S) or (N, num_heads, L, S) when need_weights is true; None otherwise"
+    settings:
+      embed_dim_to_check:
+        type: int
+        domain: "must equal query.size(-1) = E"
+      num_heads:
+        type: int
+        domain: ">= 1 and E % num_heads == 0"
+      add_zero_attn:
+        type: bool
+        default: false
+        domain: "true adds one zero key/value position"
+      dropout_p:
+        type: float
+        default: 0.0
+        domain: "0.0 in this form"
+      training:
+        type: bool
+        default: false
+        domain: "false in this form"
+      need_weights:
+        type: bool
+        default: true
+        domain: "true in this form; false returns None for the weights"
+      use_separate_proj_weight:
+        type: bool
+        default: false
+        domain: "true requires q/k/v_proj_weight and makes in_proj_weight optional"
+      average_attn_weights:
+        type: bool
+        default: true
+        domain: "true averages over heads; false returns per-head weights"
+      is_causal:
+        type: bool
+        default: false
+        domain: "true requires a non-None attn_mask (verified)"
+    shape_rules:
+      - "query is time-first: (L, N, E); this form has no batch_first setting"
+      - "key and value must have the same shape when use_separate_proj_weight is false; a mismatch raises (verified)"
+      - "embed_dim_to_check must equal E; a mismatch raises AssertionError (verified)"
+      - "E must be divisible by num_heads; a non-divisor raises AssertionError (verified)"
+      - "key and value lengths S may differ from the query length L (cross-attention)"
+      - "key_padding_mask must be (S) for unbatched input or (N, S) for batched input; a 1D mask with 3D query raises (verified)"
+      - "attn_mask must be exactly (L, S) or (N*num_heads, L, S); a mask broadcastable only by PyTorch rules but not these exact shapes raises (verified)"
+      - "bool masks use True = masked out for both key_padding_mask and attn_mask (the inverse of SDPA)"
+      - "bias_k and bias_v must be supplied together; they add one source position and extend S by 1 (verified)"
+      - "add_zero_attn adds one zero key/value position and extends S by 1 (verified)"
+      - "static_k/static_v must have (N*num_heads, S, E/num_heads); a wrong leading extent raises (verified)"
+      - "is_causal=True without attn_mask raises RuntimeError; with a mask it changes the computation hint (verified)"
+      - "the catalog stage-1 form requires L = 1 and S = 1; this form is sequence-wide for wider L or S"
+    dtype_rules:
+      - "query, key, value and all explicit weights/biases must share one floating dtype; float32 and float64 verified on CPU"
+      - "integer inputs fail in the projection matmul because the weights are floating (verified)"
+      - "float16/bfloat16 support was not probed on CPU"
+      - "mask dtype must be bool or a floating dtype compatible with query; float masks are added, bool masks are interpreted with True = masked out"
+    layout_rules:
+      - "query/key/value are time-major (L, N, E) or unbatched (L, E); batch-first is not accepted"
+      - "strided non-contiguous query/key/value were accepted on CPU (verified)"
+      - "internal projections reshape to (L, N*num_heads, E/num_heads); E must split exactly"
+      - "output is time-major (L, N, E) and fresh"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: eval-only
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: sequence-wide
+    needs:
+      producers:
+        - "explicit projection weights and biases owned by the graph"
+        - "query/key/value with the same E and compatible batch axes"
+        - "masks with the exact documented shapes"
+      consumers:
+        - "output projection or reshape to a score head"
+    representation:
+      rule_ids:
+        - mha_explicit_weights
+        - mha_head_divisibility
+        - mha_mask_shapes
+        - mha_time_first_layout
+      notes: "This is the source-only explicit-weight form used by torch.nn.MultiheadAttention. Keep the weight tensors as input ports, not state. need_weights=False returns (attn_output, None)."
+    witness:
+      inputs:
+        - "query/key/value: float32[1, 1, 8]; E=8; num_heads=2"
+        - "in_proj_weight: float32[24, 8]; in_proj_bias: float32[24]; out_proj_weight: float32[8, 8]"
+      checks:
+        - "attn_output shape [1, 1, 8]"
+        - "attn_output_weights shape [1, 1, 1]"
+        - "outputs are finite"
+        - "gradient reaches every explicit weight and the inputs"
+        - "E=7 with two heads raises"
+
+  - id: torch.nn.functional.multi_head_attention_forward/train
+    description: "Same explicit-weight multi-head attention forward pass in training mode, where dropout is applied to the attention weights."
+    inputs:
+      - name: query
+        kind: tensor
+        dtype: float
+        rank: "2 or 3"
+        shape: "(L, E) or (L, N, E)"
+        required: true
+      - name: key
+        kind: tensor
+        dtype: "same as query"
+        rank: "2 or 3"
+        shape: "(S, E) or (S, N, E)"
+        required: true
+      - name: value
+        kind: tensor
+        dtype: "same as query"
+        rank: "2 or 3"
+        shape: "(S, E) or (S, N, E)"
+        required: true
+      - name: in_proj_weight
+        kind: tensor
+        dtype: "same as query"
+        rank: "2"
+        shape: "(3*E, E)"
+        required: false
+      - name: in_proj_bias
+        kind: tensor
+        dtype: "same as query"
+        rank: "1"
+        shape: "(3*E)"
+        required: false
+      - name: out_proj_weight
+        kind: tensor
+        dtype: "same as query"
+        rank: "2"
+        shape: "(E, E)"
+        required: true
+      - name: out_proj_bias
+        kind: tensor
+        dtype: "same as query"
+        rank: "1"
+        shape: "(E)"
+        required: false
+      - name: key_padding_mask
+        kind: tensor
+        dtype: "bool or same floating dtype as query"
+        rank: "1 or 2"
+        shape: "(S) or (N, S)"
+        required: false
+      - name: attn_mask
+        kind: tensor
+        dtype: "bool or same floating dtype as query"
+        rank: "2 or 3"
+        shape: "(L, S) or (N*num_heads, L, S)"
+        required: false
+    outputs:
+      - name: attn_output
+        kind: tensor
+        dtype: "same as query"
+        rank: "2 or 3"
+        shape: "(L, E) or (L, N, E)"
+      - name: attn_output_weights
+        kind: tensor
+        dtype: "same as query"
+        rank: "2, 3 or 4"
+        shape: "weights when need_weights is true; None otherwise"
+    settings:
+      embed_dim_to_check:
+        type: int
+        domain: "must equal E"
+      num_heads:
+        type: int
+        domain: ">= 1 and E % num_heads == 0"
+      add_zero_attn:
+        type: bool
+        default: false
+      dropout_p:
+        type: float
+        default: 0.0
+        domain: "0 < p <= 1 for a random form"
+      training:
+        type: bool
+        default: true
+        domain: "true in this form"
+      need_weights:
+        type: bool
+        default: true
+      use_separate_proj_weight:
+        type: bool
+        default: false
+      average_attn_weights:
+        type: bool
+        default: true
+      is_causal:
+        type: bool
+        default: false
+        domain: "true requires a non-None attn_mask"
+    shape_rules:
+      - "identical to the eval form"
+      - "dropout is applied only when training=True and dropout_p > 0"
+    dtype_rules:
+      - "identical to the eval form"
+    layout_rules:
+      - "identical to the eval form"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: seeded random
+      mode: train-only
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: sequence-wide
+    needs:
+      producers:
+        - "same as the eval form; a recorded seed is required when dropout_p > 0"
+      consumers:
+        - "same as the eval form"
+    representation:
+      rule_ids:
+        - mha_explicit_weights
+        - mha_head_divisibility
+        - mha_mask_shapes
+        - mha_dropout_rng
+      notes: "training=True with dropout_p=0 is deterministic; only dropout_p>0 consumes RNG. Keep train and eval as separate forms so the effect record is exact."
+    witness:
+      inputs:
+        - "query/key/value: float32[2, 3, 8]; E=8; num_heads=2; dropout_p=0.5; training=True; torch.manual_seed(0)"
+      checks:
+        - "attn_output shape [2, 3, 8]"
+        - "attn_output_weights shape [3, 2, 2]"
+        - "same seed and inputs reproduce the output"
+        - "training=False with the same dropout_p is deterministic"
+
+combination_notes:
+  - "The catalog stage-1 form allows L=1 and S=1 only; wider L or S mixes sequence positions."
+  - "Mask semantics are the inverse of SDPA: here True means masked out."
+  - "key_padding_mask has exact shapes (S) or (N, S); it is not broadcast like an attention mask."
+  - "attn_mask has exact shapes (L, S) or (N*num_heads, L, S); a mask of shape (1, L, S) is accepted and unsqueezed internally (source), but other broadcast shapes are not."
+  - "bias_k/bias_v and add_zero_attn both extend the source length by one, so any mask/static_k/static_v must be sized for the extended S."
+  - "The output is time-first; a downstream Linear must reshape (L, N, E) to (L*N, E) or use an explicit flatten."
+
+open_questions:
+  - "No generated docs page exists; the docs link points to the v2.12.0 source function."
+  - "float16/bfloat16 and CUDA/MPS behavior were not probed on CPU."
+  - "The is_causal hint's exact behavior when a non-causal mask is supplied is documented only as a warning; it was accepted but not value-checked."
+  - "Second-order gradients were not tested."

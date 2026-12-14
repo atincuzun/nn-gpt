@@ -1,0 +1,187 @@
+operation: torch.linalg.lu_solve
+namespace: torch.linalg
+group: torch.linalg
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.linalg.lu_solve.html
+status: forward_operation
+
+forms:
+  - id: torch.linalg.lu_solve/left
+    description: "Solves A X = B or A^H X = B from a compact LU factorization and 1-indexed pivots."
+    inputs:
+      - name: LU
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "(*, n, n); square"
+        required: true
+      - name: pivots
+        kind: tensor
+        dtype: int32
+        rank: "same as LU batch dimensions plus 1"
+        shape: "(*, n)"
+        required: true
+      - name: B
+        kind: tensor
+        dtype: same as LU
+        rank: ">= 2"
+        shape: "(*, n, k), broadcastable batch dimensions"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as LU
+        rank: ">= 2"
+        shape: "(*, n, k)"
+    settings:
+      left:
+        type: bool
+        default: true
+        domain: "true in this form"
+      adjoint:
+        type: bool
+        default: false
+        domain: "false solves A X = B; true solves A^H X = B"
+      out:
+        type: "tensor or None"
+        default: null
+        domain: "optional destination matching B's shape"
+    shape_rules:
+      - "LU must be square; a rectangular factor raises RuntimeError"
+      - "B's row axis must equal n"
+      - "pivots must be int32 and have shape (*, n)"
+      - "batch dimensions of LU, pivots and B broadcast"
+      - "no documented maximum n or k; cost is O(n^2 k)"
+    dtype_rules:
+      - "float32, float64, complex64 and complex128 verified on CPU"
+      - "LU and B must share the same dtype"
+      - "pivots must be int32; int64 and float pivots raise RuntimeError"
+      - "float16 and bfloat16 rejected on CPU"
+    layout_rules:
+      - "dense strided input"
+    effects:
+      alias: fresh
+      mutation: "out= destination when out is provided; otherwise none"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: "real for real input, complex for complex input"
+      gradient: "differentiable with respect to LU and B; the docs require full-rank A for finite LU gradients"
+      data_dependent: "values depend on LU, pivots and B; output shapes are static"
+      token_mixing: none
+    needs:
+      producers:
+        - "torch.linalg.lu_factor or lu_factor_ex with pivots for the same matrix"
+      consumers:
+        - "any consumer of the solved right-hand side"
+    representation:
+      rule_ids:
+        - lu_solve_left_shapes
+        - lu_solve_pivot_dtype
+        - lu_solve_adjoint_mode
+      notes: "The adjoint flag changes the operator to A^H and must be part of the form identity for complex inputs. The LU/pivots pair must come from the same factorization."
+    witness:
+      inputs:
+        - "A: float32[3, 3]"
+        - "LU, pivots: lu_factor(A)"
+        - "B: float32[3, 2]"
+      checks:
+        - "output shape [3, 2]"
+        - "A @ output is close to B"
+        - "adjoint=true gives A.mH @ output close to B"
+        - "int64 pivots raise RuntimeError"
+        - "gradient reaches both A and B"
+
+  - id: torch.linalg.lu_solve/right
+    description: "Solves X A = B or X A^H = B from a compact LU factorization and 1-indexed pivots."
+    inputs:
+      - name: LU
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "(*, k, k); square"
+        required: true
+      - name: pivots
+        kind: tensor
+        dtype: int32
+        rank: "same as LU batch dimensions plus 1"
+        shape: "(*, k)"
+        required: true
+      - name: B
+        kind: tensor
+        dtype: same as LU
+        rank: ">= 2"
+        shape: "(*, n, k), broadcastable batch dimensions"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as LU
+        rank: ">= 2"
+        shape: "(*, n, k)"
+    settings:
+      left:
+        type: bool
+        default: true
+        domain: "false in this form"
+      adjoint:
+        type: bool
+        default: false
+        domain: "false solves X A = B; true solves X A^H = B"
+      out:
+        type: "tensor or None"
+        default: null
+        domain: "optional destination matching B's shape"
+    shape_rules:
+      - "LU must be square with size k, the last axis of B"
+      - "B's last axis must equal k; its earlier axes are free batch/row axes"
+      - "pivots must be int32 with shape (*, k)"
+      - "batch dimensions of LU, pivots and B broadcast"
+      - "no documented maximum k or n; cost is O(n k^2)"
+    dtype_rules:
+      - "same dtype set as the left form"
+      - "LU and B must share dtype; pivots must be int32"
+      - "float16 and bfloat16 rejected on CPU"
+    layout_rules:
+      - "dense strided input"
+    effects:
+      alias: fresh
+      mutation: "out= destination when out is provided; otherwise none"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: "real or complex following LU"
+      gradient: "differentiable with respect to LU and B when A is full rank"
+      data_dependent: "values depend on LU, pivots and B; output shapes are static"
+      token_mixing: none
+    needs:
+      producers:
+        - "torch.linalg.lu_factor or lu_factor_ex for the k x k matrix"
+      consumers:
+        - "any consumer of the solved right-hand side"
+    representation:
+      rule_ids:
+        - lu_solve_right_shapes
+        - lu_solve_adjoint_mode
+      notes: "left=false changes which axis of B is contracted: the last axis of B must match the LU size, and the output keeps B's shape."
+    witness:
+      inputs:
+        - "A: float32[3, 3]"
+        - "LU, pivots: lu_factor(A)"
+        - "B: float32[4, 3]"
+      checks:
+        - "output shape [4, 3]"
+        - "output @ A is close to B"
+        - "adjoint=true gives output @ A.mH close to B"
+        - "a rectangular LU raises RuntimeError"
+
+combination_notes:
+  - "Only int32 pivots are accepted; keep lu_factor and lu_solve on the same factorization path."
+  - "The LU matrix is compact and is not interchangeable with an expanded L or U."
+  - "For complex input, adjoint=true means conjugate transpose, not plain transpose."
+  - "A singular factor produces inf or nan; there is no info output in this form."
+  - "Matrix axes must lie inside one token; a sequence-axis system is token mixing."
+
+open_questions:
+  - "The exact non-finite pattern for singular LU input was not characterized beyond the absence of an error."
+  - "Only torch 2.12.0+cpu was probed; CUDA, MPS and float8 behavior were not tested."
+  - "Second-order gradients and torch.compile/vmap behavior were not tested."

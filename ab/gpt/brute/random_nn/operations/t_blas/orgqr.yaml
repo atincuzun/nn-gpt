@@ -1,0 +1,143 @@
+operation: torch.orgqr
+namespace: torch
+group: BLAS and LAPACK Operations
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.orgqr.html
+status: forward_operation
+
+forms:
+  - id: torch.orgqr/default
+    description: "Alias of torch.linalg.householder_product: reconstructs Q columns from packed Householder reflectors."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "[..., m, n] packed reflectors"
+        required: true
+      - name: tau
+        kind: tensor
+        dtype: "same as input"
+        rank: "one less than input"
+        shape: "[..., k] with k <= n"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "[..., m, n]"
+    settings: {}
+    shape_rules:
+      - "input must have m >= n; m < n raises (verified through householder_product)"
+      - "tau must have one dimension less than input and k <= n"
+      - "a tau shorter than min(m, n) is accepted and uses the first k reflectors (verified)"
+      - "all leading axes are batch axes and are preserved"
+      - "output has the same shape as input"
+    dtype_rules:
+      - "float32, float64, complex64 and complex128 are supported"
+      - "integer, float16 and bfloat16 are rejected by the CPU orgqr kernel (verified)"
+      - "complex input uses the unitary Householder convention"
+    layout_rules:
+      - "input is packed reflector storage, not an ordinary dense matrix"
+      - "the last two axes are the matrix; leading axes are batch"
+      - "any strided layout is accepted; output is fresh"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "torch.geqrf"
+      consumers: []
+    representation:
+      rule_ids:
+        - orgqr_alias
+        - orgqr_shape
+        - orgqr_packed
+      notes: "Represent as an alias of householder_product; do not encode a separate implementation."
+    witness:
+      inputs:
+        - "input: float32[5, 3] from geqrf"
+        - "tau: float32[3] from the same geqrf"
+      checks:
+        - "output shape [5, 3]"
+        - "output approximates the Q factor"
+        - "gradient reaches input and tau"
+      failure_checks:
+        - "m < n raises (verified)"
+
+  - id: torch.orgqr/out
+    description: "Alias form with a caller-provided output tensor."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "[..., m, n]"
+        required: true
+      - name: tau
+        kind: tensor
+        dtype: "same as input"
+        rank: "one less than input"
+        shape: "[..., k] with k <= n"
+        required: true
+      - name: out
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "[..., m, n]"
+        required: true
+    outputs:
+      - name: out
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "[..., m, n]"
+    settings: {}
+    shape_rules:
+      - "same as torch.orgqr/default; out must match input's shape"
+    dtype_rules:
+      - "out dtype must equal input's dtype"
+    layout_rules:
+      - "out may be any strided tensor of the exact shape; its storage is written in place"
+    effects:
+      alias: "alias of an input"
+      mutation: "out= destination"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "torch.geqrf"
+      consumers: []
+    representation:
+      rule_ids:
+        - orgqr_out
+      notes: "Model out as a destination port; the returned tensor aliases out."
+    witness:
+      inputs:
+        - "input: float64[4, 3]"
+        - "tau: float64[3]"
+        - "out: float64[4, 3]"
+      checks:
+        - "returned tensor is out"
+        - "out contains the reconstructed Q columns"
+
+combination_notes:
+  - "orgqr is an alias of torch.linalg.householder_product; both share the packed-reflector contract."
+  - "input and tau must come from the same geqrf call."
+  - "The output is not a full orthogonal matrix unless m = n and k = n."
+  - "Autograd is implemented, but may produce NaN when tau_i = 1 / ||a_i||^2."
+
+open_questions:
+  - "The exact numerical tolerance for the m >= n and k <= n checks was not characterized."

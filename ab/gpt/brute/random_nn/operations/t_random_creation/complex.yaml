@@ -1,0 +1,144 @@
+operation: torch.complex
+namespace: torch
+group: Creation Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.complex.html
+status: forward_operation
+
+forms:
+  - id: torch.complex/default
+    description: "Constructs a complex tensor from real and imaginary floating inputs."
+    inputs:
+      - name: real
+        kind: tensor
+        dtype: "float16, float32, or float64"
+        rank: "any"
+        shape: "broadcast-compatible with imag"
+        required: true
+      - name: imag
+        kind: tensor
+        dtype: "same as real"
+        rank: "any"
+        shape: "broadcast-compatible with real"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "complex32 for float16, complex64 for float32, complex128 for float64"
+        rank: "broadcast rank"
+        shape: "broadcast(real, imag)"
+    settings:
+      in_place_form:
+        value: none
+      like_form:
+        value: none
+    shape_rules:
+      - "output shape is the broadcast of the real and imag shapes"
+    dtype_rules:
+      - "real and imag must have the same dtype"
+      - "float16 maps to complex32, float32 to complex64, and float64 to complex128"
+      - "bfloat16, integer, bool, and complex inputs are rejected"
+      - "mixed dtypes are rejected"
+    layout_rules:
+      - "strided CPU tensor verified; other layouts and devices unverified"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: complex
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "same-dtype floating real and imaginary tensors with broadcast-compatible shapes"
+      consumers:
+        - "downstream complex-aware consumers"
+    representation:
+      rule_ids:
+        - complex_construction
+        - dtype_pairing
+      notes: "Requires equal input dtypes; it does not promote float32 with float64. Gradients flow independently to real and imag."
+    witness:
+      inputs:
+        - "real: float32[2, 1] ones"
+        - "imag: float32[2, 3] zeros"
+      checks:
+        - "output shape is [2, 3] and dtype is complex64"
+        - "values equal real + 1j * imag"
+        - "gradient reaches both real and imag with broadcast summation"
+        - "int32 inputs raise"
+        - "float32 + float64 inputs raise"
+
+  - id: torch.complex/out
+    description: "Writes a constructed complex tensor into a caller-provided output tensor."
+    inputs:
+      - name: real
+        kind: tensor
+        dtype: "float16, float32, or float64"
+        rank: "any"
+        shape: "broadcast-compatible with imag"
+        required: true
+      - name: imag
+        kind: tensor
+        dtype: "same as real"
+        rank: "any"
+        shape: "broadcast-compatible with real"
+        required: true
+      - name: out
+        kind: tensor
+        dtype: "matching complex dtype"
+        rank: "broadcast rank"
+        shape: "broadcast(real, imag)"
+        required: true
+    outputs:
+      - name: out
+        kind: tensor
+        dtype: "same as out"
+        rank: "same as out"
+        shape: "same as out"
+    settings: {}
+    shape_rules:
+      - "out shape must equal broadcast(real, imag)"
+    dtype_rules:
+      - "out dtype must match the default complex output dtype for the input dtype"
+    layout_rules:
+      - "strided CPU tensor verified; other layouts and devices unverified"
+    effects:
+      alias: "alias of an input"
+      mutation: "out= destination"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: complex
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "real and imag tensors plus a distinct complex out tensor"
+      consumers:
+        - "consumers of out must be ordered after the write"
+    representation:
+      rule_ids:
+        - complex_construction_out
+        - dtype_pairing
+      notes: "Out-destination form. Reject out aliasing real or imag."
+    witness:
+      inputs:
+        - "real: float32 [1]"
+        - "imag: float32 [2]"
+        - "out: complex64[1] zeros"
+      checks:
+        - "returns the supplied out object"
+        - "out value is 1+2j"
+
+combination_notes:
+  - "Reject out aliasing real or imag."
+  - "Inputs must already share a dtype; insert an explicit cast if a promotion is desired."
+  - "complex32 is experimental; downstream kernels may not support it."
+
+open_questions:
+  - "complex32 downstream support is experimental in torch 2.12; the supported consumer set is unverified."
+  - "Exact CUDA and non-strided behavior is unverified on the installed CPU-only build."

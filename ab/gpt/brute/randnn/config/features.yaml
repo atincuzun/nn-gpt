@@ -1,0 +1,46 @@
+# Default contract: the dataset hands over encoded features, so the network never
+# has to embed token ids. The generator starts from a float tensor.
+seed: 0
+count: 5
+
+input:
+  kind: features
+  shape: [257]
+  dtype: float32
+
+output:
+  size: 11
+
+contract:
+  widths: [8, 16, 32, 64, 128]
+
+ops:
+  include: []
+  exclude: []
+  required: []
+
+search:
+  depth: 3
+  per_op_attempts: 4
+  required_op_attempts: 24
+  encoder_attempts: 5600
+  encoder_per_op_attempts: 8
+  max_encoder_depth: 3
+  capacity_attempts: 5600
+  min_trainable_params: 512
+  body_attempts: 2400
+  head_attempts: 12000
+  head_branches: 12
+  max_head_depth: 4
+  max_build_retries: 4
+  probe_timeout: 5.0
+
+probe:
+  batch: 2
+  length: 8
+  batch_alt: 3
+  length_alt: 5
+  batch_long: 4
+  length_long: 37
+  batch_xl: 2
+  length_xl: 512

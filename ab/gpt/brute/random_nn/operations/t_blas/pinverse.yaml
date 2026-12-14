@@ -1,0 +1,77 @@
+operation: torch.pinverse
+namespace: torch
+group: BLAS and LAPACK Operations
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.pinverse.html
+status: forward_operation
+
+forms:
+  - id: torch.pinverse/default
+    description: "Legacy Moore-Penrose pseudoinverse with an rcond cutoff; alias of torch.linalg.pinv."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "[..., m, n]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "[..., n, m]"
+    settings:
+      rcond:
+        type: float
+        default: 1e-15
+    shape_rules:
+      - "input must have rank at least 2; a 1-D input raises (verified for linalg.pinv)"
+      - "the last two axes are m x n and need not be square"
+      - "all leading axes are batch axes and are preserved"
+      - "output has the transposed matrix shape [..., n, m]"
+      - "singular and rank-deficient matrices are valid inputs"
+    dtype_rules:
+      - "float32, float64, complex64 and complex128 are supported"
+      - "integer, float16 and bfloat16 inputs are rejected on CPU (verified for linalg.pinv)"
+      - "complex input produces a complex pseudoinverse"
+    layout_rules:
+      - "matrices occupy the last two axes; any strided layout is accepted"
+      - "output is a fresh dense [..., n, m] tensor"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - pinverse_alias
+        - pinverse_rcond
+        - pinverse_shape
+      notes: "Represent as the legacy rcond-based alias of torch.linalg.pinv; no out= port and no hermitian flag."
+    witness:
+      inputs:
+        - "input: float32[4, 3]"
+      checks:
+        - "output shape [3, 4]"
+        - "input @ output @ input approximately equals input"
+        - "gradient reaches input"
+      failure_checks:
+        - "rank-deficient input is accepted and returns a finite pseudoinverse"
+
+combination_notes:
+  - "rcond is a relative cutoff applied to singular values; it does not have the same meaning as linalg.pinv's (atol, rtol) pair."
+  - "torch.pinverse has no out= and no hermitian argument in 2.12; use linalg.pinv for those forms."
+  - "Because the input need not be square, the output shape is the transpose of the input matrix shape."
+  - "Rank truncation depends on rcond; scale changes upstream can change the effective rank."
+
+open_questions:
+  - "The exact singular-value cutoff formula for rcond was not reproduced."
+  - "Whether an SVD non-convergence raises _LinAlgError was not triggered."

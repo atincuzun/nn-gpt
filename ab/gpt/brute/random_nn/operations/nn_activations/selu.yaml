@@ -1,0 +1,125 @@
+operation: torch.nn.SELU
+namespace: torch.nn
+group: Non-linear Activations (weighted sum, nonlinearity)
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.SELU.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.SELU/default
+    description: "Scaled exponential linear unit: scale * (max(0, x) + min(0, alpha * (exp(x) - 1))) with fixed alpha and scale."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "any, including 0"
+        shape: "[*]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "same as input"
+        shape: "[*]"
+    settings:
+      inplace:
+        type: bool
+        default: false
+    shape_rules:
+      - "output shape equals input shape for every rank, including 0-dim and empty tensors"
+    dtype_rules:
+      - "float16, bfloat16, float32, float64 verified on CPU"
+      - "integer, bool, and complex inputs rejected"
+    layout_rules:
+      - "any strided layout accepted"
+      - "non-contiguous input returns a non-contiguous output with the same strides (verified 2-D transpose)"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "any tensor producer with a supported floating dtype"
+      consumers:
+        - "any consumer accepting the same shape and dtype"
+    representation:
+      rule_ids:
+        - elementwise_fixed_scaled_elu
+      notes: "Alpha and scale are fixed constants: alpha = 1.6732632423543772848170429916717, scale = 1.0507009873554804934193349852946. They are not settings. Output is bounded below by -scale * alpha."
+    witness:
+      inputs:
+        - "input: [-1, 0, 1] float32"
+      checks:
+        - "output is approximately [-1.1113, 0, 1.0507]"
+        - "output shape equals input shape"
+        - "output > -scale * alpha for all finite inputs"
+        - "gradient reaches input"
+
+  - id: torch.nn.SELU/inplace
+    description: "Same SELU computation with inplace=True; the caller's input storage is overwritten."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "any, including 0"
+        shape: "[*]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "same as input"
+        shape: "[*]"
+    settings:
+      inplace:
+        type: bool
+        default: true
+    shape_rules:
+      - "output shape equals input shape"
+    dtype_rules:
+      - "same dtype rules as the default form"
+    layout_rules:
+      - "output aliases the input tensor; strides are unchanged"
+    effects:
+      alias: alias of an input
+      mutation: "in-place on input storage (caller-owned); not an out= destination"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "input must be a non-leaf tensor when it requires grad"
+        - "input must not be reused by another consumer after this call"
+      consumers:
+        - "consumers must treat the returned tensor as owning the mutated storage"
+    representation:
+      rule_ids:
+        - elementwise_fixed_scaled_elu
+        - inplace_mutates_input
+      notes: "Mutating variant; fails on leaf tensors that require grad."
+    witness:
+      inputs:
+        - "input: float32[2, 3], requires_grad=false"
+      checks:
+        - "returned tensor is the same object as input"
+        - "input values equal the SELU result after the call"
+
+combination_notes:
+  - "SELU is designed for self-normalizing networks; combining it with a batch normalization layer changes the fixed-point assumptions."
+  - "The fixed scale/alpha are part of the op identity and cannot be overridden by settings."
+  - "Inplace SELU conflicts with residual and multi-branch reuse."
+  - "The negative branch saturates at -scale * alpha, so very negative inputs have near-zero gradients."
+
+open_questions:
+  - "CUDA, MPS, float8, and quantized behavior not tested; only a CPU build was available."
+  - "Second-order gradients and functorch/vmap/torch.compile behavior not tested."
+  - "The exact printed constants were taken from the docs and not compared bitwise with the kernel constants."

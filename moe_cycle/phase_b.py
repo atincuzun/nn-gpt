@@ -43,6 +43,13 @@ PROPOSER_LORA_TARGETS = (
 )
 
 
+def _is_kbit_loaded(model: Any) -> bool:
+    """True for a bitsandbytes 4-/8-bit loaded backbone (QLoRA territory)."""
+    if getattr(model, "is_loaded_in_4bit", False) or getattr(model, "is_loaded_in_8bit", False):
+        return True
+    return any(type(module).__name__ in ("Linear4bit", "Linear8bitLt") for module in model.modules())
+
+
 def wrap_proposer_with_lora(session: Any, args: Any, merge_from: Path | None = None) -> Any:
     """Attach the proposer LoRA using the original LoRA path machinery.
 
@@ -65,12 +72,28 @@ def wrap_proposer_with_lora(session: Any, args: Any, merge_from: Path | None = N
         model = PeftModel.from_pretrained(model, merge_from, is_trainable=True).merge_and_unload()
 
     # Same target discovery as Tune.py's default, minus the routing head:
-    # "gate" is excluded for the same reason LoRA.py excludes "lm_head".
-    targets = sorted(set(find_all_linear_names(model)) - {"gate"})
+    # "gate" is excluded for the same reason LoRA.py excludes "lm_head", and
+    # "module" is the ChatBot's dtype-safety wrapper around lm_head.
+    targets = sorted(set(find_all_linear_names(model)) - {"gate", "module"})
     if not targets:
         raise RuntimeError("No adapter-able linear modules found for the proposer")
     print(f"[GATE SEARCH] outer-loop SFT: {len(targets)} adapter target names (routers excluded)")
-    peft_config = create_peft_config(targets)
+    # Plain LoRA, not the DoRA of create_peft_config: DoRA on LFM2's short-conv
+    # in_proj makes every logit NaN at attach time (reproduced; plain LoRA on
+    # the same modules is exact), which crashed the moex s4/sft arms.
+    from peft import LoraConfig
+
+    template = create_peft_config(targets)
+    rank = int(getattr(args, "gate_sft_rank", template.r))
+    peft_config = LoraConfig(
+        r=rank,
+        lora_alpha=2 * rank,
+        target_modules=targets,
+        lora_dropout=template.lora_dropout,
+        bias="none",
+        task_type="CAUSAL_LM",
+        use_dora=False,
+    )
     training_args = SFTConfig(
         output_dir="proposer_sft_tmp",
         max_steps=args.gate_sft_steps,
@@ -85,18 +108,119 @@ def wrap_proposer_with_lora(session: Any, args: Any, merge_from: Path | None = N
         report_to=[],
         seed=args.seed,
     )
-    tuner = ProposerTuner(
-        model,
-        session.tokenizer,
-        training_args=training_args,
-        peft_config=peft_config,
-        use_unsloth=False,
-    )
+    import ab.gpt.util.llm.LoRA as lora_module
+
+    if _is_kbit_loaded(model):
+        # QLoRA: a bitsandbytes 4-bit (or 8-bit) base with plain LoRA adapters.
+        # LoRA.__init__ runs the standard prepare_model_for_kbit_training, as
+        # every nn-gpt QLoRA tuning run does.
+        print("[GATE SEARCH] outer-loop SFT: QLoRA (k-bit base, plain LoRA adapters)")
+        base_dtypes = {id(p): p.dtype for p in model.parameters()}
+        tuner = ProposerTuner(
+            model,
+            session.tokenizer,
+            training_args=training_args,
+            peft_config=peft_config,
+            use_unsloth=False,
+        )
+        # prepare_model_for_kbit_training upcast every non-quantized bf16
+        # parameter (embeddings, norms, routers, conv) to float32. The custom
+        # NF4 expert stacks still dequantize to bf16, so float32 hidden states
+        # crash their batched matmul at generation time ("expected scalar type
+        # BFloat16 but found Float", q2 keepbest_sft 2026-12-13), and the
+        # upcast costs VRAM and changes routing precision versus every other
+        # arm. Restore the frozen base to its load dtype; the LoRA adapters are
+        # new parameters and stay float32 (PEFT casts around them).
+        restored = 0
+        for parameter in tuner.peft_model.parameters():
+            original = base_dtypes.get(id(parameter))
+            if original is not None and original != parameter.dtype and parameter.dtype.is_floating_point:
+                parameter.data = parameter.data.to(original)
+                restored += 1
+        print(f"[GATE SEARCH] outer-loop SFT: restored {restored} base parameter(s) to their load dtype")
+    else:
+        # LoRA.__init__ runs prepare_model_for_kbit_training, which upcasts
+        # every bf16 parameter to float32. A backbone that is not
+        # bitsandbytes-loaded (experts are int8 parametrizations, everything
+        # else bf16) gains nothing from it but VRAM use and a different
+        # precision than every other arm. Skip it for this construction only.
+        original_prepare = lora_module.prepare_model_for_kbit_training
+        lora_module.prepare_model_for_kbit_training = lambda m, *a, **k: m
+        try:
+            tuner = ProposerTuner(
+                model,
+                session.tokenizer,
+                training_args=training_args,
+                peft_config=peft_config,
+                use_unsloth=False,
+            )
+        finally:
+            lora_module.prepare_model_for_kbit_training = original_prepare
+    # The skipped preparation also made embedding outputs require grad, which
+    # reentrant gradient checkpointing needs for the adapters to get gradients.
+    if hasattr(tuner.peft_model, "enable_input_require_grads"):
+        tuner.peft_model.enable_input_require_grads()
     for parameter in tuner.peft_model.parameters():
         parameter.requires_grad_(False)
     session.model = tuner.peft_model
     session.proposer_tuner = tuner
     return tuner.peft_model
+
+
+def strip_training_wrappers(model: Any) -> int:
+    """Undo the forward wrapper the trainer's Accelerate leaves on the model.
+
+    For mixed-precision training Accelerate replaces ``model.forward`` with an
+    autocast wrapper (keeping ``model._original_forward``) and never restores
+    it. Every later call through the outer model then runs under autocast,
+    which flips MoE expert choices: measured 2026-12-14, the adapter-disabled
+    LLM differed from its pre-SFT output by 3.28 logits after 4 SFT steps, and
+    by 0.0 once the wrapper was removed. Returns the number of modules fixed.
+    """
+    fixed = 0
+    candidates = [model]
+    get_base = getattr(model, "get_base_model", None)
+    if callable(get_base):
+        candidates.append(get_base())
+    for module in candidates:
+        if not hasattr(module, "__dict__"):
+            continue
+        original = module.__dict__.pop("_original_forward", None)
+        if original is None:
+            continue
+        if getattr(original, "__func__", None) is type(module).forward:
+            module.__dict__.pop("forward", None)
+        else:
+            module.forward = original
+        fixed += 1
+    return fixed
+
+
+class ScorerChangedError(RuntimeError):
+    """The gate scorer (adapter-disabled LLM) no longer reproduces its setup output."""
+
+
+def load_proposer_adapter(model: Any, adapter_dir: Path) -> dict:
+    """Load a persisted proposer adapter into the freshly attached one (no merge).
+
+    Used under ``--gate-scoring-adapters off``: merging would change the
+    backbone, i.e. the gate scorer; loading keeps the proposer's training in
+    the (disableable) adapter. Ranks/targets must match the fresh adapter.
+    """
+    from peft import set_peft_model_state_dict
+    from peft.utils import load_peft_weights
+
+    state = load_peft_weights(str(adapter_dir), device="cpu")
+    result = set_peft_model_state_dict(model, state)
+    unexpected = list(getattr(result, "unexpected_keys", []) or [])
+    if unexpected:
+        raise RuntimeError(
+            f"persisted proposer adapter {adapter_dir} does not match the attached adapter "
+            f"({len(unexpected)} unexpected keys, e.g. {unexpected[:3]})"
+        )
+    print(f"[GATE SEARCH] outer-loop SFT: loaded persisted proposer adapter {adapter_dir} "
+          f"({len(state)} tensors, not merged: the gate scorer stays the base model)")
+    return {"tensors": len(state)}
 
 
 def llm_version(model: Any, args: Any, merged_from: str | None = None) -> str:

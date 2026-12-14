@@ -1,0 +1,73 @@
+operation: torch.roll
+namespace: torch
+group: Other Operations
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.roll.html
+status: forward_operation
+
+forms:
+  - id: torch.roll/default
+    description: "Cyclically shifts elements along one or more dimensions with wraparound."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "any"
+        rank: ">= 0"
+        shape: "[...]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "same as input"
+    settings:
+      shifts:
+        type: "int or tuple of int"
+        domain: "any integer; values wrap modulo the dimension size"
+      dims:
+        type: "int or tuple of int, or None"
+        default: null
+      out:
+        type: "tensor or None"
+        default: null
+    shape_rules:
+      - "output shape always equals input shape"
+      - "when dims is None the input is flattened, rolled, and reshaped back; only a single int shift is accepted in this mode"
+      - "when dims is a tuple, shifts must be a tuple of the same length"
+      - "dims and shifts of different lengths raise RuntimeError"
+    dtype_rules:
+      - "dtype is preserved; any dtype including complex is supported"
+    layout_rules:
+      - "fresh copy"
+    effects:
+      alias: fresh
+      mutation: "none (out= destination when out is provided)"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: "sequence-wide along rolled axes"
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - roll_rule
+      notes: "Shifts are periodic; a shift of size k is equivalent to k mod dim_size. Negative shifts roll in the opposite direction."
+    witness:
+      inputs:
+        - "input: int64[3, 4] = arange(12).reshape(3, 4), shifts: 2, dims: null"
+      checks:
+        - "output shape [3, 4]"
+        - "flattened order is rotated by 2"
+        - "roll(x, 1, 0) moves the last row to the front"
+        - "roll(x, (1, 2), (0, 1)) succeeds"
+        - "roll(x, (1, 2), 0) raises RuntimeError"
+
+combination_notes:
+  - "Rolling a token axis is sequence-wide and destroys local window structure."
+  - "out= is rejected when the input requires grad."
+
+open_questions: []

@@ -75,12 +75,32 @@ def slot_table(arms: dict[str, dict]) -> list[dict]:
     return rows
 
 
+def _known_nn(row: dict) -> str | None:
+    nn = row.get("source_nn")
+    return None if nn in (None, "", "?") else nn
+
+
+def _prompt_key(row: dict):
+    """Identity of the seed prompt a slot was generated from.
+
+    Slot ids (B0, B1, ...) index the pinned seed-prompt list, so they name the
+    same prompt in every arm that uses the same seed file.  ``source_nn`` is
+    only recorded when the output could be parsed (unparseable slots carry
+    "?"), so keying on it collapsed every unparseable slot into one row and
+    silently dropped failures from the paired contrasts.
+    """
+    slot = row.get("slot")
+    if slot not in (None, ""):
+        return f"slot:{slot}"
+    return row.get("source_nn")
+
+
 def _values(rows: Iterable[dict], arm: str, rounds: set[int] | None) -> dict[tuple, dict]:
     out = {}
     for row in rows:
         if row["arm"] != arm or (rounds is not None and row["round"] not in rounds):
             continue
-        out[(row["gen_seed"], row["source_nn"])] = row
+        out[(row["gen_seed"], _prompt_key(row))] = row
     return out
 
 
@@ -91,6 +111,9 @@ def _paired(rows, arm_a, arm_b, rounds_a, rounds_b=None, metric="yield"):
     clusters: dict[Any, list[float]] = defaultdict(list)
     for key in sorted(set(a) & set(b), key=str):
         ra, rb = a[key], b[key]
+        na, nb = _known_nn(ra), _known_nn(rb)
+        if na is not None and nb is not None and na != nb:
+            continue  # same slot id but different prompts: not comparable
         if metric == "yield":
             da = ra["accuracy"] if ra["accuracy"] is not None else 0.0
             db = rb["accuracy"] if rb["accuracy"] is not None else 0.0

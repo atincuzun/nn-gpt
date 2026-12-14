@@ -1,0 +1,90 @@
+operation: torch.nn.functional.upsample
+namespace: torch.nn.functional
+group: Vision functions
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.functional.upsample.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.functional.upsample/default
+    description: "Deprecated alias of interpolate: resizes a 3D, 4D or 5D tensor using nearest, linear, bilinear, bicubic, trilinear or lanczos mode."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "3, 4 or 5"
+        shape: "(N, C, *spatial) with spatial rank 1, 2 or 3"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "input spatial axes replaced by the requested size or scale"
+    settings:
+      size:
+        type: "int or tuple[int]"
+        default: null
+        domain: "exactly one of size or scale_factor; tuple length equals input.dim()-2"
+      scale_factor:
+        type: "float or tuple[float]"
+        default: null
+        domain: "exactly one of size or scale_factor; tuple length equals input.dim()-2"
+      mode:
+        type: str
+        default: nearest
+        domain: "'nearest' | 'linear' (3D) | 'bilinear' (4D) | 'bicubic' (4D) | 'trilinear' (5D) | 'lanczos' (4D)"
+      align_corners:
+        type: "bool or None"
+        default: false
+        domain: "true, false or None; only meaningful for linear, bilinear, bicubic and trilinear"
+    shape_rules:
+      - "mode and input rank must agree: linear requires 3D, bilinear/bicubic/lanczos require 4D, trilinear requires 5D (verified)"
+      - "size and scale_factor are mutually exclusive; exactly one must be supplied"
+      - "an int size or scale_factor applies to every spatial axis"
+      - "output spatial extents must be positive"
+      - "lanczos always fails through this wrapper because it requires antialias=True and the wrapper has no antialias argument (verified)"
+    dtype_rules:
+      - "floating dtypes; behavior follows interpolate"
+      - "integer and bool inputs were not probed through this wrapper"
+    layout_rules:
+      - "layout follows interpolate; strided, non-contiguous and channels-last inputs are accepted by the underlying call"
+      - "output is a fresh tensor"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "tensor with the spatial rank required by the chosen mode"
+      consumers:
+        - "same as interpolate"
+    representation:
+      rule_ids:
+        - upsample_deprecated_alias
+        - upsample_mode_rank
+      notes: "Treat this as a deprecated entry point to interpolate, not as a distinct kernel. It emits a deprecation warning on every call (verified)."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 8, 8]"
+        - "size=(12, 12), mode='nearest'"
+      checks:
+        - "output shape [2, 3, 12, 12]"
+        - "a deprecation warning is emitted"
+        - "output equals F.interpolate(input, size=(12,12), mode='nearest')"
+        - "lanczos with the same size raises ValueError"
+
+combination_notes:
+  - "Prefer interpolate; the wrapper is a legacy alias and may disappear."
+  - "Because the wrapper cannot pass antialias=True, lanczos is not a usable mode here."
+  - "align_corners defaults to False, matching interpolate, but the docs are explicit that this wrapper forwards to interpolate."
+  - "Mode/rank mismatches are rejected by interpolate, not by a wrapper-specific check."
+
+open_questions:
+  - "Whether 'area' or 'nearest-exact' are accepted through this wrapper was not probed; they are not listed in the wrapper docs."
+  - "CUDA/MPS behavior and determinism were not tested."

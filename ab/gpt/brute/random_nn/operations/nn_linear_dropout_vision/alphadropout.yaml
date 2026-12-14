@@ -1,0 +1,197 @@
+operation: torch.nn.AlphaDropout
+namespace: torch.nn
+group: Dropout Layers
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.AlphaDropout.html
+status: forward_operation
+
+lazy_form:
+  status: none
+  module: null
+  reason: "No lazy variant exists; AlphaDropout has no parameters or input-size state."
+
+forms:
+  - id: torch.nn.AlphaDropout/train
+    description: "Training-mode elementwise alpha dropout: masked elements are set to the SELU negative-saturation value and all values are affinely rescaled to preserve zero mean and unit variance."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "any, including 0"
+        shape: "[*]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "same as input"
+        shape: "[*]"
+    settings:
+      p:
+        type: float
+        default: 0.5
+        domain: "0 <= p <= 1; values outside this range raise at construction"
+      inplace:
+        type: bool
+        default: false
+        domain: "false in this form"
+    shape_rules:
+      - "output shape equals input shape for every rank"
+    dtype_rules:
+      - "float16, bfloat16, float32 and float64 verified on CPU"
+      - "integer, bool and complex inputs rejected"
+    layout_rules:
+      - "any strided layout accepted; a fresh output is returned"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: seeded random
+      mode: train-only
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "real tensor; best paired with SELU-normalized activations"
+      consumers:
+        - "any consumer accepting the same shape and dtype"
+    representation:
+      rule_ids:
+        - alphadropout_elementwise_train
+        - alphadropout_selu_affine
+      notes: "The mask is elementwise and uses the global RNG. Unlike Dropout, masked values and the surviving scale come from the SELU alpha-prime constants; do not model it as zeroing plus 1/(1-p) scaling."
+    witness:
+      inputs:
+        - "input: float32[4, 5] with zero mean and unit variance"
+        - "torch.manual_seed(0)"
+      checks:
+        - "output shape [4, 5]"
+        - "p=0 returns the input values unchanged"
+        - "p=1 on an all-ones input returns all zeros"
+        - "same seed and shape reproduce the same mask"
+        - "gradient reaches the input"
+
+  - id: torch.nn.AlphaDropout/eval
+    description: "Evaluation-mode alpha dropout is the identity."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "any, including 0"
+        shape: "[*]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "same as input"
+        shape: "[*]"
+    settings:
+      p:
+        type: float
+        default: 0.5
+        domain: "0 <= p <= 1; ignored in this form"
+      inplace:
+        type: bool
+        default: false
+        domain: "either value; inplace has no effect in eval"
+    shape_rules:
+      - "output shape equals input shape"
+    dtype_rules:
+      - "same as the train form"
+    layout_rules:
+      - "returns the input tensor object; storage and strides are unchanged"
+    effects:
+      alias: alias of an input
+      mutation: none
+      state: none
+      randomness: none
+      mode: eval-only
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "real tensor of any shape"
+      consumers:
+        - "any consumer accepting the same shape and dtype"
+    representation:
+      rule_ids:
+        - dropout_eval_identity
+      notes: "Select only when module.training is false."
+    witness:
+      inputs:
+        - "input: float32[2, 3]"
+      checks:
+        - "output is the same object as input"
+        - "output equals input elementwise"
+        - "p=1 still returns the input unchanged"
+
+  - id: torch.nn.AlphaDropout/train_inplace
+    description: "Training-mode alpha dropout that writes into the caller's input storage."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "any, including 0"
+        shape: "[*]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "same as input"
+        shape: "[*]"
+    settings:
+      p:
+        type: float
+        default: 0.5
+        domain: "0 <= p <= 1"
+      inplace:
+        type: bool
+        default: true
+        domain: "true in this form"
+    shape_rules:
+      - "output shape equals input shape"
+    dtype_rules:
+      - "same as the train form"
+    layout_rules:
+      - "output is the input tensor object"
+    effects:
+      alias: alias of an input
+      mutation: "in-place on owned storage"
+      state: none
+      randomness: seeded random
+      mode: train-only
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "writable non-leaf tensor when it requires grad"
+      consumers:
+        - "no other consumer may rely on the pre-dropout input values"
+    representation:
+      rule_ids:
+        - alphadropout_elementwise_train
+        - inplace_mutates_input
+      notes: "Fails on a leaf tensor that requires grad."
+    witness:
+      inputs:
+        - "input: float32[2, 3], requires_grad=false"
+      checks:
+        - "returned tensor is the same object as input"
+        - "input values equal the alpha-dropout result after the call"
+
+combination_notes:
+  - "AlphaDropout is elementwise, so it does not preserve per-channel structure and does not mix tokens."
+  - "It is designed to follow SELU; pairing it with other activations may lose the self-normalizing guarantee."
+  - "Training needs a recorded seed; evaluation is the identity and consumes no RNG."
+  - "The output statistics are preserved only when the input has zero mean and unit variance."
+
+open_questions:
+  - "Exact alpha-prime affine constants and their p-dependence were not re-derived; only behavior at p=0, p=0.5 and p=1 was checked."
+  - "CUDA, MPS, float8 and torch.compile behavior not tested; only torch 2.12.0+cpu was available."

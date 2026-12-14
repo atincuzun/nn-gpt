@@ -1,0 +1,273 @@
+operation: torch.nn.functional.fractional_max_pool3d
+namespace: torch.nn.functional
+group: Pooling functions
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.functional.fractional_max_pool3d.html
+status: forward_operation
+forms:
+  - id: torch.nn.functional.fractional_max_pool3d/default
+    description: Fractional 3-D max pooling with a random step size derived from the requested output size; returns only the values.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: floating point
+        rank: 4 or 5
+        shape: (N, C, D_in, H_in, W_in) or (C, D_in, H_in, W_in)
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: same as input
+        shape: (N, C, D_out, H_out, W_out) or (C, D_out, H_out, W_out)
+    settings:
+      kernel_size:
+        type: int or tuple of 3 ints
+        domain: each entry >= 1
+      output_size:
+        type: int or tuple of 3 ints or None
+        default: null
+        domain: target spatial size; mutually exclusive with output_ratio in the documented form
+      output_ratio:
+        type: float or tuple of 3 floats or None
+        default: null
+        domain: target fraction of the input extent, in (0, 1); mutually exclusive with output_size in the documented form
+      return_indices:
+        type: bool
+        default: false
+        domain: this form requires False
+      _random_samples:
+        type: tensor or None
+        default: null
+        domain: optional float tensor of shape (N, C, 3) with values in [0, 1); overrides the random samples
+    shape_rules:
+      - the documentation requires exactly one of output_size and output_ratio; 2.12.0 accepts both and prefers output_size (verified, undocumented, and treated as an invalid form here)
+      - output_size entries must satisfy kernel_size + output_size - 1 <= input extent in every spatial dimension (documented); a too-large value raises RuntimeError (verified)
+      - output_ratio must be in (0, 1) per the docs; output extents are floor(output_ratio * input extent) (verified for 2-D and 3-D, not stated as floor in the docs)
+      - 0.5 on a 10x10x10 input gives 5x5x5 (verified)
+      - _random_samples must have shape (N, C, 3); a wrong trailing size raises RuntimeError (verified)
+      - kernel_size is a window size, not a stride; the actual step sizes are random and determined by the target output size
+      - this form requires return_indices=False
+    dtype_rules:
+      - float16, bfloat16, float32 and float64 verified on CPU
+      - int64, complex and bool inputs are rejected on CPU (verified)
+      - the indices output is int64 when return_indices is true
+    layout_rules:
+      - dense strided input accepted; axis 1 is the channel axis
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: unseeded random when _random_samples is None; torch.manual_seed reproduces the samples (verified); deterministic when _random_samples is supplied
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: output shape depends on the input spatial extents when output_ratio is used; pooling offsets depend on the random samples
+      token_mixing: fixed-window
+    needs:
+      producers:
+        - 'input: any tensor producer with rank 4 or 5 whose axis 1 is the channel axis'
+        - '_random_samples: optional producer such as torch.rand of shape (N, C, 3), or a recorded tensor'
+      consumers:
+        - activation, normalization, dropout, convolution, or reshape/flatten consumers
+    representation:
+      rule_ids:
+        - fractional_max_pool3d_shape
+        - fractional_max_pool3d_random_samples
+      notes: 'Bind output_size or output_ratio and the optional _random_samples tensor. Record the samples or seed: the output positions are stochastic. The registry must reject the both-set case even though 2.12.0 accepts it.'
+    witness:
+      inputs:
+        - float32[2, 3, 10, 10, 10]
+        - kernel_size=3, output_size=(6, 6, 6), _random_samples=zeros[2,3,3]
+      checks:
+        - output shape [2, 3, 6, 6, 6]
+        - with zero samples the selected windows are deterministic for the witness
+        - output_size=14 on a 15x15 input raises RuntimeError
+        - gradient reaches the input for floating input
+  - id: torch.nn.functional.fractional_max_pool3d/return_indices
+    description: Fractional 3-D max pooling that returns the values together with int64 indices.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: floating point
+        rank: 4 or 5
+        shape: (N, C, D_in, H_in, W_in) or (C, D_in, H_in, W_in)
+        required: true
+    outputs:
+      - name: values
+        kind: tensor
+        dtype: same as input
+        rank: same as input
+        shape: (N, C, D_out, H_out, W_out) or (C, D_out, H_out, W_out)
+      - name: indices
+        kind: tensor
+        dtype: int64
+        rank: same as input
+        shape: same shape as values; flattened spatial positions
+    settings:
+      kernel_size:
+        type: int or tuple of 3 ints
+        domain: each entry >= 1
+      output_size:
+        type: int or tuple of 3 ints or None
+        default: null
+        domain: target spatial size; mutually exclusive with output_ratio in the documented form
+      output_ratio:
+        type: float or tuple of 3 floats or None
+        default: null
+        domain: target fraction of the input extent, in (0, 1); mutually exclusive with output_size in the documented form
+      return_indices:
+        type: bool
+        default: true
+        domain: this form requires True
+      _random_samples:
+        type: tensor or None
+        default: null
+        domain: optional float tensor of shape (N, C, 3) with values in [0, 1); overrides the random samples
+    shape_rules:
+      - the documentation requires exactly one of output_size and output_ratio; 2.12.0 accepts both and prefers output_size (verified, undocumented, and treated as an invalid form here)
+      - output_size entries must satisfy kernel_size + output_size - 1 <= input extent in every spatial dimension (documented); a too-large value raises RuntimeError (verified)
+      - output_ratio must be in (0, 1) per the docs; output extents are floor(output_ratio * input extent) (verified for 2-D and 3-D, not stated as floor in the docs)
+      - 0.5 on a 10x10x10 input gives 5x5x5 (verified)
+      - _random_samples must have shape (N, C, 3); a wrong trailing size raises RuntimeError (verified)
+      - kernel_size is a window size, not a stride; the actual step sizes are random and determined by the target output size
+      - indices have the same shape as the values output, use int64, and lie in [0, prod(input spatial extents) - 1]
+      - this form requires return_indices=True
+    dtype_rules:
+      - float16, bfloat16, float32 and float64 verified on CPU
+      - int64, complex and bool inputs are rejected on CPU (verified)
+      - the indices output is int64 when return_indices is true
+    layout_rules:
+      - dense strided input accepted; axis 1 is the channel axis
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: unseeded random when _random_samples is None; torch.manual_seed reproduces the samples (verified); deterministic when _random_samples is supplied
+      mode: invariant
+      value_semantics: real values; the second output is an index
+      gradient: differentiable for values; indices are non-differentiable int64
+      data_dependent: output shape depends on the input spatial extents when output_ratio is used; pooling offsets depend on the random samples and index values also depend on the input values
+      token_mixing: fixed-window
+    needs:
+      producers:
+        - 'input: any tensor producer with rank 4 or 5 whose axis 1 is the channel axis'
+        - '_random_samples: optional producer such as torch.rand of shape (N, C, 3), or a recorded tensor'
+      consumers:
+        - max_unpool3d only after choosing stride/output_size so every index is in range; the result is not the original input
+        - activation, normalization, dropout, convolution, or reshape/flatten consumers of the values output
+    representation:
+      rule_ids:
+        - fractional_max_pool3d_shape
+        - fractional_max_pool3d_indices
+        - fractional_max_pool3d_random_samples
+      notes: Bind output_size or output_ratio, return_indices=True, and the optional _random_samples tensor. The indices are valid only for this stochastic sampling.
+    witness:
+      inputs:
+        - float32[2, 3, 10, 10, 10]
+        - kernel_size=3, output_size=(6, 6, 6), _random_samples=zeros[2,3,3]
+        - return_indices=True
+      checks:
+        - values shape [2, 3, 6, 6, 6] and indices shape [2, 3, 6, 6, 6]
+        - indices are int64 and lie in [0, 999]
+        - values equal the input at the flattened index for every output position
+        - gradient reaches the input through the values output
+  - id: torch.nn.functional.fractional_max_pool3d_with_indices/default
+    description: Source-only explicit tuple form of fractional_max_pool3d; it always returns (values, indices). There is no generated documentation page for this name.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: floating point
+        rank: 4 or 5
+        shape: (N, C, D_in, H_in, W_in) or (C, D_in, H_in, W_in)
+        required: true
+    outputs:
+      - name: values
+        kind: tensor
+        dtype: same as input
+        rank: same as input
+        shape: (N, C, D_out, H_out, W_out) or (C, D_out, H_out, W_out)
+      - name: indices
+        kind: tensor
+        dtype: int64
+        rank: same as input
+        shape: same shape as values; flattened spatial positions
+    settings:
+      kernel_size:
+        type: int or tuple of 3 ints
+        domain: each entry >= 1
+      output_size:
+        type: int or tuple of 3 ints or None
+        default: null
+        domain: target spatial size; mutually exclusive with output_ratio in the documented form
+      output_ratio:
+        type: float or tuple of 3 floats or None
+        default: null
+        domain: target fraction of the input extent, in (0, 1); mutually exclusive with output_size in the documented form
+      return_indices:
+        type: bool
+        default: false
+        domain: accepted; the output is always a 2-tuple (verified even when False)
+      _random_samples:
+        type: tensor or None
+        default: null
+        domain: optional float tensor of shape (N, C, 3) with values in [0, 1); overrides the random samples
+    shape_rules:
+      - the documentation requires exactly one of output_size and output_ratio; 2.12.0 accepts both and prefers output_size (verified, undocumented, and treated as an invalid form here)
+      - output_size entries must satisfy kernel_size + output_size - 1 <= input extent in every spatial dimension (documented); a too-large value raises RuntimeError (verified)
+      - output_ratio must be in (0, 1) per the docs; output extents are floor(output_ratio * input extent) (verified for 2-D and 3-D, not stated as floor in the docs)
+      - 0.5 on a 10x10x10 input gives 5x5x5 (verified)
+      - _random_samples must have shape (N, C, 3); a wrong trailing size raises RuntimeError (verified)
+      - kernel_size is a window size, not a stride; the actual step sizes are random and determined by the target output size
+      - indices have the same shape as the values output, use int64, and lie in [0, prod(input spatial extents) - 1]
+      - the with_indices name always returns a 2-tuple; return_indices=False does not change the arity (verified)
+    dtype_rules:
+      - float16, bfloat16, float32 and float64 verified on CPU
+      - int64, complex and bool inputs are rejected on CPU (verified)
+      - the indices output is int64 when return_indices is true
+    layout_rules:
+      - dense strided input accepted; axis 1 is the channel axis
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: unseeded random when _random_samples is None; torch.manual_seed reproduces the samples (verified); deterministic when _random_samples is supplied
+      mode: invariant
+      value_semantics: real values; the second output is an index
+      gradient: differentiable for values; indices are non-differentiable int64
+      data_dependent: output shape depends on the input spatial extents when output_ratio is used; pooling offsets depend on the random samples and index values also depend on the input values
+      token_mixing: fixed-window
+    needs:
+      producers:
+        - 'input: any tensor producer with rank 4 or 5 whose axis 1 is the channel axis'
+        - '_random_samples: optional producer such as torch.rand of shape (N, C, 3), or a recorded tensor'
+      consumers:
+        - max_unpool3d only after choosing stride/output_size so every index is in range
+        - activation, normalization, dropout, convolution, or reshape/flatten consumers of the values output
+    representation:
+      rule_ids:
+        - fractional_max_pool3d_with_indices_alias
+        - fractional_max_pool3d_indices
+      notes: Encode the source-only name as an alias of the tuple form. It always returns two outputs.
+    witness:
+      inputs:
+        - float32[2, 3, 10, 10, 10]
+        - kernel_size=3, output_size=(6, 6, 6), _random_samples=zeros[2,3,3]
+        - return_indices=False
+      checks:
+        - the call returns a 2-tuple even though return_indices=False
+        - values and indices shapes equal [2, 3, 6, 6, 6]
+        - indices are int64 and in range
+        - gradient reaches the input through the values output
+combination_notes:
+  - Record _random_samples (shape (N, C, 3)) or the torch seed; otherwise repeated runs produce different pooling positions.
+  - Do not pass both output_size and output_ratio even though 2.12.0 accepts it; the documentation requires exactly one and the registry should reject the both-set form.
+  - Fractional indices can feed max_unpool only after choosing stride and output_size so every index is in range; it is not a true inverse and does not reconstruct the input.
+  - The stochastic step sizes mean the pooling windows are not a fixed kernel; downstream spatial formulas cannot assume a constant stride.
+  - When the output spatial size is 1, the whole spatial extent contributes and the operation is sequence-wide.
+open_questions:
+  - CUDA, MPS, float8, quantized dtypes, torch.compile, functorch/vmap, and second-order gradients were not tested; only a 2.12.0+cpu build was available.
+  - Tie-breaking among equal maxima is not documented; a zero-sample probe selected the first (top-left) position, but this is not a contract.
+  - The docs say exactly one of output_size and output_ratio; 2.12.0 accepts both and prefers output_size (verified), so this behavior may change.
+  - The documents do not state that output_ratio extents are floored; floor was verified for 0.33, 0.34 and 0.5 on 15x15 inputs and for 0.5 in 3-D.
+  - output_size=0 is accepted by the functional and produces a zero-sized dimension (verified), outside the documented positive-size range.
+  - Compatibility of fractional indices with max_unpool is documented only as 'useful'; the required output_size/stride reconciliation is not documented.

@@ -1,0 +1,163 @@
+operation: torch.addmv
+namespace: torch
+group: BLAS and LAPACK Operations
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.addmv.html
+status: forward_operation
+
+forms:
+  - id: torch.addmv/default
+    description: "Affine matrix-vector product: out = beta * input + alpha * (mat @ vec)."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "same as mat"
+        rank: "0 or 1"
+        shape: "broadcastable to [n]"
+        required: true
+      - name: mat
+        kind: tensor
+        dtype: "float, double, complex, or integer"
+        rank: "2"
+        shape: "[n, m]"
+        required: true
+      - name: vec
+        kind: tensor
+        dtype: "same as mat"
+        rank: "1"
+        shape: "[m]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as mat"
+        rank: "1"
+        shape: "[n]"
+    settings:
+      beta:
+        type: number
+        default: 1
+      alpha:
+        type: number
+        default: 1
+    shape_rules:
+      - "mat must be exactly 2-D and vec exactly 1-D"
+      - "mat.shape[-1] must equal vec.shape[0] (m)"
+      - "input must broadcast to [n]; a scalar or 1-D input is accepted, a 2-D input is rejected (verified)"
+      - "output is [n]"
+    dtype_rules:
+      - "all operands must have the same dtype; no implicit promotion"
+      - "float16, bfloat16, float32, float64, complex64, complex128 and int64 are accepted on CPU (verified)"
+      - "complex inputs use the ordinary matrix-vector product, without conjugation"
+    layout_rules:
+      - "no batch axis; mat is 2-D and vec is 1-D"
+      - "any strided layout is accepted; inputs need not be contiguous"
+      - "output is a fresh 1-D tensor"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - addmv_shape
+        - addmv_dtype
+        - addmv_affine
+      notes: "Encode as a matrix-vector product plus the broadcast affine add; no batch axis exists."
+    witness:
+      inputs:
+        - "mat: float32[3, 4]"
+        - "vec: float32[4]"
+        - "input: float32[3]"
+      checks:
+        - "output shape [3]"
+        - "output equals input + mat @ vec"
+        - "gradient reaches input, mat, and vec"
+
+  - id: torch.addmv/out
+    description: "Same computation with a caller-provided output tensor."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "same as mat"
+        rank: "0 or 1"
+        shape: "broadcastable to [n]"
+        required: true
+      - name: mat
+        kind: tensor
+        dtype: "same as vec"
+        rank: "2"
+        shape: "[n, m]"
+        required: true
+      - name: vec
+        kind: tensor
+        dtype: "same as mat"
+        rank: "1"
+        shape: "[m]"
+        required: true
+      - name: out
+        kind: tensor
+        dtype: "same as mat"
+        rank: "1"
+        shape: "[n]"
+        required: true
+    outputs:
+      - name: out
+        kind: tensor
+        dtype: "same as mat"
+        rank: "1"
+        shape: "[n]"
+    settings:
+      beta:
+        type: number
+        default: 1
+      alpha:
+        type: number
+        default: 1
+    shape_rules:
+      - "same as torch.addmv/default; out must have exactly [n]"
+    dtype_rules:
+      - "out dtype must equal the operand dtype"
+    layout_rules:
+      - "out may be any strided tensor of shape [n]; its storage is written in place"
+    effects:
+      alias: "alias of an input"
+      mutation: "out= destination"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - addmv_out
+      notes: "Model out as a destination port; the returned tensor aliases out."
+    witness:
+      inputs:
+        - "mat: float64[2, 3]"
+        - "vec: float64[3]"
+        - "input: float64[2]"
+        - "out: float64[2]"
+      checks:
+        - "returned tensor is out"
+        - "out storage contains input + mat @ vec"
+
+combination_notes:
+  - "No batch support: for batched matrix-vector products use matmul or bmm with a singleton vector axis."
+  - "dtype must match exactly across input, mat, vec, and out."
+  - "beta=0 ignores input values, including NaN and Inf (verified for the additive GEMM family)."
+
+open_questions:
+  - "The complex alpha/beta scalar path was not exercised."

@@ -1,0 +1,149 @@
+operation: take_along_dim
+namespace: torch
+group: Indexing, Slicing, Joining, Mutating Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.take_along_dim.html
+status: forward_operation
+verified_against: torch 2.12.0+cpu CPU runtime probe; PyTorch 2.12 docs
+forms:
+- id: torch.take_along_dim/dim
+  description: Selects values along dim using an index tensor of the same rank.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: any dtype
+    rank: any
+    shape: '[...]'
+    required: true
+  - name: indices
+    kind: tensor
+    dtype: int64 only
+    rank: same as input
+    shape: same rank as input; index.size(d) <= input.size(d) for d != dim
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: same as input
+    rank: same as indices
+    shape: same as indices
+  settings:
+    dim:
+      type: int
+      domain: '[-rank(input), rank(input)-1]'
+  shape_rules:
+  - indices must be int64; int32 raises (probe)
+  - 'input and indices must have the same number of dimensions (probe: rank mismatch raises)'
+  - indices.size(d) <= input.size(d) for every d != dim (probe)
+  - indices values must be in [0, input.size(dim)-1]; negatives are rejected (probe)
+  - output shape equals indices shape; input and indices do not broadcast
+  dtype_rules:
+  - indices must be int64; output dtype equals input dtype
+  layout_rules:
+  - dense strided input accepted; fresh output is contiguous; out= is supported (probe)
+  effects:
+    alias: fresh
+    mutation: none by default; out= destination when supplied
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: false
+    token_mixing: none
+    role_axis_change: output axes follow indices; the dim extent is taken from indices; other axis roles follow input positionally
+  needs:
+    producers:
+    - indices must be int64 and in range along dim
+    consumers:
+    - consumers see an output shaped like indices, not the input shape
+  representation:
+    rule_ids:
+    - shape_axis_index
+    - shape_index_provenance
+    - shape_alias_effect
+    notes: 'Registry entry: take-along-axis. Gather-like index contract: same rank, per-dim upper bounds, output shape equals indices shape.'
+  witness:
+    inputs:
+    - 'input: float32[[10,30,20],[60,40,50]]'
+    - 'indices: int64[[0],[2]]'
+    - dim=1
+    checks:
+    - output shape is [2,1] with values [[10],[50]]
+    - rank-mismatched indices raise
+    - negative index raises
+    - int32 indices raise
+    - out= writes into the supplied tensor
+- id: torch.take_along_dim/dim_none
+  description: Flattens input to 1-D and then applies take with the given indices.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: any dtype
+    rank: any
+    shape: '[...]'
+    required: true
+  - name: indices
+    kind: tensor
+    dtype: int64 only
+    rank: any
+    shape: '[...] (0-D becomes a size-1 output)'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: same as input
+    rank: same as indices except 0-D
+    shape: same as indices; 0-D indices produce [1]
+  settings:
+    dim:
+      type: 'null'
+      default: null
+  shape_rules:
+  - input is flattened in row-major order before selection
+  - output shape equals indices shape for non-0-D indices
+  - indices are interpreted as flat indices and must be in [0, numel(input)-1] (no negative-wrap path was documented for this form)
+  - a 0-D indices tensor produced a size-1 output in the probe, while non-0-D output shape equals indices shape
+  dtype_rules:
+  - indices must be int64; output dtype equals input dtype
+  layout_rules:
+  - fresh output; out= is supported
+  effects:
+    alias: fresh
+    mutation: none by default; out= destination when supplied
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: false
+    token_mixing: sequence-wide
+    role_axis_change: all axes are flattened; output shape follows indices and original roles are lost
+  needs:
+    producers:
+    - indices must be int64 and in range for the flattened input
+    consumers:
+    - consumers must treat the result as a flat gather
+  representation:
+    rule_ids:
+    - shape_index_provenance
+    - shape_alias_effect
+    notes: 'Registry entry: flattened take-along-dim. Same as flat take except that 0-D indices produce a size-1 output.'
+  witness:
+    inputs:
+    - 'input: float32[[10,30,20],[60,40,50]]'
+    - 'indices: int64[2] = [0,5]'
+    - dim=None
+    checks:
+    - output is [10,50]
+    - output shape equals indices shape
+    - int32 indices raise
+combination_notes:
+- With dim=None this is flat take; with dim set it follows the gather index contract (same rank, per-dim bounds).
+- The int64-only rule is stricter than gather/index_select on CPU.
+- After permute/reshape the dim argument must be remapped to the intended role.
+- Negative indices are rejected in the dim form; do not reuse take's wrapping assumption.
+open_questions:
+- The dim=None negative-index policy was not probed; only nonnegative flat indices were used.
+- CUDA, sparse, quantized, and compiled behavior were not tested.
+- The rank and size inequalities were probed on 2-D cases; the 0-D index case was only probed with dim=None.
+- Higher-order gradients were not tested.

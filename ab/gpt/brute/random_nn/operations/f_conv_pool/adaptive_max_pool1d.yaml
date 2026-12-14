@@ -1,0 +1,222 @@
+operation: torch.nn.functional.adaptive_max_pool1d
+namespace: torch.nn.functional
+group: Pooling functions
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.functional.adaptive_max_pool1d.html
+status: forward_operation
+forms:
+  - id: torch.nn.functional.adaptive_max_pool1d/default
+    description: Adaptively max-pools each channel to output_size and returns only the maximum values.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: floating point
+        rank: 2 or 3
+        shape: (N, C, L_in) or (C, L_in)
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: same as input
+        shape: (N, C, L_out) or (C, L_out)
+    settings:
+      output_size:
+        type: int
+        domain: '>= 1; output_size = L_out'
+      return_indices:
+        type: bool
+        default: false
+        domain: this form requires False
+    shape_rules:
+      - output spatial shape equals output_size
+      - channels and rank are preserved
+      - output_size entries may exceed the corresponding input extents (verified for 1-D; other ranks not probed)
+      - there is no kernel_size, stride, padding, dilation, ceil_mode or count_include_pad setting
+      - this form requires return_indices=False
+    dtype_rules:
+      - float16, bfloat16, float32 and float64 verified on CPU
+      - int64, complex and bool inputs are rejected on CPU (verified)
+    layout_rules:
+      - dense strided input accepted; axis 1 is the channel axis
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: fixed-window
+    needs:
+      producers:
+        - 'input: any tensor producer with rank 2 or 3 whose axis 1 is the channel axis'
+      consumers:
+        - activation, normalization, dropout, convolution, or reshape/flatten consumers
+    representation:
+      rule_ids:
+        - adaptive_max_pool1d_shape
+      notes: Bind output_size and return_indices=False. This form has one value output; the tuple form is a separate registry entry.
+    witness:
+      inputs:
+        - float32[2, 3, 10]
+        - output_size=4
+        - return_indices=False
+      checks:
+        - output shape [2, 3, 4]
+        - output equals the maximum of each adaptive window for a small case
+        - gradient reaches the input
+  - id: torch.nn.functional.adaptive_max_pool1d/return_indices
+    description: Adaptively max-pools each channel to output_size and returns the values plus int64 indices.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: floating point
+        rank: 2 or 3
+        shape: (N, C, L_in) or (C, L_in)
+        required: true
+    outputs:
+      - name: values
+        kind: tensor
+        dtype: same as input
+        rank: same as input
+        shape: (N, C, L_out) or (C, L_out)
+      - name: indices
+        kind: tensor
+        dtype: int64
+        rank: same as input
+        shape: same shape as values; flattened spatial positions
+    settings:
+      output_size:
+        type: int
+        domain: '>= 1; output_size = L_out'
+      return_indices:
+        type: bool
+        default: true
+        domain: this form requires True
+    shape_rules:
+      - output spatial shape equals output_size
+      - channels and rank are preserved
+      - output_size entries may exceed the corresponding input extents (verified for 1-D; other ranks not probed)
+      - there is no kernel_size, stride, padding, dilation, ceil_mode or count_include_pad setting
+      - indices have the same shape as the values output and use int64
+      - an index is the flattened spatial position within its own channel, in [0, prod(spatial_in) - 1] (verified)
+      - this form requires return_indices=True
+    dtype_rules:
+      - float16, bfloat16, float32 and float64 verified on CPU
+      - int64, complex and bool inputs are rejected on CPU (verified)
+    layout_rules:
+      - dense strided input accepted; axis 1 is the channel axis
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real values; the second output is an index
+      gradient: differentiable for values; indices are non-differentiable int64
+      data_dependent: output shapes are data-independent; the index values are argmax results and depend on the input values
+      token_mixing: fixed-window
+    needs:
+      producers:
+        - 'input: any tensor producer with rank 2 or 3 whose axis 1 is the channel axis'
+      consumers:
+        - max_unpool1d only after shape reconciliation; adaptive windows are not a uniform pooling kernel
+        - activation, normalization, dropout, convolution, or reshape/flatten consumers of the values output
+    representation:
+      rule_ids:
+        - adaptive_max_pool1d_shape
+        - adaptive_max_pool1d_indices
+      notes: Bind output_size and return_indices=True. The index port is int64 and same-shaped; adaptive indices are not interchangeable with fixed-kernel max_pool indices.
+    witness:
+      inputs:
+        - float32[2, 3, 10]
+        - output_size=4
+        - return_indices=True
+      checks:
+        - values shape [2, 3, 4] and indices shape [2, 3, 4]
+        - indices are int64 and lie in [0, 9]
+        - values equal the input at the flattened index for every output position
+        - gradient reaches the input through the values output
+  - id: torch.nn.functional.adaptive_max_pool1d_with_indices/default
+    description: Source-only explicit tuple form of adaptive_max_pool1d; it always returns (values, indices). There is no generated documentation page for this name.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: floating point
+        rank: 2 or 3
+        shape: (N, C, L_in) or (C, L_in)
+        required: true
+    outputs:
+      - name: values
+        kind: tensor
+        dtype: same as input
+        rank: same as input
+        shape: (N, C, L_out) or (C, L_out)
+      - name: indices
+        kind: tensor
+        dtype: int64
+        rank: same as input
+        shape: same shape as values; flattened spatial positions
+    settings:
+      output_size:
+        type: int
+        domain: '>= 1; output_size = L_out'
+      return_indices:
+        type: bool
+        default: false
+        domain: accepted; the output is always a 2-tuple (verified even when False)
+    shape_rules:
+      - output spatial shape equals output_size
+      - channels and rank are preserved
+      - output_size entries may exceed the corresponding input extents (verified for 1-D; other ranks not probed)
+      - there is no kernel_size, stride, padding, dilation, ceil_mode or count_include_pad setting
+      - indices have the same shape as the values output and use int64
+      - an index is the flattened spatial position within its own channel, in [0, prod(spatial_in) - 1] (verified)
+      - the with_indices name always returns a 2-tuple; return_indices=False does not change the arity (verified)
+    dtype_rules:
+      - float16, bfloat16, float32 and float64 verified on CPU
+      - int64, complex and bool inputs are rejected on CPU (verified)
+    layout_rules:
+      - dense strided input accepted; axis 1 is the channel axis
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real values; the second output is an index
+      gradient: differentiable for values; indices are non-differentiable int64
+      data_dependent: output shapes are data-independent; the index values are argmax results and depend on the input values
+      token_mixing: fixed-window
+    needs:
+      producers:
+        - 'input: any tensor producer with rank 2 or 3 whose axis 1 is the channel axis'
+      consumers:
+        - max_unpool1d only after shape reconciliation
+        - activation, normalization, dropout, convolution, or reshape/flatten consumers of the values output
+    representation:
+      rule_ids:
+        - adaptive_max_pool1d_with_indices_alias
+        - adaptive_max_pool1d_indices
+      notes: Encode the source-only name as an alias of the tuple form. It always returns two outputs.
+    witness:
+      inputs:
+        - float32[2, 3, 10]
+        - output_size=4
+        - return_indices=False
+      checks:
+        - the call returns a 2-tuple even though return_indices=False
+        - values and indices shapes equal [2, 3, 4]
+        - indices are int64 and in range
+        - gradient reaches the input through the values output
+combination_notes:
+  - Adaptive indices are produced by non-uniform windows; max_unpool1d can consume them only after choosing its kernel_size, stride and output_size so every index is in range, and the result is not the original input.
+  - When output_size is 1 on every spatial axis, the whole spatial extent is pooled and the operation is sequence-wide.
+  - return_indices changes the output arity; with_indices always returns a tuple (verified).
+  - Tie-breaking among equal maxima is not documented; all-equal probes returned the first position, but this is not a contract.
+open_questions:
+  - CUDA, MPS, float8, quantized dtypes, torch.compile, functorch/vmap, and second-order gradients were not tested; only a 2.12.0+cpu build was available.
+  - The exact adaptive-window assignment when output_size exceeds the input extent is not documented in detail.
+  - Compatibility of adaptive indices with max_unpool is documented only as 'useful'; the required output_size/stride reconciliation is not documented.
+  - Tie-breaking for equal maxima is not documented.

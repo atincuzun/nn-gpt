@@ -1,0 +1,92 @@
+operation: torch.linalg.eigh
+namespace: torch.linalg
+group: torch.linalg
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.linalg.eigh.html
+status: forward_operation
+
+forms:
+  - id: torch.linalg.eigh/default
+    description: "Eigenvalue decomposition of a real symmetric or complex Hermitian matrix using one selected triangle; eigenvalues are real and ascending."
+    inputs:
+      - name: A
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "(*, n, n)"
+        required: true
+    outputs:
+      - name: eigenvalues
+        kind: tensor
+        dtype: "float32 for float32 or complex64 input; float64 for float64 or complex128 input"
+        rank: "same as batch dimensions plus 1"
+        shape: "(*, n)"
+      - name: eigenvectors
+        kind: tensor
+        dtype: same as A
+        rank: "same as A"
+        shape: "(*, n, n); eigenvectors are columns"
+    settings:
+      UPLO:
+        type: str
+        default: "'L'"
+        domain: "'L' reads the lower triangle; 'U' reads the upper triangle"
+      out:
+        type: "tuple of two tensors or None"
+        default: null
+        domain: "optional destinations for eigenvalues and eigenvectors"
+    shape_rules:
+      - "last two axes must be equal"
+      - "output eigenvalues shape is A.shape[:-1]; eigenvectors shape equals A.shape"
+      - "only the selected triangle is read; the other half is ignored and Hermitian symmetry is not checked"
+      - "no documented maximum n; cost is O(n^3) per matrix"
+    dtype_rules:
+      - "float32, float64, complex64 and complex128 verified on CPU"
+      - "eigenvalues are always real; eigenvectors keep the input dtype"
+      - "float16 and bfloat16 are rejected on CPU"
+    layout_rules:
+      - "dense strided input"
+    effects:
+      alias: fresh
+      mutation: "out= destination when out is provided; otherwise none"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: "real eigenvalues, real or complex eigenvectors following A"
+      gradient: "differentiable; eigenvector gradients are finite only with distinct eigenvalues and are unstable when eigenvalues are close"
+      data_dependent: "values depend on the selected triangle; output shapes are static"
+      token_mixing: none
+    needs:
+      producers:
+        - "symmetric or Hermitian square matrix of a supported dtype"
+      consumers:
+        - "consumers of an orthonormal basis and its real spectrum"
+    representation:
+      rule_ids:
+        - eigh_square_batched
+        - eigh_uplo_triangle
+        - eigh_real_ascending_eigenvalues
+      notes: "Encode UPLO in the form identity because the two settings read different halves and produce different results for non-Hermitian input. Eigenvalues are sorted ascending; eigenvectors are unitary columns with arbitrary sign or phase."
+    witness:
+      inputs:
+        - "A: float32[4, 3, 3] built as G + G.mT"
+        - "C: complex64[2, 2] built as G + G.mH"
+        - "S: float32[2, 2] equal to [[1, 999], [2, 3]]"
+      checks:
+        - "eigenvalues shape [4, 3], eigenvectors shape [4, 3, 3]"
+        - "eigenvalues are ascending and real"
+        - "Q.mH A Q is close to diag(eigenvalues)"
+        - "UPLO='L' matches the symmetrized lower triangle and UPLO='U' matches the upper triangle for S"
+        - "complex input returns real eigenvalues and complex eigenvectors"
+        - "gradient reaches A"
+
+combination_notes:
+  - "The UPLO setting must match the triangle that the producer actually populated; a mismatch silently diagonalizes a different matrix."
+  - "Eigenvectors are not comparable across calls because signs and phases are arbitrary."
+  - "Reconstruction requires diag_embed of the real eigenvalues and a conjugate transpose for complex input."
+  - "For complex input the autograd path checks the eigenvector phase and may synchronize a CUDA device."
+  - "Matrix axes must lie inside one token; a sequence-axis matrix is token mixing."
+
+open_questions:
+  - "The docs state that a non-Hermitian input is not checked; the magnitude of the resulting error for ill-conditioned non-symmetric input was not characterized."
+  - "A CUDA crash warning for large ill-conditioned matrices in older CUDA versions was not testable on this CPU build."
+  - "Only torch 2.12.0+cpu was probed; float8, sparse and MPS behavior were not tested."

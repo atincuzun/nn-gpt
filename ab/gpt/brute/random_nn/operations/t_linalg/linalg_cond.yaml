@@ -1,0 +1,145 @@
+operation: torch.linalg.cond
+namespace: torch.linalg
+group: torch.linalg
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.linalg.cond.html
+status: forward_operation
+
+forms:
+  - id: torch.linalg.cond/svd-norms
+    description: "Condition number for p in (None, 2, -2), computed from the largest and smallest singular values; accepts any matrix shape."
+    inputs:
+      - name: A
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "(*, m, n)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "real dtype corresponding to A (float32 for complex64, float64 for complex128)"
+        rank: "same as batch dimensions"
+        shape: "(*)"
+    settings:
+      p:
+        type: "None, int, or float"
+        default: null
+        domain: "None behaves as 2; this form supports 2 and -2"
+      out:
+        type: "tensor or None"
+        default: null
+        domain: "optional destination with shape (*)"
+    shape_rules:
+      - "A may be rectangular; only the last two axes are treated as the matrix"
+      - "output shape equals A.shape[:-2]; there is no trailing singleton axis"
+      - "no documented maximum m or n; cost is an SVD, about O(m n min(m, n))"
+    dtype_rules:
+      - "float32, float64, complex64 and complex128 verified on CPU"
+      - "complex input returns a real tensor"
+      - "float16 and bfloat16 are rejected on CPU through the SVD path"
+      - "integer and bool inputs rejected"
+    layout_rules:
+      - "dense strided input"
+    effects:
+      alias: fresh
+      mutation: "out= destination when out is provided; otherwise none"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: "value depends on the singular-value spectrum; output shapes are static"
+      token_mixing: none
+    needs:
+      producers:
+        - "any real or complex matrix with at least two axes"
+      consumers:
+        - "scalar control logic or normalizers that accept a real batch-shaped tensor"
+    representation:
+      rule_ids:
+        - cond_svd_norms_rectangular
+        - cond_output_real
+      notes: "Use this form when p is None, 2 or -2. It is defined for rectangular matrices and never needs an explicit inverse."
+    witness:
+      inputs:
+        - "A: float32[2, 3, 4]"
+      checks:
+        - "output shape [2]"
+        - "cond(identity) is 1"
+        - "p=2 and p=-2 are finite for a full-rank matrix"
+        - "gradient reaches A"
+
+  - id: torch.linalg.cond/inverse-norms
+    description: "Condition number for p in ('fro', 'nuc', inf, -inf, 1, -1), computed from a matrix norm of A and of its inverse; requires square invertible matrices."
+    inputs:
+      - name: A
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "(*, n, n)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "real dtype corresponding to A"
+        rank: "same as batch dimensions"
+        shape: "(*)"
+    settings:
+      p:
+        type: "str, int, or float"
+        default: null
+        domain: "'fro', 'nuc', inf, -inf, 1, or -1"
+      out:
+        type: "tensor or None"
+        default: null
+        domain: "optional destination with shape (*)"
+    shape_rules:
+      - "last two axes must be equal; rectangular input raises RuntimeError"
+      - "output shape equals A.shape[:-2]"
+      - "cost is dominated by the inverse, about O(n^3) per matrix"
+    dtype_rules:
+      - "same dtype support as the SVD form; complex input returns real output"
+      - "float16 and bfloat16 rejected on CPU"
+    layout_rules:
+      - "dense strided input"
+    effects:
+      alias: fresh
+      mutation: "out= destination when out is provided; otherwise none"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: "differentiable for None/2/-2/'nuc' in the probe; autograd failed for 'fro', inf and 1 on 2.12.0+cpu with an in-place error; -inf and -1 were not tested"
+      data_dependent: "value and invertibility depend on input values; output shapes are static"
+      token_mixing: none
+    needs:
+      producers:
+        - "square invertible matrix of a supported dtype"
+      consumers:
+        - "scalar control logic or normalizers that accept a real batch-shaped tensor"
+    representation:
+      rule_ids:
+        - cond_inverse_norms_square
+        - cond_singular_input_behavior
+      notes: "Encode the p family in the form identity because the square and invertibility requirements differ from the SVD form. The installed build returns inf instead of raising for the zero matrix, contrary to the documented RuntimeError."
+    witness:
+      inputs:
+        - "A: float32[2, 3, 3] full rank"
+        - "Z: float32[2, 2] zeros"
+      checks:
+        - "output shape [2]"
+        - "p='fro' and p=1 are finite for full-rank A"
+        - "p=1 with a rectangular input raises RuntimeError"
+        - "cond(Z, 'fro') returns inf and cond(Z, 2) returns nan without raising"
+        - "invalid p such as 3 raises RuntimeError"
+
+combination_notes:
+  - "The output is always real, so a complex-valued downstream path must cast or accept a real tensor."
+  - "For p in ('fro', 'nuc', inf, -inf, 1, -1) the graph must guarantee invertibility; a singular input produces inf or nan rather than a recoverable error in the installed build."
+  - "The inverse-norm form cannot be used on rectangular matrices; use the SVD form."
+  - "Matrix axes must lie inside one token; a sequence or token axis is token mixing."
+
+open_questions:
+  - "The docs state that a non-invertible matrix raises RuntimeError for the inverse-norm family, but 2.12.0+cpu returned inf for a zero matrix and for an exactly singular matrix. Treat this as a docs/build discrepancy."
+  - "Autograd failed for p in ('fro', inf, 1) on 2.12.0+cpu; -inf and -1 were not tested, and the cause is unknown."
+  - "CUDA, MPS, float8 and sparse behavior were not tested."

@@ -1,0 +1,92 @@
+operation: torch.nn.PReLU
+namespace: torch.nn
+group: Non-linear Activations (weighted sum, nonlinearity)
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.PReLU.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.PReLU/default
+    description: "Parametric ReLU: x for x >= 0, a * x otherwise, with a learnable slope shared or per channel."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "any, including 0"
+        shape: "[*]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "same as input"
+        shape: "[*]"
+    settings:
+      num_parameters:
+        type: int
+        default: 1
+        domain: "must be 1 or the input channel count at forward time; construction accepts 0 or values that later fail"
+      init:
+        type: float
+        default: 0.25
+        domain: "any float; used as the constant initial value"
+      device:
+        type: device
+        default: null
+      dtype:
+        type: dtype
+        default: null
+    shape_rules:
+      - "output shape equals input shape for every rank, including 0-dim"
+      - "channel dim is dim 1 when rank >= 2 and effectively 1 when rank < 2"
+      - "num_parameters must equal 1 or the channel size; otherwise forward raises RuntimeError"
+      - "weight shape is [num_parameters]"
+    dtype_rules:
+      - "float16, bfloat16, float32, float64 verified on CPU"
+      - "integer, bool, and complex inputs rejected; integer input raises a type-promotion RuntimeError"
+      - "weight dtype and device follow the module dtype/device settings and must match the input"
+    layout_rules:
+      - "any strided layout accepted"
+      - "non-contiguous input returns a non-contiguous output with the same strides (verified 2-D transpose)"
+    effects:
+      alias: fresh
+      mutation: none
+      state: parameters
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "producer must have a statically known channel count equal to num_parameters when num_parameters > 1"
+        - "any supported floating dtype"
+      consumers:
+        - "any consumer accepting the same shape and dtype"
+    representation:
+      rule_ids:
+        - elementwise_channel_param
+        - prelu_channel_broadcast
+      notes: "Single learnable parameter tensor initialized to the constant init value (not random). With num_parameters=1 the scalar is shared across all channels; otherwise weight[c] multiplies channel c on dim 1. The functional form takes this tensor as a second input port instead of module state."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 4] with num_parameters=3 and init=0.25"
+        - "input: float32[5] with num_parameters=1"
+      checks:
+        - "output shape equals input shape"
+        - "weight shape is [3] and every entry equals 0.25"
+        - "negative entries are scaled by the matching channel weight"
+        - "gradient reaches both input and weight"
+        - "num_parameters=5 with a 3-channel input raises RuntimeError"
+
+combination_notes:
+  - "The channel count is a construction-time contract: a preceding layer that changes the channel dim invalidates num_parameters."
+  - "PReLU has no inplace form, so no aliasing conflicts arise."
+  - "Weight decay on the PReLU parameter is discouraged by the docs and changes the learned negative slope."
+  - "By default all channels share one scalar, so a shared-weight PReLU is equivalent to LeakyReLU with a learned slope."
+
+open_questions:
+  - "CUDA, MPS, float8, and quantized behavior not tested; only a CPU build was available."
+  - "Second-order gradients and functorch/vmap/torch.compile behavior not tested."
+  - "Construction accepts num_parameters=0 and other invalid-at-forward values; whether the registry should reject them at construction is undecided."
+  - "Complex input behavior was not tested."

@@ -1,0 +1,84 @@
+operation: var_mean
+namespace: torch
+group: Reduction Ops
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.var_mean.html
+status: forward_operation
+forms:
+- id: torch.var_mean/dim
+  description: Returns the sample variance and mean over the selected dimensions.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: floating point or complex
+    rank: '>= 0'
+    shape: '[*]'
+    required: true
+  outputs:
+  - name: var
+    kind: tensor
+    dtype: same floating dtype for real input; real dtype for complex input
+    rank: same as input with reduced dims removed or size 1
+    shape: '[*]'
+  - name: mean
+    kind: tensor
+    dtype: same as input; complex preserved for complex input
+    rank: same as input with reduced dims removed or size 1
+    shape: '[*]'
+  settings:
+    dim:
+      type: int or tuple of ints
+      default: null
+    correction:
+      type: int
+      default: 1
+    keepdim:
+      type: bool
+      default: false
+    out:
+      type: tensor or tuple of tensors or null
+      default: null
+  shape_rules:
+  - dim=None reduces all dimensions to 0-D
+  - keepdim=True without dim is accepted on 2.12 CPU and returns shape [1]*input.rank
+  - keepdim=True with a dim keeps that dim with size 1
+  dtype_rules:
+  - Input must be floating point or complex; bool and integer inputs are rejected
+  - var is real for complex input while mean stays complex
+  - Empty and single-element reductions return NaN for var; correction >= N returns Inf with a warning
+  layout_rules:
+  - any strided layout accepted
+  effects:
+    alias: fresh
+    mutation: out= destination (optional)
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: variance and mean depend on data; output shapes are fixed
+    token_mixing: sequence-wide
+  needs:
+    producers:
+    - input must be floating point or complex
+    consumers:
+    - tuple order is (var, mean)
+  representation:
+    rule_ids:
+    - reduction_var_mean
+    notes: Encode an ordered two-output tuple (var, mean); both outputs are differentiable.
+  witness:
+    inputs:
+    - 'input: float32[3] = [1,2,3]'
+    checks:
+    - returns (1.0, 2.0)
+    - var_mean(correction=0) returns (0.6667, 2.0)
+    - complex input returns real var and complex mean
+combination_notes:
+- Tuple order is (var, mean), not (mean, var)
+- keepdim applies to both outputs
+- Empty and single-element reductions return NaN for var
+- complex input mixes output dtypes
+open_questions:
+- out= tuple semantics were not verified
+- keepdim-without-dim behavior is not documented
+- Behavior for negative or non-integer correction is not documented

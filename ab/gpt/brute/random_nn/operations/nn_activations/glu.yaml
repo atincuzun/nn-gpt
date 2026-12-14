@@ -1,0 +1,78 @@
+operation: torch.nn.GLU
+namespace: torch.nn
+group: Non-linear Activations (weighted sum, nonlinearity)
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.GLU.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.GLU/default
+    description: "Gated linear unit: split the input into halves a and b along dim, then return a * sigmoid(b)."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: ">= 1"
+        shape: "[..., N, ...] with the selected dim equal to N"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "same as input"
+        shape: "[..., N/2, ...] with the selected dim halved"
+    settings:
+      dim:
+        type: int
+        default: -1
+        domain: "[-rank, rank-1]"
+    shape_rules:
+      - "input rank must be at least 1; 0-dim input raises RuntimeError"
+      - "size of the selected dim must be even; odd size raises RuntimeError"
+      - "output has the same rank and the selected dim is halved"
+      - "an empty selected dim of size 0 is accepted"
+    dtype_rules:
+      - "float16, bfloat16, float32, float64 verified on CPU"
+      - "integer, bool, and complex inputs rejected"
+    layout_rules:
+      - "any strided layout accepted"
+      - "non-contiguous input returns a non-contiguous output (verified 2-D transpose)"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "producer must guarantee an even size on dim"
+        - "producer must place the gate half in the second half of dim"
+      consumers:
+        - "consumer must expect the selected dim to be halved"
+    representation:
+      rule_ids:
+        - glu_halving_split
+      notes: "Represent as a shape-changing elementwise gate. First half is the value half a, second half is the gate half b. Dim normalization follows Python negative indexing and is fixed at construction time in the module form."
+    witness:
+      inputs:
+        - "input: float32[4, 6] with dim=-1"
+      checks:
+        - "output shape is [4, 3]"
+        - "output equals a * sigmoid(b) for a, b = input.chunk(2, dim=-1)"
+        - "output values lie within the range of a scaled by (0, 1)"
+        - "gradient reaches both halves"
+        - "odd selected dim raises RuntimeError"
+
+combination_notes:
+  - "GLU changes the selected axis size, so downstream layers must be configured for N/2 rather than N."
+  - "When dim is a token axis, the token count is halved; when dim is the feature axis, each token is gated independently."
+  - "The gate half passes through sigmoid, so its values are in (0, 1); the value half is unbounded."
+  - "Chunk order matters: swapping the halves changes the operation, and a producer that emits [gate, value] instead of [value, gate] silently computes the wrong function."
+
+open_questions:
+  - "CUDA, MPS, float8, and quantized behavior not tested; only a CPU build was available."
+  - "Second-order gradients and functorch/vmap/torch.compile behavior not tested."
+  - "Behavior for non-even sizes on axes other than the selected dim is not restricted and was not exhaustively tested."

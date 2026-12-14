@@ -1,0 +1,161 @@
+operation: torch.nn.LayerNorm
+namespace: torch.nn
+group: Normalization Layers
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.LayerNorm.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.LayerNorm/default
+    description: "Normalizes over the last len(normalized_shape) axes of each sample with biased variance and an optional per-element affine transform; identical in train and eval."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: ">= len(normalized_shape)"
+        shape: "(*, normalized_shape)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "same as input"
+        shape: "(*, normalized_shape)"
+    settings:
+      normalized_shape:
+        type: "int, list of int, or torch.Size"
+        domain: "every entry >= 1; an int is treated as a one-element shape"
+      eps:
+        type: float
+        default: 1.0e-05
+        domain: "added to the variance inside the square root"
+      elementwise_affine:
+        type: bool
+        default: true
+      bias:
+        type: bool
+        default: true
+        domain: "used only when elementwise_affine is true"
+    shape_rules:
+      - "the trailing axes of the input must exactly equal normalized_shape"
+      - "the input rank may equal len(normalized_shape); no leading batch axis is required"
+      - "a trailing-shape mismatch raises RuntimeError"
+      - "output shape equals input shape"
+    dtype_rules:
+      - "float16, bfloat16, float32 and float64 accepted on CPU"
+      - "parameters must match the input dtype; a float32 module with float64 input raises a mixed-dtype error"
+      - "integer and complex inputs rejected"
+    layout_rules:
+      - "dense strided input; any strides accepted as long as the trailing shape matches"
+    effects:
+      alias: fresh
+      mutation: none
+      state:
+        - "weight if elementwise_affine"
+        - "bias if elementwise_affine and bias"
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: "none when normalized_shape covers only token-internal axes; sequence-wide if normalized_shape includes a sequence axis"
+    needs:
+      producers:
+        - "tensor whose trailing axes match normalized_shape"
+      consumers:
+        - "any consumer accepting the same shape and dtype"
+    representation:
+      rule_ids:
+        - layer_norm_module
+      notes: "The reduction covers exactly the last len(normalized_shape) axes per sample. Affine parameters have normalized_shape and are per element."
+    witness:
+      inputs:
+        - "input: float32[2, 5, 3]"
+        - "normalized_shape: 3"
+      checks:
+        - "output shape [2, 5, 3]"
+        - "each trailing 3-vector has mean approximately 0 and biased variance approximately 1 before affine"
+        - "gradient reaches input, weight and bias"
+
+  - id: torch.nn.functional.layer_norm/default
+    description: "Functional layer normalization with explicit normalized_shape and optional weight and bias tensors."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: ">= len(normalized_shape)"
+        shape: "(*, normalized_shape)"
+        required: true
+      - name: weight
+        kind: "tensor or None"
+        dtype: same as input
+        rank: "same as normalized_shape"
+        shape: "normalized_shape"
+        required: false
+      - name: bias
+        kind: "tensor or None"
+        dtype: same as input
+        rank: "same as normalized_shape"
+        shape: "normalized_shape"
+        required: false
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "same as input"
+        shape: "(*, normalized_shape)"
+    settings:
+      normalized_shape:
+        type: "list of int"
+        domain: "every entry >= 1; the functional signature documents a list"
+      eps:
+        type: float
+        default: 1.0e-05
+    shape_rules:
+      - "the trailing axes of the input must exactly equal normalized_shape"
+      - "weight and bias, when given, must have shape normalized_shape"
+    dtype_rules:
+      - "floating point input; weight and bias must share the input dtype"
+      - "integer and complex inputs rejected"
+    layout_rules:
+      - "dense strided input; trailing shape must match"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: "none when normalized_shape covers only token-internal axes; sequence-wide if normalized_shape includes a sequence axis"
+    needs:
+      producers:
+        - "tensor whose trailing axes match normalized_shape"
+      consumers:
+        - "any consumer accepting the same shape and dtype"
+    representation:
+      rule_ids:
+        - layer_norm_functional
+      notes: "The functional takes normalized_shape and affine tensors explicitly; omitting both affine tensors is equivalent to elementwise_affine=false."
+    witness:
+      inputs:
+        - "input: float32[2, 5, 3]"
+        - "normalized_shape: [3]"
+        - "weight: float32[3] ones"
+        - "bias: float32[3] zeros"
+      checks:
+        - "output shape [2, 5, 3]"
+        - "output matches the module with elementwise_affine=true"
+        - "gradient reaches input, weight and bias"
+
+combination_notes:
+  - "A trailing-shape mismatch raises; the producer must expose normalized_shape as its final axes."
+  - "Putting a sequence axis inside normalized_shape mixes all tokens along that axis; per-token use must restrict normalized_shape to token-internal axes."
+  - "LayerNorm subtracts the mean and includes a bias by default, while RMSNorm does neither, so they are not interchangeable."
+  - "GroupNorm with one group has a similar reduction over (C, *) but uses per-channel affine parameters instead of per-element parameters."
+  - "bias=false removes the bias parameter; this keyword is present in the 2.12 signature."
+
+open_questions:
+  - "CUDA, fused-kernel selection, float8, and quantized behavior not tested; only a CPU build was available."
+  - "Second-order gradients and functorch/vmap/torch.compile behavior not tested."
+  - "Behavior with an empty normalized_shape entry was not tested."

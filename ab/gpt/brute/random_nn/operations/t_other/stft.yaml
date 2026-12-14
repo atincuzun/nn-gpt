@@ -1,0 +1,315 @@
+operation: torch.stft
+namespace: torch
+group: Spectral Ops
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.stft.html
+status: forward_operation
+
+forms:
+  - id: torch.stft/centered_complex
+    description: "Short-time Fourier transform of a centered, padded real signal, returning a complex spectrum."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "float32 or float64 (see complex_input form)"
+        rank: "1 or 2"
+        shape: "[L] or [B, L]"
+        required: true
+      - name: window
+        kind: tensor
+        dtype: "real, same device as input"
+        rank: "1"
+        shape: "[win_length]"
+        required: false
+    outputs:
+      - name: spectrum
+        kind: tensor
+        dtype: "complex64 for float32 input, complex128 for float64 input"
+        rank: "same as input + 1"
+        shape: "[B?, N, T]"
+    settings:
+      n_fft:
+        type: int
+        domain: ">= 1"
+      hop_length:
+        type: "int or None"
+        default: "floor(n_fft / 4)"
+        domain: ">= 1"
+      win_length:
+        type: "int or None"
+        default: "n_fft"
+        domain: "1 <= win_length <= n_fft"
+      center:
+        type: bool
+        default: true
+      pad_mode:
+        type: str
+        default: "reflect"
+      normalized:
+        type: bool
+        default: false
+      onesided:
+        type: "bool or None"
+        default: "true for real input and window"
+      return_complex:
+        type: "bool or None"
+        default: "required for real input; must be true here"
+    shape_rules:
+      - "input must be 1-D or 2-D; 3-D and higher are rejected"
+      - "N = floor(n_fft / 2) + 1 when onesided, otherwise N = n_fft"
+      - "center=True pads n_fft//2 samples on both sides, so T = 1 + L // hop_length"
+      - "output shape is [B?, N, T]"
+      - "win_length < n_fft pads the window on both sides to length n_fft before applying it"
+    dtype_rules:
+      - "real float32 input yields complex64 output; real float64 yields complex128"
+      - "float16 and bfloat16 are rejected by the CPU MKL FFT backend"
+      - "window must be real when onesided=True"
+    layout_rules:
+      - "strided CPU tensors; output is a fresh complex tensor"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: complex
+      gradient: differentiable
+      data_dependent: "output frame count depends on input length and settings; no value dependence"
+      token_mixing: fixed-window
+    needs:
+      producers:
+        - "real 1-D or 2-D signal tensor"
+      consumers:
+        - "torch.istft"
+        - "spectral processing on the frequency axis"
+    representation:
+      rule_ids:
+        - stft_shape
+        - stft_dtype_rules
+      notes: "Frames overlap; each output cell depends on win_length input samples, while T depends on the full length L. center=False must use the non_centered_complex form."
+    witness:
+      inputs:
+        - "input: float32[2, 1024], n_fft: 256, hop_length: 64, return_complex: true"
+      checks:
+        - "output shape [2, 129, 17]"
+        - "output dtype complex64"
+        - "torch.stft(randn(2,3,1024), 256, return_complex=True) raises RuntimeError"
+
+  - id: torch.stft/non_centered_complex
+    description: "Short-time Fourier transform without padding; accepts align_to_window."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "float32 or float64"
+        rank: "1 or 2"
+        shape: "[L] or [B, L]"
+        required: true
+    outputs:
+      - name: spectrum
+        kind: tensor
+        dtype: "complex64 or complex128"
+        rank: "same as input + 1"
+        shape: "[B?, N, T]"
+    settings:
+      n_fft:
+        type: int
+        domain: ">= 1"
+      hop_length:
+        type: "int or None"
+        default: "floor(n_fft / 4)"
+      win_length:
+        type: "int or None"
+        default: "n_fft"
+      center:
+        type: bool
+        default: false
+      normalized:
+        type: bool
+        default: false
+      onesided:
+        type: "bool or None"
+        default: true
+      return_complex:
+        type: bool
+        default: true
+      align_to_window:
+        type: "bool or None"
+        default: null
+    shape_rules:
+      - "requires L >= n_fft; shorter inputs raise RuntimeError"
+      - "T = 1 + (L - n_fft) // hop_length"
+      - "N = floor(n_fft / 2) + 1 when onesided, otherwise n_fft"
+      - "align_to_window does not change T in the verified case; no value change was observed for a rectangular full-length window, and its documented purpose is absent"
+    dtype_rules:
+      - "same as centered_complex"
+    layout_rules:
+      - "strided CPU tensors"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: complex
+      gradient: differentiable
+      data_dependent: "output frame count depends on input length and settings"
+      token_mixing: fixed-window
+    needs:
+      producers:
+        - "real 1-D or 2-D signal tensor"
+      consumers:
+        - "torch.istft"
+    representation:
+      rule_ids:
+        - stft_shape_non_centered
+      notes: "align_to_window is only accepted when center=False; passing it with center=True raises RuntimeError. In 2.12.0+cpu the align_to_window=True and False outputs were identical for a rectangular window, so the setting is currently treated as a no-op until its semantics are verified."
+    witness:
+      inputs:
+        - "input: float32[100], n_fft: 32, hop_length: 8, center: false"
+      checks:
+        - "output shape [17, 9]"
+        - "input length 20 with n_fft 32 raises RuntimeError"
+
+  - id: torch.stft/real_view_output
+    description: "Deprecated form returning a real tensor with a trailing real/imaginary axis."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "float32 or float64"
+        rank: "1 or 2"
+        shape: "[L] or [B, L]"
+        required: true
+    outputs:
+      - name: spectrum_real_view
+        kind: tensor
+        dtype: "same real dtype as input"
+        rank: "same as input + 2"
+        shape: "[B?, N, T, 2]"
+    settings:
+      n_fft:
+        type: int
+        domain: ">= 1"
+      hop_length:
+        type: "int or None"
+        default: "floor(n_fft / 4)"
+      win_length:
+        type: "int or None"
+        default: "n_fft"
+      center:
+        type: bool
+        default: true
+      return_complex:
+        type: bool
+        default: false
+    shape_rules:
+      - "same N and T rules as the complex forms"
+      - "extra last axis of size 2 holds real and imaginary parts"
+    dtype_rules:
+      - "real float dtype matching the input"
+    layout_rules:
+      - "strided CPU tensor"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: "frame count depends on input length and settings"
+      token_mixing: fixed-window
+    needs:
+      producers:
+        - "real 1-D or 2-D signal tensor"
+      consumers:
+        - "torch.view_as_real-compatible consumers"
+    representation:
+      rule_ids:
+        - stft_real_view_shape
+      notes: "return_complex=False is deprecated and emits a warning in 2.12.0+cpu. The result is equivalent to view_as_real of the complex output. istft no longer accepts this real-view format."
+    witness:
+      inputs:
+        - "input: float32[2, 1024], n_fft: 256, return_complex: false"
+      checks:
+        - "output shape [2, 129, 17, 2]"
+        - "warning 'stft with return_complex=False is deprecated' is emitted"
+        - "torch.istft on this output raises RuntimeError"
+
+  - id: torch.stft/complex_input
+    description: "STFT of a complex signal; produces a full (non-onesided) complex spectrum."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "complex64 or complex128"
+        rank: "1 or 2"
+        shape: "[L] or [B, L]"
+        required: true
+    outputs:
+      - name: spectrum
+        kind: tensor
+        dtype: "same complex dtype as input"
+        rank: "same as input + 1"
+        shape: "[B?, n_fft, T]"
+    settings:
+      n_fft:
+        type: int
+        domain: ">= 1"
+      hop_length:
+        type: "int or None"
+        default: "floor(n_fft / 4)"
+      win_length:
+        type: "int or None"
+        default: "n_fft"
+      center:
+        type: bool
+        default: true
+      onesided:
+        type: bool
+        default: false
+      return_complex:
+        type: bool
+        default: true
+    shape_rules:
+      - "onesided=True is rejected when the input or window is complex"
+      - "N = n_fft always for complex input"
+      - "T follows the center rule"
+    dtype_rules:
+      - "complex64 input yields complex64 output; complex128 yields complex128"
+      - "a complex window forces onesided=False"
+    layout_rules:
+      - "strided CPU tensors"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: complex
+      gradient: differentiable
+      data_dependent: "frame count depends on input length and settings"
+      token_mixing: fixed-window
+    needs:
+      producers:
+        - "complex 1-D or 2-D signal tensor"
+      consumers:
+        - "complex spectral processing"
+    representation:
+      rule_ids:
+        - stft_complex_shape
+      notes: "No Hermitian symmetry reduction is possible for complex input; output has n_fft frequency bins."
+    witness:
+      inputs:
+        - "input: complex64[2, 1024], n_fft: 256, return_complex: true"
+      checks:
+        - "output shape [2, 256, 17]"
+        - "output dtype complex64"
+        - "onesided=True with complex input raises RuntimeError"
+
+combination_notes:
+  - "The same window, n_fft, hop_length, win_length, center, and normalized settings must be used for the matching istft call."
+  - "stft with return_complex=False cannot feed istft in 2.12.0+cpu; istft requires a complex tensor."
+  - "onesided=True is incompatible with complex input or a complex window."
+  - "pad_mode='reflect' requires the pad width (n_fft//2) to be smaller than the input length, otherwise padding raises RuntimeError."
+
+open_questions:
+  - "align_to_window is present in the 2.9/2.12 signature but absent from the parameter docs; in 2.12.0+cpu it produced identical output for center=False with a rectangular window, so its actual effect is unknown."
+  - "Whether the deprecated return_complex=False form is removed in a future release is not settled."

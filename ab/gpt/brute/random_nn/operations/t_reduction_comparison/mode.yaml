@@ -1,0 +1,82 @@
+operation: mode
+namespace: torch
+group: Reduction Ops
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.mode.html
+status: forward_operation
+forms:
+- id: torch.mode/dim
+  description: Returns the most frequent value and its index along a dimension.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: floating point, integer, or bool
+    rank: '>= 0'
+    shape: '[*]'
+    required: true
+  outputs:
+  - name: values
+    kind: tensor
+    dtype: same as input
+    rank: same as input with the reduced dim removed or size 1
+    shape: '[*]'
+  - name: indices
+    kind: tensor
+    dtype: int64
+    rank: same shape as values
+    shape: '[*]'
+  settings:
+    dim:
+      type: int
+      default: -1
+    keepdim:
+      type: bool
+      default: false
+    out:
+      type: tensor or tuple of tensors or null
+      default: null
+  shape_rules:
+  - Reduces exactly one dimension
+  - dim must be an int; dim=None raises
+  - keepdim=True keeps that dim with size 1
+  dtype_rules:
+  - Complex input is rejected on CPU 2.12
+  - Bool, integer, float16 and floating inputs are supported
+  - Values keep the input dtype; indices are int64
+  - Empty reduced slices raise
+  layout_rules:
+  - any strided layout accepted
+  effects:
+    alias: fresh
+    mutation: out= destination (optional)
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: other
+    gradient: differentiable
+    data_dependent: mode value, index and tie selection depend on data
+    token_mixing: sequence-wide
+  needs:
+    producers:
+    - reduced slice must be non-empty
+    consumers:
+    - values are differentiable; indices are int64 and non-differentiable
+  representation:
+    rule_ids:
+    - reduction_mode
+    notes: Encode (values, indices). Tie-breaking is not specified by the docs and must not be encoded as a fixed rule.
+  witness:
+    inputs:
+    - 'input: int64[2,3] = [[1,2,2],[3,3,1]]'
+    checks:
+    - dim=1 returns values [2, 3] and indices [2, 1]
+    - dim=1, keepdim=True returns shapes [2,1]
+    - dim=None raises
+combination_notes:
+- Tie-breaking is implementation-defined; do not depend on which repeated index is returned
+- Values are differentiable; indices are not
+- empty reduced slices raise
+- dim is required to be an int
+open_questions:
+- Docs are silent on tie-breaking; 2.12 CPU returned the last occurrence in all tested ties
+- Gradient behavior when the mode is tied is not documented
+- Complex inputs are rejected on CPU 2.12

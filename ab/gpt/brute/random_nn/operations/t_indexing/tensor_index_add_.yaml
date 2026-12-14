@@ -1,0 +1,102 @@
+operation: Tensor.index_add_
+namespace: torch
+group: Indexing, Slicing, Joining, Mutating Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.Tensor.index_add_.html
+status: forward_operation
+verified_against: torch 2.12.0+cpu CPU runtime probe; PyTorch 2.12 docs
+forms:
+- id: Tensor.index_add_/inplace
+  description: 'In-place indexed accumulation: self[index[i], ...] += alpha * source[i, ...] along dim.'
+  inputs:
+  - name: self
+    kind: tensor
+    dtype: float, integer, bool, or complex
+    rank: any
+    shape: '[...]'
+    required: true
+  - name: index
+    kind: tensor
+    dtype: int32 or int64
+    rank: 1-D
+    shape: '[N]'
+    required: true
+  - name: source
+    kind: tensor
+    dtype: same as self
+    rank: same as self
+    shape: '[..., N at dim, ...]'
+    required: true
+  outputs:
+  - name: self
+    kind: tensor_alias
+    dtype: same as self
+    rank: same as self
+    shape: '[...]'
+  settings:
+    dim:
+      type: int
+      domain: '[-rank(self), rank(self)-1]'
+    alpha:
+      type: number
+      domain: any scalar castable to self dtype
+      default: 1
+  shape_rules:
+  - index is a 1-D vector of length N; rank 2 or higher is rejected (probe)
+  - index values must be in [0, self.size(dim)-1]; negative indices are rejected (probe)
+  - 'source.size(dim) must equal N; every other source extent must equal self exactly (probe: mismatch raises)'
+  - output shape equals self shape; self is overwritten in place
+  - duplicate index values are allowed; their source slices are accumulated
+  dtype_rules:
+  - self and source must have the same dtype; alpha is cast to that dtype
+  - float32, int64, and bool verified on CPU; complex self with complex alpha verified
+  - 'index accepts int32 and int64 (docs: either int64 or int32)'
+  layout_rules:
+  - any strided layout accepted; self keeps its storage, strides, and storage offset
+  - source may be non-contiguous
+  effects:
+    alias: alias of an input (returns self)
+    mutation: in-place on self storage; returns self
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: false
+    token_mixing: sequence-wide if dim is a token axis, otherwise none
+    role_axis_change: none; dim and all axis roles are preserved
+  needs:
+    producers:
+    - self must be a non-leaf tensor when it requires grad; in-place on a grad-requiring leaf raises RuntimeError (probe)
+    - index must be integral, 1-D, and in range
+    - source must match self except on dim
+    consumers:
+    - consumers must treat the returned handle as the mutated self and must not reuse the pre-call value
+    - downstream views of self observe the mutation
+  representation:
+    rule_ids:
+    - shape_axis_index
+    - shape_index_provenance
+    - shape_alias_effect
+    notes: 'Registry entry: mutating indexed accumulation. Carry dim, index port (int32/int64, 1-D, bounds), alpha, duplicate policy=accumulate, and the self-alias effect.'
+  witness:
+    inputs:
+    - 'self: float32[3, 4] zeros'
+    - 'index: int64[2] = [0, 2]'
+    - 'source: float32[2, 4] ones'
+    - dim=0, alpha=1
+    checks:
+    - returns the same tensor object as self
+    - rows 0 and 2 gain source rows; row 1 is untouched
+    - duplicate index [0,0] adds both source rows
+    - alpha=-1 subtracts
+    - leaf self with requires_grad=true raises
+combination_notes:
+- A view of self passed to another branch is invalidated by this call; the live-alias set must be checked.
+- index_add_ followed by a read of self is a shape-preserving accumulation; it is not equivalent to index_copy_ when indices repeat.
+- If dim is the token axis, entries from different token positions are summed into the same destination position.
+- The index tensor is a data port; its values are not shape symbols and must not be used to infer output extents.
+open_questions:
+- CUDA nondeterminism for duplicate indices was not tested; only CPU was available.
+- Sparse, quantized, nested, float8, and complex-alpha corner cases beyond one complex witness were not tested.
+- Second-order gradients, vmap, and torch.compile behavior were not tested.
+- The exact error class for out-of-range int32 indices on all backends was not exhaustively checked.

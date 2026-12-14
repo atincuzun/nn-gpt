@@ -1,0 +1,87 @@
+operation: torch.linalg.matrix_power
+namespace: torch.linalg
+group: torch.linalg
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.linalg.matrix_power.html
+status: forward_operation
+
+forms:
+  - id: torch.linalg.matrix_power/default
+    description: "Integer power of each square matrix in a batch; n=0 returns the identity and negative n inverts first."
+    inputs:
+      - name: A
+        kind: tensor
+        dtype: "float16, bfloat16, float32, float64, complex64, complex128, or integer"
+        rank: ">= 2"
+        shape: "(*, m, m)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as A
+        rank: "same as A"
+        shape: "(*, m, m)"
+    settings:
+      n:
+        type: int
+        default: null
+        domain: "any integer; n=0 returns the identity; n<0 requires an invertible floating or complex matrix"
+      out:
+        type: "tensor or None"
+        default: null
+        domain: "optional destination matching A's shape"
+    shape_rules:
+      - "last two axes must be equal"
+      - "output shape equals input shape"
+      - "n=0 produces an identity matrix of the same shape and dtype"
+      - "cost grows with the number of internal matrix multiplications; no documented maximum m or n"
+    dtype_rules:
+      - "float16, bfloat16, float32, float64, complex64 and complex128 verified on CPU"
+      - "integer matrices work for n >= 0 and stay integer; n < 0 rejects integer input through inv"
+      - "bool is unsupported"
+    layout_rules:
+      - "dense strided input"
+    effects:
+      alias: fresh
+      mutation: "out= destination when out is provided; otherwise none"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: "real, complex or integer following A"
+      gradient: "differentiable for floating and complex inputs; n<0 requires an invertible A"
+      data_dependent: "n<0 success depends on invertibility; output shapes are static"
+      token_mixing: none
+    needs:
+      producers:
+        - "square matrix of a supported dtype; invertible when n < 0"
+      consumers:
+        - "any consumer of a same-shape square matrix"
+    representation:
+      rule_ids:
+        - matrix_power_square_batched
+        - matrix_power_zero_identity
+        - matrix_power_negative_inverse
+      notes: "n is a structural setting, not a runtime tensor. n=0 is the identity branch and n<0 is an inverse branch; both must be explicit in the form identity."
+    witness:
+      inputs:
+        - "A: float32[4, 3, 3]"
+        - "I: int64[2, 3, 3]"
+        - "S: float32[2, 2] singular"
+      checks:
+        - "n=0 returns the identity of A's shape and dtype"
+        - "n=3 equals A @ A @ A"
+        - "n=-2 equals inv(A) @ inv(A)"
+        - "int64 with n=2 returns int64; int64 with n=-1 raises"
+        - "a singular matrix with n=-1 raises _LinAlgError"
+        - "gradient reaches A for n=2 and n=-2"
+
+combination_notes:
+  - "Negative powers embed an inverse and therefore require the same invertibility precondition as inv."
+  - "Integer matrices cannot use negative powers; an explicit cast to a floating dtype is required first."
+  - "For large abs(n), repeated squaring can amplify overflow or rounding error; no warning is raised."
+  - "n=0 does not read A's values but still requires a square shape."
+  - "Matrix axes must lie inside one token; a sequence-axis matrix is token mixing."
+
+open_questions:
+  - "Overflow and error growth for large positive or negative n were not characterized."
+  - "The docs list floating and complex dtypes only; integer support for n >= 0 was verified on CPU but is undocumented."
+  - "Only torch 2.12.0+cpu was probed; CUDA, MPS and float8 behavior were not tested."

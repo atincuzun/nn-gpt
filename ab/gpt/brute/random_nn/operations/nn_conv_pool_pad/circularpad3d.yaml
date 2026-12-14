@@ -1,0 +1,70 @@
+operation: torch.nn.CircularPad3d
+namespace: torch.nn
+group: Padding Layers
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.nn.CircularPad3d.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.CircularPad3d/default
+    description: Pads the last three axes by wrapping them circularly.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "floating point, integer, or complex64"
+        rank: "4 or 5"
+        shape: "(C, D_in, H_in, W_in) or (N, C, D_in, H_in, W_in)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "D_out, H_out, W_out from the 6-tuple offsets"
+    settings:
+      padding:
+        type: "int or tuple[int]"
+        domain: "documented form is int or 6-tuple; each positive side must be <= its input size; negative padding crops"
+    shape_rules:
+      - "the 6-tuple is (left, right, top, bottom, front, back); an int applies to all six sides"
+      - "a positive side equal to the corresponding input size performs one full wrap; larger raises RuntimeError"
+      - "W_out = W_in + left + right; H_out = H_in + top + bottom; D_out = D_in + front + back"
+      - "negative padding crops; empty results raise RuntimeError"
+    dtype_rules:
+      - "float16, bfloat16, float32, float64, int32, int64, complex64 verified"
+    layout_rules:
+      - "any strided layout accepted; the result is a fresh dense copy"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "a tensor whose last three axes are at least as long as the corresponding positive pads"
+      consumers:
+        - "3-D conv/pool layers expecting the new sizes"
+    representation:
+      rule_ids:
+        - circularpad3d_shape
+        - pad_tuple_axis_map
+      notes: "Pads within one token only. Each axis has its own wrap limit tied to the current input size."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 8, 8, 8]"
+      checks:
+        - "CircularPad3d((1, 1, 2, 2, 3, 3)) -> float32[2, 3, 14, 12, 10]"
+        - "border slices wrap from the opposite side of each axis"
+        - "gradient reaches the input with wrapped positions accumulating gradient"
+
+combination_notes:
+  - "A fixed pad can become invalid after upstream shrink; revalidate each axis."
+  - "An int applies to all six sides and can fail on the smallest axis."
+  - "Wrapped borders change values more than zero or replication padding."
+
+open_questions:
+  - "The exact interaction of negative crops with the wrap limit is only partly verified."

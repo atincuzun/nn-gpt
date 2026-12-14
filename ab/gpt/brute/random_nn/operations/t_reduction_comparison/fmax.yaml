@@ -1,0 +1,73 @@
+operation: fmax
+namespace: torch
+group: Comparison Ops
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.fmax.html
+status: forward_operation
+forms:
+- id: torch.fmax/elementwise
+  description: Elementwise maximum that ignores a NaN on one side and propagates NaN only when both sides are NaN.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: floating point, integer, or bool
+    rank: '>= 0'
+    shape: broadcastable with other
+    required: true
+  - name: other
+    kind: tensor
+    dtype: floating point, integer, or bool
+    rank: '>= 0'
+    shape: broadcastable with input
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: promoted common dtype
+    rank: broadcast shape
+    shape: '[...]'
+  settings:
+    out:
+      type: tensor or null
+      default: null
+  shape_rules:
+  - The output is the broadcast shape of the two inputs
+  dtype_rules:
+  - Integer, bool, float16, bfloat16 and floating inputs are supported; complex is rejected
+  - If exactly one side is NaN, the non-NaN value is returned; if both are NaN, NaN is returned
+  layout_rules:
+  - any strided layout accepted
+  effects:
+    alias: fresh
+    mutation: out= destination (optional)
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: selected values depend on data; output shape is fixed
+    token_mixing: none
+  needs:
+    producers:
+    - two broadcastable tensors
+    consumers:
+    - NaN-tolerant maximum; differs from maximum
+  representation:
+    rule_ids:
+    - comparison_fmax
+    notes: Record the one-sided NaN rule explicitly; it is the only difference from maximum.
+  witness:
+    inputs:
+    - 'input: float32[2] = [1,nan]'
+    - 'other: float32[2] = [3,2]'
+    checks:
+    - returns [3, 2]
+    - both-NaN input returns NaN
+    - integer inputs stay integer
+combination_notes:
+- NaN handling differs from maximum/minimum
+- Complex input is rejected on CPU 2.12
+- Gradient in the both-NaN case was not verified
+open_questions:
+- The gradient when one or both inputs are NaN is not documented
+- Complex support on other devices was not verified
+- out= support is documented but was not separately exercised

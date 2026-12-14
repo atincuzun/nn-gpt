@@ -1,0 +1,75 @@
+operation: amin
+namespace: torch
+group: Reduction Ops
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.amin.html
+status: forward_operation
+forms:
+- id: torch.amin/dim
+  description: Returns the minimum value over the selected dimension or dimensions.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: floating point, integer, or bool
+    rank: '>= 0'
+    shape: '[*]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: same as input
+    rank: same as input with reduced dims removed or size 1
+    shape: '[*]'
+  settings:
+    dim:
+      type: int or tuple of ints
+      default: null
+    keepdim:
+      type: bool
+      default: false
+    out:
+      type: tensor or tuple of tensors or null
+      default: null
+  shape_rules:
+  - dim=None reduces all dimensions to a 0-D tensor
+  - dim=() also reduces all dimensions on 2.12 CPU
+  - keepdim=True with dim=None returns shape [1]*input.rank
+  dtype_rules:
+  - Complex input is not implemented on CPU 2.12
+  - bool, integer, float16 and bfloat16 are preserved
+  - NaN propagates if any reduced element is NaN
+  layout_rules:
+  - any strided layout accepted
+  effects:
+    alias: fresh
+    mutation: out= destination (optional)
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: selected minimum values depend on data; output shape is fixed
+    token_mixing: sequence-wide
+  needs:
+    producers:
+    - input must have at least one element in every reduced slice
+    consumers:
+    - no index output; use argmin when an index is needed
+  representation:
+    rule_ids:
+    - reduction_amin
+    notes: Same encoding as amax with minimum semantics; gradients split evenly across tied minima.
+  witness:
+    inputs:
+    - 'input: float32[2,3] = [[1,2,3],[4,5,6]]'
+    checks:
+    - amin(dim=0) returns [1, 2, 3]
+    - amin() returns 0-D 1.0
+    - input containing NaN returns NaN
+combination_notes:
+- Empty reduced slices raise; do not generate a reduction over a zero-size axis
+- Gradient is distributed evenly across all elements equal to the minimum
+- dim=() reduces all dimensions, which differs from all/any
+open_questions:
+- Docs do not state NaN propagation for amin; 2.12 CPU propagates NaN
+- Behavior of dim=() on a zero-size input was not fully verified
+- The complex restriction is a CPU runtime fact, not stated in the docs

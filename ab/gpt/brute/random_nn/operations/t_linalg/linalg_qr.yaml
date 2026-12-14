@@ -1,0 +1,226 @@
+operation: torch.linalg.qr
+namespace: torch.linalg
+group: torch.linalg
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.linalg.qr.html
+status: forward_operation
+
+forms:
+  - id: torch.linalg.qr/reduced
+    description: "Reduced QR decomposition with Q of shape (*, m, k) and R of shape (*, k, n), k = min(m, n); always differentiable."
+    inputs:
+      - name: A
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "(*, m, n)"
+        required: true
+    outputs:
+      - name: Q
+        kind: tensor
+        dtype: same as A
+        rank: "same as A's batch dimensions plus 2"
+        shape: "(*, m, k) with k = min(m, n); orthonormal columns"
+      - name: R
+        kind: tensor
+        dtype: same as A
+        rank: "same as A's batch dimensions plus 2"
+        shape: "(*, k, n); upper triangular"
+    settings:
+      mode:
+        type: str
+        default: "'reduced'"
+        domain: "'reduced' in this form"
+      out:
+        type: "tuple of two tensors or None"
+        default: null
+        domain: "optional destinations for Q and R"
+    shape_rules:
+      - "k = min(m, n)"
+      - "Q is m x k and R is k x n for every batch item"
+      - "batch dimensions are preserved exactly"
+      - "no documented maximum size; cost is O(m n k) per matrix"
+    dtype_rules:
+      - "float32, float64, complex64 and complex128 verified on CPU"
+      - "complex R has a real diagonal; Q and R keep the input dtype"
+      - "float16 and bfloat16 are rejected on CPU through geqrf"
+    layout_rules:
+      - "dense strided input"
+    effects:
+      alias: fresh
+      mutation: "out= destination when out is provided; otherwise none"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: "real for real input, complex for complex input"
+      gradient: differentiable
+      data_dependent: "values depend on A; output shapes depend only on m, n and mode"
+      token_mixing: none
+    needs:
+      producers:
+        - "any matrix of a supported floating or complex dtype"
+      consumers:
+        - "matrix multiply consumers of Q @ R; projections using Q"
+    representation:
+      rule_ids:
+        - qr_reduced_shapes
+        - qr_r_diagonal_sign_ambiguity
+        - qr_rank_deficient_warning
+      notes: "The diagonal of R is not necessarily positive, so Q and R are unique only up to column signs or phases. Reduced mode is the only always-differentiable mode."
+    witness:
+      inputs:
+        - "A: float32[2, 3, 4]"
+        - "B: float32[2, 4, 3]"
+      checks:
+        - "Q shape [2, 3, 3] and R shape [2, 3, 4]"
+        - "for wide B, Q is [2, 4, 3] and R is [2, 3, 3]"
+        - "Q @ R is close to A"
+        - "Q^T Q is close to the identity"
+        - "gradient reaches A"
+
+  - id: torch.linalg.qr/complete
+    description: "Complete QR decomposition with Q of shape (*, m, m) and R of shape (*, m, n); differentiable only when m <= n."
+    inputs:
+      - name: A
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "(*, m, n)"
+        required: true
+    outputs:
+      - name: Q
+        kind: tensor
+        dtype: same as A
+        rank: "same as A's batch dimensions plus 2"
+        shape: "(*, m, m); orthogonal or unitary"
+      - name: R
+        kind: tensor
+        dtype: same as A
+        rank: "same as A's batch dimensions plus 2"
+        shape: "(*, m, n); upper triangular"
+    settings:
+      mode:
+        type: str
+        default: "'reduced'"
+        domain: "'complete' in this form"
+      out:
+        type: "tuple of two tensors or None"
+        default: null
+        domain: "optional destinations for Q and R"
+    shape_rules:
+      - "Q is always m x m; R is m x n"
+      - "for m <= n, Q and R match the reduced shapes because k = m"
+      - "batch dimensions are preserved exactly"
+      - "cost and memory are larger than reduced mode when m > n because Q has m columns"
+    dtype_rules:
+      - "same dtype set as reduced mode"
+      - "float16 and bfloat16 rejected on CPU"
+    layout_rules:
+      - "dense strided input"
+    effects:
+      alias: fresh
+      mutation: "out= destination when out is provided; otherwise none"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: "real or complex following A"
+      gradient: "differentiable only when m <= n; backward raises RuntimeError when m > n"
+      data_dependent: "values depend on A; shapes depend on m, n and mode"
+      token_mixing: none
+    needs:
+      producers:
+        - "any matrix of a supported floating or complex dtype"
+      consumers:
+        - "consumers that need a full m x m basis"
+    representation:
+      rule_ids:
+        - qr_complete_shapes
+        - qr_complete_gradient_restriction
+      notes: "Encode complete mode as a different form because the Q shape and the autograd domain differ from reduced mode. For m > n the extra Q columns form an arbitrary basis and the decomposition is not differentiable."
+    witness:
+      inputs:
+        - "A: float32[2, 3, 4] wide"
+        - "T: float32[4, 3] tall"
+      checks:
+        - "Q shape [2, 3, 3] and R shape [2, 3, 4] for the wide input"
+        - "Q is orthogonal and Q @ R is close to A"
+        - "gradient works for the wide input"
+        - "backward for the tall input raises RuntimeError about nrows > ncols"
+
+  - id: torch.linalg.qr/r
+    description: "R-only QR mode; returns an empty Q and the reduced R without constructing Q; never differentiable."
+    inputs:
+      - name: A
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "(*, m, n)"
+        required: true
+    outputs:
+      - name: Q
+        kind: tensor
+        dtype: same as A
+        rank: "1"
+        shape: "(0,); empty tensor"
+      - name: R
+        kind: tensor
+        dtype: same as A
+        rank: "same as A's batch dimensions plus 2"
+        shape: "(*, k, n) with k = min(m, n); upper triangular"
+    settings:
+      mode:
+        type: str
+        default: "'reduced'"
+        domain: "'r' in this form"
+      out:
+        type: "tuple of two tensors or None"
+        default: null
+        domain: "optional destinations; Q must accept an empty 1-D tensor"
+    shape_rules:
+      - "k = min(m, n)"
+      - "Q is an empty 1-D tensor of shape (0,), not a shaped empty matrix"
+      - "R is k x n for every batch item"
+      - "the cost avoids forming Q but still performs the QR reduction"
+    dtype_rules:
+      - "same dtype set as reduced mode"
+      - "float16 and bfloat16 rejected on CPU"
+    layout_rules:
+      - "dense strided input"
+    effects:
+      alias: fresh
+      mutation: "out= destination when out is provided; otherwise none"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: "real or complex following A"
+      gradient: non-differentiable
+      data_dependent: "values depend on A; shapes depend on m and n"
+      token_mixing: none
+    needs:
+      producers:
+        - "any matrix of a supported floating or complex dtype"
+      consumers:
+        - "consumers that only need R and never reference Q"
+    representation:
+      rule_ids:
+        - qr_r_empty_Q
+        - qr_r_no_autograd
+      notes: "Mode 'r' is not NumPy's 'raw'. Q is present only to keep a two-element tuple and is empty; a consumer expecting Q must reject this form."
+    witness:
+      inputs:
+        - "A: float32[2, 3, 4]"
+      checks:
+        - "Q shape [0] and R shape [2, 3, 4]"
+        - "R equals the reduced-mode R"
+        - "backward raises RuntimeError asking for mode='reduced'"
+
+combination_notes:
+  - "Mode is part of the form identity because Q shapes and autograd support differ."
+  - "Q @ R reconstruction works for reduced and complete; the r form has no Q and cannot reconstruct."
+  - "The diagonal of R has arbitrary signs or phases; comparisons must be phase-insensitive."
+  - "The docs warn that rank-deficient leading columns can silently produce an incorrect QR and may break autodiff."
+  - "Matrix axes must lie inside one token; a sequence-axis matrix is token mixing."
+
+open_questions:
+  - "The documented warning for linearly dependent leading columns was not stress-tested; the magnitude of silent error is unknown."
+  - "CUDA/MPS numerics and the exact Backend selection were not tested."
+  - "Only torch 2.12.0+cpu was probed; float8 and sparse behavior were not tested."

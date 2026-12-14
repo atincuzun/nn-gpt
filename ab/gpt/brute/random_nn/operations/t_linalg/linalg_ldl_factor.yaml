@@ -1,0 +1,93 @@
+operation: torch.linalg.ldl_factor
+namespace: torch.linalg
+group: torch.linalg
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.linalg.ldl_factor.html
+status: forward_operation
+
+forms:
+  - id: torch.linalg.ldl_factor/default
+    description: "Compact LDL factorization of a symmetric or Hermitian, possibly indefinite, square matrix using the LAPACK sytrf layout."
+    inputs:
+      - name: A
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "(*, n, n)"
+        required: true
+    outputs:
+      - name: LD
+        kind: tensor
+        dtype: same as A
+        rank: "same as A"
+        shape: "(*, n, n)"
+      - name: pivots
+        kind: tensor
+        dtype: int32
+        rank: "same as batch dimensions plus 1"
+        shape: "(*, n)"
+    settings:
+      hermitian:
+        type: bool
+        default: false
+        domain: "true uses the conjugate transpose in L D L^H; for real input the flag has no effect"
+      out:
+        type: "tuple of two tensors or None"
+        default: null
+        domain: "optional destinations for LD and pivots"
+    shape_rules:
+      - "last two axes must be equal"
+      - "LD has the same shape as A; pivots has shape (*, n)"
+      - "only the lower triangular half is read in the probed build; the upper half is ignored"
+      - "no documented maximum n; cost is O(n^3) per matrix"
+    dtype_rules:
+      - "float32, float64, complex64 and complex128 verified on CPU"
+      - "for complex Hermitian input the diagonal of D is real and is stored in the real part of LD"
+      - "float16 and bfloat16 are rejected on CPU"
+      - "pivots is always int32"
+    layout_rules:
+      - "dense strided input"
+    effects:
+      alias: fresh
+      mutation: "out= destination when out is provided; otherwise none"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: "LD is real or complex following A; pivots is an index"
+      gradient: non-differentiable
+      data_dependent: "factorization values and pivot pattern depend on input values; output shapes are static"
+      token_mixing: none
+    needs:
+      producers:
+        - "symmetric or Hermitian square matrix of a supported dtype"
+      consumers:
+        - "torch.linalg.ldl_solve with the same hermitian setting"
+        - "explicit reconstruction code that understands the LAPACK sytrf compact layout"
+    representation:
+      rule_ids:
+        - ldl_factor_square_batched
+        - ldl_factor_hermitian_mode
+        - ldl_factor_compact_layout
+        - ldl_factor_no_autograd
+      notes: "LD is a compact packing of L and D, not two separate matrices. pivots is 1-indexed and may use negative entries to encode 2x2 D blocks; consumers must follow the LAPACK sytrf convention. Do not attach a gradient path."
+    witness:
+      inputs:
+        - "A: float32[3, 3] random symmetric"
+        - "C: complex64[3, 3] random Hermitian"
+      checks:
+        - "LD shape [3, 3] and pivots shape [3] with int32"
+        - "pivots are 1-indexed"
+        - "complex Hermitian LD has a real diagonal in its real part"
+        - "backward on LD raises that the derivative is not implemented"
+        - "a zero matrix raises an internal-assert RuntimeError instead of a clean linalg error"
+
+combination_notes:
+  - "ldl_solve must be called with the same hermitian flag and the same dtype."
+  - "Do not use this op where autograd is required; both ldl_factor and ldl_factor_ex have no derivative implementation."
+  - "The compact LD layout is not interchangeable with an LU or Cholesky factor even when shapes match."
+  - "For zero or singular matrices use ldl_factor_ex to get info; ldl_factor raises an internal assert on the zero matrix in the probed build."
+  - "Matrix axes must lie inside one token; a sequence-axis matrix is token mixing."
+
+open_questions:
+  - "The exact decoding of negative pivots and 2x2 D blocks was not independently verified; the docs point to LAPACK sytrf."
+  - "The zero-matrix path raised an internal assert rather than a documented error; the cause and scope are unknown."
+  - "Only torch 2.12.0+cpu was probed; CUDA, MPS and float8 behavior were not tested."

@@ -379,6 +379,38 @@ def build_parser() -> argparse.ArgumentParser:
         "(upstream pin_generation_seeds) instead of the legacy alphabetical draw, so "
         "every gate is measured on the same seed networks.",
     )
+    parser.add_argument(
+        "--gate-temperature",
+        type=float,
+        default=None,
+        help="Sampling temperature for gate proposals only (default: --temperature). "
+        "A low CV temperature makes the proposer re-emit the reference gate.",
+    )
+    from .experience import add_experience_arguments
+    from .lemur_pairs import add_lemur_pair_arguments
+
+    add_experience_arguments(parser)
+    add_lemur_pair_arguments(parser)
+    from .gate_lemur import add_gate_lemur_arguments
+
+    add_gate_lemur_arguments(parser)
+    from .gate_persist import add_gate_persist_arguments
+
+    add_gate_persist_arguments(parser)
+    parser.add_argument(
+        "--harvest-seed-file",
+        type=Path,
+        default=None,
+        help="Closed loop: before every training round, generate on the seed networks "
+        "listed in this file (NNGPT_SEED_FILE format) with the current model and harvest "
+        "successful pairs from them; the measured rounds keep using NNGPT_SEED_FILE.",
+    )
+    parser.add_argument(
+        "--harvest-test-nn",
+        type=int,
+        default=None,
+        help="Prompts per harvest round (default: --test-nn).",
+    )
     return parser
 
 

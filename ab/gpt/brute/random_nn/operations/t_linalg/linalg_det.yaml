@@ -1,0 +1,80 @@
+operation: torch.linalg.det
+namespace: torch.linalg
+group: torch.linalg
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.linalg.det.html
+status: forward_operation
+
+forms:
+  - id: torch.linalg.det/default
+    description: "Determinant of each square matrix in a batch."
+    inputs:
+      - name: A
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "(*, n, n)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as A
+        rank: "same as batch dimensions"
+        shape: "(*)"
+    settings:
+      out:
+        type: "tensor or None"
+        default: null
+        domain: "optional destination with shape (*)"
+    shape_rules:
+      - "last two axes must be equal"
+      - "output shape equals A.shape[:-2]"
+      - "a 0x0 matrix returns 1.0 in the installed build; normal sampled forms use n >= 1"
+      - "no documented maximum n; cost is O(n^3) per matrix"
+    dtype_rules:
+      - "float32, float64, complex64 and complex128 verified on CPU"
+      - "float16 and bfloat16 are rejected on CPU (lu_cpu is not implemented)"
+      - "integer and bool inputs are rejected"
+      - "complex input returns a complex determinant"
+    layout_rules:
+      - "dense strided input"
+    effects:
+      alias: fresh
+      mutation: "out= destination when out is provided; otherwise none"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: "real for real input, complex for complex input"
+      gradient: differentiable
+      data_dependent: "value depends on the entries; output shapes are static"
+      token_mixing: none
+    needs:
+      producers:
+        - "square matrix of a supported floating or complex dtype"
+      consumers:
+        - "scalar or batch-shaped real/complex consumers"
+    representation:
+      rule_ids:
+        - det_square_batched
+        - det_singular_allowed
+      notes: "A singular matrix returns zero rather than raising. For large or near-singular matrices the log-determinant form is numerically preferable."
+    witness:
+      inputs:
+        - "A: float32[4, 3, 3]"
+        - "S: float32[2, 3, 3] with one zero row"
+      checks:
+        - "output shape [4]"
+        - "det(I) is 1"
+        - "det of a singular matrix is 0 and does not raise"
+        - "complex input returns a complex scalar"
+        - "gradient reaches A"
+
+combination_notes:
+  - "The output rank is two less than the input rank; downstream elementwise ops must be shaped for the batch only."
+  - "Singularity is a value condition, not an error; a graph must not rely on an exception to detect it."
+  - "Use linalg.slogdet when the determinant magnitude may overflow or underflow."
+  - "Matrix axes must lie inside one token; a sequence-axis matrix is token mixing."
+
+open_questions:
+  - "Only torch 2.12.0+cpu was probed; CUDA, MPS, float8 and sparse behavior were not tested."
+  - "The 0x0 determinant returns 1.0 in this build but is undocumented; do not sample zero-size matrices without an explicit check."
+  - "Gradient behavior at exactly singular inputs and second-order gradients were not characterized."

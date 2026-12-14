@@ -35,6 +35,7 @@ import ast
 import hashlib
 import json
 import math
+import os
 import re
 import shutil
 from datetime import datetime, timezone
@@ -236,9 +237,19 @@ def summarize_epoch_metrics(metrics: list[dict]) -> dict:
         sum((value - mean_of_means) ** 2 for value in means) / len(means)
         if means else None
     )
+    # Yield: accuracy with every attempted-but-failed model counted as 0, per
+    # epoch, then averaged. Mean-of-means ignores how many models failed, so a
+    # gate with 1 valid model at 0.50 outranks one with 15 at 0.45.
+    yields = [
+        float(m.get("cv_accuracy_mean") or 0.0) * int(m.get("n_measured", 0)) / int(m["n_attempted"])
+        for m in metrics if int(m.get("n_attempted", 0) or 0) > 0
+    ]
+    mean_yield = sum(yields) / len(yields) if yields else None
+    use_yield = os.environ.get("NNGPT_GATE_SCORE", "") == "yield"
     return {
-        "objective": SCORE_OBJECTIVE,
-        "accuracy": mean_of_means,
+        "objective": "mean_of_epoch_yields_v1" if use_yield else SCORE_OBJECTIVE,
+        "accuracy": mean_yield if use_yield else mean_of_means,
+        "mean_of_epoch_yields": mean_yield,
         "mean_of_epoch_means": mean_of_means,
         "mean_of_epoch_bests": mean_of_bests,
         "best_epoch_mean": max(means) if means else None,
@@ -247,7 +258,7 @@ def summarize_epoch_metrics(metrics: list[dict]) -> dict:
         "n_measured": n_measured,
         "n_attempted": n_attempted,
         "success_rate": (n_measured / n_attempted) if n_attempted else None,
-        "eligible": bool(means) and n_measured > 0,
+        "eligible": (mean_yield is not None) if use_yield else (bool(means) and n_measured > 0),
     }
 
 
@@ -617,7 +628,9 @@ def find_reusable_gate(
             continue
         if summary.get("code_hash") != code_hash:
             continue
-        if summary.get("llm_version") != llm_version:
+        # The scorer identity: equal to the proposer version unless gates are
+        # scored with the proposer adapter off (then the base LLM).
+        if (summary.get("scorer_version") or summary.get("llm_version")) != llm_version:
             continue
         if protocol_hash and (summary.get("protocol") or {}).get("fingerprint") != protocol_hash:
             continue
@@ -724,6 +737,9 @@ def protocol_metadata(args: Any) -> dict:
         "test_prompt_config": getattr(args, "test_prompt_config", None),
         "gate_prompt_key": getattr(args, "gate_prompt_key", None),
         "gate_prompt_split": getattr(args, "gate_prompt_split", None),
+        "gate_scoring_adapters": getattr(args, "gate_scoring_adapters", None),
+        "gate_score_objective": getattr(args, "gate_score_objective", None),
+        "load_in_4bit": getattr(args, "load_in_4bit", None),
     }
     protocol["fingerprint"] = fingerprint(protocol)
     return protocol

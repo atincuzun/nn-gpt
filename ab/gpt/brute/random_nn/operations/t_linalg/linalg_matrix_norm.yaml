@@ -1,0 +1,102 @@
+operation: torch.linalg.matrix_norm
+namespace: torch.linalg
+group: torch.linalg
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.linalg.matrix_norm.html
+status: forward_operation
+
+forms:
+  - id: torch.linalg.matrix_norm/default
+    description: "Matrix norm over a chosen pair of axes, with the remaining axes treated as batch."
+    inputs:
+      - name: A
+        kind: tensor
+        dtype: "float16, bfloat16, float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "(*, m, n) by default"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "real dtype; if dtype= is given, that real dtype"
+        rank: "input rank minus 2, plus retained singleton axes when keepdim=true"
+        shape: "batch shape after removing dim"
+    settings:
+      ord:
+        type: "str, int, or float"
+        default: "'fro'"
+        domain: "'fro', 'nuc', inf, -inf, 1, -1, 2, -2"
+      dim:
+        type: "tuple of two ints"
+        default: "(-2, -1)"
+        domain: "two distinct valid axes"
+      keepdim:
+        type: bool
+        default: false
+        domain: "true keeps the reduced axes as size 1"
+      dtype:
+        type: "torch.dtype or None"
+        default: null
+        domain: "cast before computing; the result is the corresponding real dtype"
+      out:
+        type: "tensor or None"
+        default: null
+        domain: "optional destination matching the output"
+    shape_rules:
+      - "A must have at least two axes"
+      - "dim must contain exactly two different axes; otherwise RuntimeError"
+      - "the two selected axes are removed; keepdim=true replaces each with size 1"
+      - "ord=2, -2 and 'nuc' use singular values and dominate cost at O(m n min(m, n)) per matrix"
+      - "ord='fro', 1, -1, inf and -inf are elementwise reductions with cost O(m n) per matrix"
+    dtype_rules:
+      - "float16, bfloat16, float32, float64, complex64 and complex128 verified on CPU"
+      - "complex input returns a real output"
+      - "integer and bool inputs rejected"
+      - "dtype= casts the input before the norm; for complex input the result is the real counterpart"
+    layout_rules:
+      - "dense strided input; any axis order accepted"
+    effects:
+      alias: fresh
+      mutation: "out= destination when out is provided; otherwise none"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: "values depend on the selected matrix entries; output shapes are static"
+      token_mixing: "none when both normed axes lie inside one token; sequence-wide if either normed axis is the token axis"
+    needs:
+      producers:
+        - "tensor with at least two axes and a supported floating or complex dtype"
+      consumers:
+        - "consumers of a real tensor with the reduced batch shape"
+    representation:
+      rule_ids:
+        - matrix_norm_ord_family
+        - matrix_norm_dim_pair
+        - matrix_norm_real_output
+      notes: "The ord family selects different algorithms but the same rank-reduction contract. dim is part of the form identity because axis order changes the output batch shape and which values are reduced."
+    witness:
+      inputs:
+        - "A: float32[3, 3]"
+        - "B: float32[2, 3, 3]"
+        - "C: complex64[2, 3, 4]"
+      checks:
+        - "A with ord='fro' returns a scalar"
+        - "B with dim=(-2, -1) returns [2]"
+        - "dim=(0, 2) on B returns [3]"
+        - "keepdim=true returns [2, 1, 1]"
+        - "ord=-1 returns the minimum absolute column sum"
+        - "complex input returns a real scalar or batch"
+        - "ord=0 raises; dim=(1, 1) raises; rank 1 input raises"
+        - "gradient reaches A"
+
+combination_notes:
+  - "The reduced axes may not include the token axis for a per-token gate; otherwise token positions are combined."
+  - "ord='nuc' and 2/-2 are SVD-based and much more expensive than the elementwise norms."
+  - "The output is real even for complex input, so a complex downstream path needs an explicit cast."
+  - "dim and keepdim are part of the shape contract; changing them changes the consumer's expected rank."
+
+open_questions:
+  - "The docs describe ord=2 and -2 as singular-value norms; exact numerical agreement with svdvals was not checked for ill-conditioned matrices."
+  - "Only torch 2.12.0+cpu was probed; CUDA, MPS, float8 and sparse behavior were not tested."
+  - "Second-order gradients and torch.compile/vmap behavior were not tested."

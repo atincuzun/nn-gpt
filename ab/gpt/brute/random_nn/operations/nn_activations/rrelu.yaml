@@ -1,0 +1,142 @@
+operation: torch.nn.RReLU
+namespace: torch.nn
+group: Non-linear Activations (weighted sum, nonlinearity)
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.RReLU.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.RReLU/default
+    description: "Randomized leaky ReLU: x for x >= 0, a * x otherwise, where a is uniform on [lower, upper] in training and fixed to their midpoint in eval."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "any, including 0"
+        shape: "[*]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "same as input"
+        shape: "[*]"
+    settings:
+      lower:
+        type: float
+        default: 0.125
+      upper:
+        type: float
+        default: 0.3333333333333333
+        domain: "functional form requires lower <= upper; negative bounds are accepted"
+      inplace:
+        type: bool
+        default: false
+    shape_rules:
+      - "output shape equals input shape for every rank, including 0-dim and empty tensors"
+    dtype_rules:
+      - "float16, bfloat16, float32, float64 verified on CPU"
+      - "integer, bool, and complex inputs rejected"
+    layout_rules:
+      - "any strided layout accepted"
+      - "non-contiguous input returns a contiguous output (verified 2-D transpose)"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: "seeded random in training; none in eval"
+      mode: different in train and eval
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "any tensor producer with a supported floating dtype"
+      consumers:
+        - "consumers must tolerate mode-dependent values and training-time RNG consumption"
+    representation:
+      rule_ids:
+        - elementwise_random_slope
+        - rrelu_train_eval_slope
+      notes: "The module reads self.training; the functional form exposes training as an argument. In training each negative element receives an independent uniform slope drawn from the global torch RNG. In eval the slope is the fixed midpoint (lower + upper) / 2. No buffers or running statistics are stored."
+    witness:
+      inputs:
+        - "input: float32[4] containing negative values, module in eval mode"
+      checks:
+        - "output shape equals input shape"
+        - "negative entries are scaled by (lower + upper) / 2 in eval"
+        - "two training calls with the same manual seed produce identical outputs"
+        - "two training calls with different RNG states produce different slopes"
+        - "training and eval outputs differ for negative entries"
+
+  - id: torch.nn.RReLU/inplace
+    description: "Same randomized leaky ReLU with inplace=True; the caller's input storage is overwritten."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "any, including 0"
+        shape: "[*]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "same as input"
+        shape: "[*]"
+    settings:
+      lower:
+        type: float
+        default: 0.125
+      upper:
+        type: float
+        default: 0.3333333333333333
+      inplace:
+        type: bool
+        default: true
+    shape_rules:
+      - "output shape equals input shape"
+    dtype_rules:
+      - "same dtype rules as the default form"
+    layout_rules:
+      - "output aliases the input tensor; strides are unchanged"
+    effects:
+      alias: alias of an input
+      mutation: "in-place on input storage (caller-owned); not an out= destination"
+      state: none
+      randomness: "seeded random in training; none in eval"
+      mode: different in train and eval
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "input must be a non-leaf tensor when it requires grad"
+        - "input must not be reused by another consumer after this call"
+      consumers:
+        - "consumers must treat the returned tensor as owning the mutated storage"
+    representation:
+      rule_ids:
+        - elementwise_random_slope
+        - rrelu_train_eval_slope
+        - inplace_mutates_input
+      notes: "Mutating variant; fails on leaf tensors that require grad. Training consumes RNG exactly as the default form."
+    witness:
+      inputs:
+        - "input: float32[2, 3], requires_grad=false, module in eval mode"
+      checks:
+        - "returned tensor is the same object as input"
+        - "input values equal the RReLU result after the call"
+
+combination_notes:
+  - "RReLU changes values with training mode, so a train/eval switch changes downstream activations even with identical weights."
+  - "Training consumes the global torch RNG; ordering relative to dropout and other random ops changes reproducibility."
+  - "Inplace RReLU conflicts with residual and multi-branch reuse."
+  - "Placing RReLU after a batch normalization changes the distribution of the negative slope draws because the draws are per element, not per channel."
+
+open_questions:
+  - "CUDA, MPS, float8, and quantized behavior not tested; only a CPU build was available."
+  - "Second-order gradients and functorch/vmap/torch.compile behavior not tested."
+  - "The module does not validate lower <= upper at construction; whether validation should happen at construction or forward is undecided."
+  - "RNG stream identity across devices and generator support were not tested; the functional signature has no generator argument."

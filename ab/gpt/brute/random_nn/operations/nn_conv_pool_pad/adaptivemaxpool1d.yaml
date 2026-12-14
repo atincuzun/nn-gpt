@@ -1,0 +1,131 @@
+operation: torch.nn.AdaptiveMaxPool1d
+namespace: torch.nn
+group: Pooling layers
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.nn.AdaptiveMaxPool1d.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.AdaptiveMaxPool1d/default
+    description: Takes the maximum over each adaptive window so that the last axis becomes exactly output_size.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "floating point"
+        rank: "2 or 3"
+        shape: "(C, L_in) or (N, C, L_in)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "(C, S0) or (N, C, S0)"
+    settings:
+      output_size:
+        type: "int or tuple[int]"
+        domain: ">= 1; None is rejected; 0 returns an empty axis"
+    shape_rules:
+      - "output last axis is exactly output_size; leading axes are preserved"
+      - "each window covers floor/ceil partitions of L_in; output_size may exceed L_in"
+    dtype_rules:
+      - "float16, bfloat16, float32, float64 verified on CPU"
+      - "integer and complex inputs are rejected by adaptive_max_pool1d"
+    layout_rules:
+      - "any strided layout accepted; result is dense and fresh"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: fixed-window
+    needs:
+      producers:
+        - "a reshape of one token into (C, L_in)"
+      consumers:
+        - "flatten/reshape back to one vector per token, or a layer expecting a fixed S0"
+    representation:
+      rule_ids:
+        - adaptivemaxpool1d_shape
+      notes: "Catalog tag F: keep the length axis inside one token. Ties route the gradient to one selected position; value selection is deterministic for a given backend."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 8]"
+      checks:
+        - "AdaptiveMaxPool1d(2) -> float32[2, 3, 2]"
+        - "output is finite and gradient reaches the input"
+        - "AdaptiveMaxPool1d(1) equals max over the last axis"
+
+  - id: torch.nn.AdaptiveMaxPool1d/return_indices
+    description: Adaptive 1-D max pooling that also returns the flat input position of each maximum.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "floating point"
+        rank: "2 or 3"
+        shape: "(C, L_in) or (N, C, L_in)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "(C, S0) or (N, C, S0)"
+      - name: indices
+        kind: tensor
+        dtype: int64
+        rank: "same as output"
+        shape: "same shape as output; values are flat positions in [0, L_in)"
+    settings:
+      output_size:
+        type: "int or tuple[int]"
+        domain: ">= 1; None is rejected"
+      return_indices:
+        type: bool
+        default: true
+        domain: "fixed true for this form"
+    shape_rules:
+      - "same geometry as the default form"
+      - "indices index the flattened input inside each (N, C) slice"
+    dtype_rules:
+      - "values float16, bfloat16, float32, or float64; indices int64"
+      - "integer and complex inputs are rejected"
+    layout_rules:
+      - "any strided layout accepted; both outputs are fresh"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: "index values depend on the input values (argmax)"
+      token_mixing: fixed-window
+    needs:
+      producers:
+        - "a reshape of one token into (C, L_in)"
+      consumers:
+        - "index-consuming branches; MaxUnpool compatibility is not documented for adaptive indices"
+    representation:
+      rule_ids:
+        - adaptivemaxpool1d_indices
+      notes: "Indices are an index output, not a value output; they have no gradient. They are not guaranteed to be consumable by MaxUnpool1d."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 8]"
+      checks:
+        - "AdaptiveMaxPool1d(2, return_indices=True) returns values [2, 3, 2] and indices int64 [2, 3, 2]"
+        - "gathering the input by indices reproduces the values"
+        - "gradient reaches the input through the values"
+
+combination_notes:
+  - "Adaptive geometry differs from MaxPool geometry, so pairing these indices with MaxUnpool is not supported by the docs."
+  - "The index output must live on a non-score branch or be converted to a value before the gate output."
+
+open_questions:
+  - "MaxUnpool compatibility of adaptive max-pool indices is undocumented."
+  - "The annotation allows None but adaptive_max_pool1d rejects it."

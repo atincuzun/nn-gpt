@@ -1,0 +1,99 @@
+operation: torch.searchsorted
+namespace: torch
+group: Other Operations
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.searchsorted.html
+status: forward_operation
+
+forms:
+  - id: torch.searchsorted/default
+    description: "Finds insertion indices of values in a sorted sequence or batched sorted sequences."
+    inputs:
+      - name: sorted_sequence
+        kind: tensor
+        dtype: "real numeric; complex and bool are rejected"
+        rank: ">= 1"
+        shape: "[..., N] sorted along the innermost dimension, unless sorter is given"
+        required: true
+      - name: values
+        kind: "tensor or scalar"
+        dtype: "real numeric; may differ from sorted_sequence dtype"
+        rank: ">= 0"
+        shape: "for 1-D sorted_sequence any shape; for N-D sorted_sequence the leading dims must match"
+        required: true
+      - name: sorter
+        kind: tensor
+        dtype: "int64"
+        rank: "same as sorted_sequence"
+        shape: "same as sorted_sequence"
+        required: false
+    outputs:
+      - name: indices
+        kind: tensor
+        dtype: "int64, or int32 when out_int32=True"
+        rank: "same as values"
+        shape: "same as values"
+    settings:
+      out_int32:
+        type: bool
+        default: false
+      right:
+        type: bool
+        default: false
+      side:
+        type: "str or None"
+        default: null
+        domain: "'left' or 'right'"
+      out:
+        type: "tensor or None"
+        default: null
+      sorter:
+        type: "int64 tensor or None"
+        default: null
+    shape_rules:
+      - "output shape always equals the values shape, including a scalar value"
+      - "a 1-D sorted_sequence accepts values of any shape"
+      - "an N-D sorted_sequence requires the values leading dimensions to match its own leading dimensions"
+      - "sorter must have exactly the same size as sorted_sequence"
+    dtype_rules:
+      - "output is integer index-valued"
+      - "sorted_sequence and values may have different real dtypes; complex and bool raise NotImplementedError"
+    layout_rules:
+      - "strided; fresh output unless out= is provided"
+    effects:
+      alias: fresh
+      mutation: "none (out= destination when out is provided)"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: index
+      gradient: non-differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "monotonic sorted sequence, or an unsorted sequence with a sorter"
+      consumers:
+        - "index_select, gather, or bucket-style routing"
+    representation:
+      rule_ids:
+        - searchsorted_rule
+      notes: "right=False gives the lower bound and right=True the upper bound. side is the preferred spelling; setting side='left' with right=True raises RuntimeError. NaN and +inf return N; -inf returns 0."
+    witness:
+      inputs:
+        - "sorted_sequence: float32[5] = [1, 3, 5, 7, 9], values: float32[5] = [0, 1, 2, 9, 10]"
+      checks:
+        - "output shape [5] and dtype int64"
+        - "values [0, 0, 1, 4, 5]"
+        - "right=True gives [0, 1, 1, 5, 5]"
+        - "out_int32=True yields int32"
+        - "side='left' with right=True raises RuntimeError"
+        - "a sorter of the wrong size raises RuntimeError"
+        - "bool input raises NotImplementedError"
+
+combination_notes:
+  - "If sorter is omitted, sorted_sequence must be monotonically increasing on the innermost dimension; otherwise results are undefined."
+  - "2-D sorted sequences are batched: each row is searched independently and values must carry the same leading batch shape."
+  - "The result is index-valued and cannot be differentiated."
+
+open_questions:
+  - "Behavior for an empty innermost dimension is unverified."

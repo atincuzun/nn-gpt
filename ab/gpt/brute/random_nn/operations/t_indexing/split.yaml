@@ -1,0 +1,145 @@
+operation: split
+namespace: torch
+group: Indexing, Slicing, Joining, Mutating Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.split.html
+status: forward_operation
+verified_against: torch 2.12.0+cpu CPU runtime probe; PyTorch 2.12 docs
+forms:
+- id: torch.split/int_size
+  description: Splits input along dim into chunks of split_size, with a smaller final chunk.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: any dtype
+    rank: any
+    shape: '[...]'
+    required: true
+  outputs:
+  - name: chunks
+    kind: tensor_tuple
+    dtype: same as input
+    rank: same as input
+    shape: '[... with dim extent per chunk]'
+    count: 1 if size(dim)==0 else ceil(size(dim)/split_size)
+  settings:
+    split_size_or_sections:
+      type: int
+      domain: '> 0 unless size(dim)=0'
+    dim:
+      type: int
+      default: 0
+      domain: '[-rank(input), rank(input)-1]'
+  shape_rules:
+  - 'split_size must be positive unless the split dimension is empty (probe: 0 on a non-empty dim raises)'
+  - 'size(dim)=0 returns one zero-length chunk for any non-negative split_size (probe: split(empty, 2) -> [(0,)])'
+  - chunk sizes are split_size except the last, which gets the remainder
+  - output count is ceil(size(dim)/split_size)
+  - dim may be negative (probe)
+  - each output is a view of input
+  dtype_rules:
+  - all outputs have the input dtype
+  layout_rules:
+  - views share input storage; writes alias input
+  effects:
+    alias: view
+    mutation: none
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: false
+    token_mixing: none
+    role_axis_change: dim becomes a partition axis per output; other roles are preserved
+  needs:
+    producers:
+    - split_size must be positive unless the dimension is empty
+    consumers:
+    - consumers get multiple views sharing storage; boundaries must be retained
+  representation:
+    rule_ids:
+    - shape_split_partition
+    - shape_multi_output
+    - shape_alias_effect
+    notes: 'Registry entry: fixed-size split. Output count and extents follow ceil arithmetic; outputs are views.'
+  witness:
+    inputs:
+    - 'input: float32[7]'
+    - split_size_or_sections=3, dim=0
+    checks:
+    - outputs are [3], [3], [1]
+    - split_size=10 gives one output
+    - split_size=0 on non-empty raises
+- id: torch.split/sections
+  description: Splits input along dim into chunks with the exact sizes in a list.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: any dtype
+    rank: any
+    shape: '[...]'
+    required: true
+  outputs:
+  - name: chunks
+    kind: tensor_tuple
+    dtype: same as input
+    rank: same as input
+    shape: '[... with dim extent per section]'
+    count: len(split_size_or_sections)
+  settings:
+    split_size_or_sections:
+      type: sequence[int]
+      domain: non-negative; sum must equal size(dim)
+    dim:
+      type: int
+      default: 0
+  shape_rules:
+  - 'the section sizes must sum exactly to size(dim) (probe: mismatch raises)'
+  - zero-sized sections are allowed
+  - negative section sizes are rejected (probe)
+  - 'an empty sections list with a zero-size dim returns zero outputs (probe: torch.split(empty, []) -> ()); this zero-output case must be rejected per shape_multi_output'
+  - output count equals len(sections); each output is a view
+  dtype_rules:
+  - all outputs have the input dtype
+  layout_rules:
+  - views share input storage; writes alias input
+  effects:
+    alias: view
+    mutation: none
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: false
+    token_mixing: none
+    role_axis_change: dim becomes a partition axis per output; other roles are preserved
+  needs:
+    producers:
+    - section sum must equal size(dim); entries must be non-negative
+    consumers:
+    - consumers get multiple views; the exact partition list must be retained
+  representation:
+    rule_ids:
+    - shape_split_partition
+    - shape_multi_output
+    - shape_alias_effect
+    notes: 'Registry entry: section split. Exact sum constraint; output count equals the sections length.'
+  witness:
+    inputs:
+    - 'input: float32[7]'
+    - split_size_or_sections=[2,3,2], dim=0
+    checks:
+    - outputs are [2], [3], [2]
+    - sections [2,2] for size 7 raise
+    - a zero section is allowed
+combination_notes:
+- split returns views; mutating one chunk is visible in input and its siblings.
+- cat of the chunks restores input only when the same partition and order are used.
+- The sections form has a static output count only when the section list is static; the int form has a count derived from the extent.
+- After permute, dim refers to the new axis position.
+open_questions:
+- The output count under a symbolic int-form extent is not static; the builder needs a count proof or a concrete extent.
+- Empty-dimension behavior for split_size=0 was not fully characterized.
+- CUDA and compile behavior were not tested.
+- Sparse and quantized behavior were not tested.

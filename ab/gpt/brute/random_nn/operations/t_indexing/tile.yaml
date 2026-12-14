@@ -1,0 +1,78 @@
+operation: tile
+namespace: torch
+group: Indexing, Slicing, Joining, Mutating Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.tile.html
+status: forward_operation
+verified_against: torch 2.12.0+cpu CPU runtime probe; PyTorch 2.12 docs
+forms:
+- id: torch.tile/default
+  description: Repeats input according to a dims tuple, right-aligning dims with the input rank.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: any dtype
+    rank: any
+    shape: '[...]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: same as input
+    rank: max(input rank, len(dims))
+    shape: '[... repeated extents]'
+  settings:
+    dims:
+      type: tuple[int,...]
+      domain: non-negative repeat factors
+  shape_rules:
+  - dims is a tuple of repetition factors
+  - 'if dims has fewer entries than input rank, ones are prepended (docs; probe: dims=(2,) on a 2-D tensor repeated the last axis)'
+  - if dims has more entries, input is treated as unsqueezed at axis 0 until ranks match (docs)
+  - output extent at each aligned axis is input_extent * repetition
+  - negative repetition factors raise (probe)
+  dtype_rules:
+  - output dtype equals input dtype
+  layout_rules:
+  - 'fresh output; tile never aliases input (probe: empty dims still returns fresh storage)'
+  effects:
+    alias: fresh
+    mutation: none
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: false
+    token_mixing: none
+    role_axis_change: axes are repeated in blocks; added leading axes have tile/singleton roles and must be declared
+  needs:
+    producers:
+    - dims entries must be non-negative
+    consumers:
+    - consumers see a larger tensor; the repeated pattern is not a new semantic axis unless recorded
+  representation:
+    rule_ids:
+    - shape_axis_roles
+    - shape_alias_effect
+    notes: 'Registry entry: tile. Right-align dims with the input rank, prepend ones, and multiply extents; output is fresh.'
+  witness:
+    inputs:
+    - 'input: float32[2, 3]'
+    - dims=(2, 2)
+    - 'input: float32[2, 3]'
+    - dims=(2,)
+    checks:
+    - dims=(2,2) gives [4,6]
+    - dims=(2,) gives [2,6] on a 2-D input
+    - empty dims returns a fresh copy of the same shape
+    - negative dims raise
+combination_notes:
+- 'tile is not repeat: dims is right-aligned and prepended with ones, so a short dims tuple does not mean ''no repeat on leading axes''.'
+- The output is fresh; writes do not alias input.
+- Repeating the token axis duplicates token positions; the repeated copies are not independent tokens unless recorded.
+- Output size can grow multiplicatively; a size proof must bound the product.
+open_questions:
+- The exact behavior for dims shorter/longer than rank was probed on a few cases only.
+- CUDA, sparse, quantized, and compile behavior were not tested.
+- The interaction of tile with symbolic extents was not proven.
+- Higher-order gradients were not tested.

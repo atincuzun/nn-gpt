@@ -1,0 +1,181 @@
+operation: torch.cos
+namespace: torch
+group: Pointwise Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.cos.html
+status: forward_operation
+value_domain:
+  - No restricted real domain; nan propagates.
+index_mask:
+  - No index or mask inputs; no data-dependent indexing or masking.
+forms:
+  - id: torch.cos/tensor
+    description: Computes the elementwise cosine.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: supported dtype per dtype_rules
+        rank: '>= 0'
+        shape: any
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same dtype (float or complex), or float32 for integral/bool input
+        rank: '>= 0'
+        shape: same as input
+    settings: {}
+    shape_rules:
+      - output shape equals input shape
+      - rank 0 and empty tensors are accepted
+    dtype_rules:
+      - Integral and bool inputs promote to the default floating dtype (float32 in the probe environment).
+      - float16, bfloat16, float32 and float64 inputs preserve their dtype.
+      - complex64 and complex128 inputs preserve their dtype; complex results are accepted.
+    layout_rules:
+      - any strided CPU layout is accepted; non-contiguous inputs are handled by TensorIterator
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - producer must supply a tensor of a dtype accepted by dtype_rules
+      consumers:
+        - consumer must accept the promoted result dtype
+    representation:
+      rule_ids:
+        - cos_elementwise
+        - dtype_promotion
+        - no_index_or_mask
+      notes: Computes the elementwise cosine. No index or mask inputs; output shape and size are data-independent.
+    witness:
+      inputs:
+        - 'input: float32[2, 3]'
+      checks:
+        - output shape [2, 3]
+        - output dtype follows dtype_rules
+        - safe-domain result is finite
+        - gradient reaches input
+  - id: torch.cos/inplace
+    description: 'In-place form: computes the elementwise cosine on owned storage.'
+    inputs:
+      - name: self
+        kind: tensor
+        dtype: same dtype as input; writable
+        rank: '>= 0'
+        shape: any
+        required: true
+    outputs:
+      - name: self
+        kind: tensor
+        dtype: same as self
+        rank: '>= 0'
+        shape: same as self
+    settings: {}
+    shape_rules:
+      - self shape is unchanged
+    dtype_rules:
+      - self dtype is fixed; the computed result must be safely castable to self dtype or the call raises.
+      - Integral and bool inputs promote to the default floating dtype (float32 in the probe environment).
+      - float16, bfloat16, float32 and float64 inputs preserve their dtype.
+      - complex64 and complex128 inputs preserve their dtype; complex results are accepted.
+    layout_rules:
+      - self must be writable; the layout is preserved
+    effects:
+      alias: alias of self
+      mutation: in-place on owned storage
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - self must be graph-owned storage with no live aliases
+      consumers:
+        - no consumer may retain a stale alias of self
+    representation:
+      rule_ids:
+        - inplace_owned_storage
+        - dtype_back_cast
+        - no_index_or_mask
+      notes: Mutates only graph-owned storage; the version counter changes.
+    witness:
+      inputs:
+        - 'self: float32[2, 3]'
+      checks:
+        - self.data_ptr() is unchanged
+        - values equal the out-of-place result
+        - unsafe dtype back-cast raises
+  - id: torch.cos/out
+    description: 'out= form: computes the elementwise cosine.'
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: supported dtype per dtype_rules
+        rank: '>= 0'
+        shape: any
+        required: true
+      - name: out
+        kind: tensor
+        dtype: preallocated; dtype per dtype_rules
+        rank: '>= 0'
+        shape: result shape
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: out dtype
+        rank: '>= 0'
+        shape: same as out
+    settings: {}
+    shape_rules:
+      - out shape must equal input shape
+      - a mismatched out may be resized by 2.12
+    dtype_rules:
+      - out dtype must be safely castable from the result dtype; cross-kind casts such as float to int or bool raise.
+      - Integral and bool inputs promote to the default floating dtype (float32 in the probe environment).
+      - float16, bfloat16, float32 and float64 inputs preserve their dtype.
+      - complex64 and complex128 inputs preserve their dtype; complex results are accepted.
+    layout_rules:
+      - out must be writable; aliasing an input is not allowed
+    effects:
+      alias: alias of out
+      mutation: out= destination
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - out must be fresh or graph-owned and must not alias an input
+      consumers:
+        - consume out, not the input, as the result
+    representation:
+      rule_ids:
+        - out_destination
+        - out_no_alias
+        - no_index_or_mask
+      notes: Writes into caller-provided storage; torch 2.12 may resize a mismatched out.
+    witness:
+      inputs:
+        - 'input: float32[2, 3]'
+        - 'out: float32[2, 3]'
+      checks:
+        - out.data_ptr() is unchanged
+        - out holds the out-of-place result
+        - mismatched out dtype raises
+combination_notes:
+  - Integral or bool producers make the output float32, so a downstream in-place integer operation will reject it.
+open_questions: []

@@ -1,0 +1,88 @@
+operation: torch.nn.Fold
+namespace: torch.nn
+group: Convolution Layers
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.nn.Fold.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.Fold/default
+    description: Combines sliding local blocks into a larger 2-D map by summing values from all overlapping blocks.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "floating point or complex64"
+        rank: "2 or 3"
+        shape: "(C*kH*kW, L) or (N, C*kH*kW, L)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "input rank + 1"
+        shape: "(C, H_out, W_out) or (N, C, H_out, W_out)"
+    settings:
+      output_size:
+        type: "int or tuple[int, int]"
+        domain: "> 0; int is treated as a square (v, v); a tuple must have exactly 2 entries"
+      kernel_size:
+        type: "int or tuple[int, int]"
+        domain: ">= 1; a tuple must have exactly 2 entries"
+      dilation:
+        type: "int or tuple[int, int]"
+        default: 1
+        domain: ">= 1"
+      padding:
+        type: "int or tuple[int, int]"
+        default: 0
+        domain: ">= 0; negative padding is rejected"
+      stride:
+        type: "int or tuple[int, int]"
+        default: 1
+        domain: ">= 1"
+    shape_rules:
+      - "output spatial shape is exactly output_size; int output_size becomes (v, v)"
+      - "L must equal prod_d floor((output_size[d] + 2*padding[d] - dilation[d]*(kernel_size[d]-1) - 1)/stride[d]) + 1"
+      - "input dimension 1 must equal C * kH * kW for an integer C >= 1"
+      - "input last dimension must equal the computed L exactly; any mismatch raises RuntimeError"
+      - "output rank is 3 for unbatched input and 4 for batched input; only 2-D output maps are supported"
+    dtype_rules:
+      - "float16, bfloat16, float32, float64 verified on CPU; complex64 verified"
+      - "integer input is rejected"
+    layout_rules:
+      - "strided input accepted; the result is a dense fresh tensor"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: fixed-window
+    needs:
+      producers:
+        - "Unfold with identical kernel_size, dilation, padding, and stride"
+      consumers:
+        - "operations that accept a channel-first 2-D map"
+    representation:
+      rule_ids:
+        - fold_shape
+        - fold_unfold_pair
+      notes: "Catalog tag F: the output map must live inside one token. Overlapping blocks are summed; keep the exact geometry as a required contract with the producer."
+    witness:
+      inputs:
+        - "input: float32[2, 27, 4]"
+      checks:
+        - "Fold((6, 6), 3, stride=3) -> float32[2, 3, 6, 6]"
+        - "output is finite and gradient reaches the input"
+        - "Fold((4, 4), 2, stride=1) on ones returns overlap counts [[1, 2, 2, 1], [2, 4, 4, 2], [2, 4, 4, 2], [1, 2, 2, 1]]"
+
+combination_notes:
+  - "Fold(Unfold(x)) equals divisor * x for matched parameters; with overlapping blocks the pair is not an inverse."
+  - "A mismatch in any geometry setting or in L is a hard RuntimeError, so the producer must be pinned."
+  - "The output C is inferred from input dimension 1 and kernel size; it is not a constructor setting."
+
+open_questions:
+  - "The 2.9 docs say only 4-D tensors (batched image-like) are supported, while 2.12 also accepts a 2-D patches input and returns a 3-D output; the intended scope of the unbatched form is undocumented."
+  - "The module docstring describes arbitrary spatial dimensions, but 2.12 accepts only 2-D spatial maps."

@@ -1,0 +1,72 @@
+operation: torch.einsum
+namespace: torch
+group: Other Operations
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.einsum.html
+status: forward_operation
+
+forms:
+  - id: torch.einsum/equation
+    description: "Evaluates an Einstein-summation expression over one or more operands."
+    inputs:
+      - name: operands
+        kind: "tensor sequence"
+        dtype: "numeric, bool, or complex; dtypes promote"
+        rank: ">= 0"
+        shape: "must match the equation subscripts"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "promoted dtype; integral and bool promote to int64"
+        rank: "number of output subscripts"
+        shape: "determined by the output subscripts"
+    settings:
+      equation:
+        type: str
+        domain: "valid einsum subscripts with optional ellipsis"
+    shape_rules:
+      - "labels appearing in the output are free axes; labels only in inputs are summed"
+      - "repeated labels within one operand take a diagonal"
+      - "ellipsis broadcasts the leading dimensions of all operands"
+      - "every output label must appear in some input; otherwise RuntimeError"
+      - "equal labels across operands must have compatible sizes (equal or broadcastable)"
+    dtype_rules:
+      - "mixed real dtypes promote to the common dtype"
+      - "all-integral and bool inputs produce int64"
+      - "complex inputs are supported"
+    layout_rules:
+      - "a fresh tensor is returned, except pure permutation, identity, or repeated-label diagonal equations which return views"
+    effects:
+      alias: "fresh, except pure permutation/identity/diagonal equations return a view"
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: "sequence-wide; depends on which axes are contracted"
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - einsum_equation
+      notes: "The equation is the complete shape contract. Verified view cases in 2.12.0+cpu: 'ij->ij', 'ij->ji', and 'ii->i'. The sublist form torch.einsum(a, [0, 1], b, [1, 2], [0, 2]) is equivalent."
+    witness:
+      inputs:
+        - "operands: float32[2, 3], float32[3, 4], equation: 'ij,jk->ik'"
+      checks:
+        - "output shape [2, 4]"
+        - "matches torch.matmul"
+        - "equation 'ij->ji' returns a view"
+        - "equation 'ij->k' raises RuntimeError"
+        - "int64 operands produce an int64 output"
+
+combination_notes:
+  - "Output axes can reorder, reduce, or introduce diagonals; downstream shape rules must be derived from the equation rather than the input ranks."
+  - "A view result from a pure permutation shares storage with an operand, so in-place downstream ops can write back into it."
+  - "Contractions over a token axis create sequence-wide dependence."
+
+open_questions:
+  - "Whether a future PyTorch release exposes a contraction-path/optimize argument is unverified; 2.12.0+cpu has only the equation and sublist forms."

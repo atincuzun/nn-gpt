@@ -1,0 +1,80 @@
+operation: std
+namespace: torch
+group: Reduction Ops
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.std.html
+status: forward_operation
+forms:
+- id: torch.std/dim
+  description: Returns the sample standard deviation with the given correction over the selected dimensions.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: floating point or complex
+    rank: '>= 0'
+    shape: '[*]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: same floating dtype for real input; real dtype for complex input
+    rank: same as input with reduced dims removed or size 1
+    shape: '[*]'
+  settings:
+    dim:
+      type: int or tuple of ints
+      default: null
+    correction:
+      type: int
+      default: 1
+    keepdim:
+      type: bool
+      default: false
+    out:
+      type: tensor or tuple of tensors or null
+      default: null
+  shape_rules:
+  - dim=None reduces all dimensions to 0-D
+  - keepdim=True without dim is accepted on 2.12 CPU and returns shape [1]*input.rank
+  - keepdim=True with a dim keeps that dim with size 1
+  dtype_rules:
+  - Input must be floating point or complex; bool and integer inputs are rejected
+  - Complex input produces a real result
+  - float16 and bfloat16 are preserved
+  - Empty and single-element reductions return NaN; correction >= N returns Inf with a warning
+  layout_rules:
+  - any strided layout accepted
+  effects:
+    alias: fresh
+    mutation: out= destination (optional)
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: standard deviation depends on data; output shape is fixed
+    token_mixing: sequence-wide
+  needs:
+    producers:
+    - input must be floating point or complex
+    consumers:
+    - keepdim output broadcasts against the input
+  representation:
+    rule_ids:
+    - reduction_std
+    notes: Record correction (not the old unbiased flag), the NaN/Inf edge cases and the complex-to-real output.
+  witness:
+    inputs:
+    - 'input: float32[3] = [1,2,3]'
+    checks:
+    - std() returns 0-D 1.0
+    - std(correction=0) returns 0.8165
+    - single-element input returns NaN
+combination_notes:
+- correction is an integer, not the removed boolean unbiased flag
+- Integer and bool inputs must be cast first
+- Empty and single-element reductions return NaN
+- complex input produces a real output
+open_questions:
+- Exact behavior when correction is negative or non-integer is not documented
+- keepdim-without-dim behavior is not documented
+- NaN propagation and complex behavior on non-CPU devices were not verified

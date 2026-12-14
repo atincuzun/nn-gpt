@@ -1,0 +1,175 @@
+operation: torch.nn.Bilinear
+namespace: torch.nn
+group: Linear Layers
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.Bilinear.html
+status: forward_operation
+
+lazy_form:
+  status: none
+  module: null
+  reason: "No torch.nn.LazyBilinear exists in torch 2.12.0+cpu."
+
+forms:
+  - id: torch.nn.Bilinear/batched
+    description: "Two-input bilinear map y = x1^T A x2 + b, applied to every matching leading index tuple."
+    inputs:
+      - name: input1
+        kind: tensor
+        dtype: float
+        rank: ">= 2"
+        shape: "[..., in1_features]"
+        required: true
+      - name: input2
+        kind: tensor
+        dtype: float
+        rank: ">= 2"
+        shape: "[..., in2_features]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as inputs
+        rank: "same as inputs"
+        shape: "[..., out_features]"
+    settings:
+      in1_features:
+        type: int
+        domain: ">= 1"
+      in2_features:
+        type: int
+        domain: ">= 1"
+      out_features:
+        type: int
+        domain: ">= 1"
+      bias:
+        type: bool
+        default: true
+    shape_rules:
+      - "last axis of input1 equals in1_features; last axis of input2 equals in2_features"
+      - "input1 and input2 must have the same rank"
+      - "all leading axes of input1 and input2 must match exactly; broadcasting is rejected"
+      - "output last axis equals out_features; leading axes equal both input leading axes"
+    dtype_rules:
+      - "float16, bfloat16, float32 and float64 accepted on CPU"
+      - "both inputs and all parameters must share a floating dtype"
+      - "complex parameters fail in autograd because _trilinear has no complex backward"
+    layout_rules:
+      - "any strided layout accepted"
+    effects:
+      alias: fresh
+      mutation: none
+      state:
+        - "weight of shape (out_features, in1_features, in2_features)"
+        - "bias of shape (out_features) when bias=true"
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "two tensors with identical leading axes and last axes in1_features and in2_features"
+      consumers:
+        - "any consumer accepting last axis out_features"
+    representation:
+      rule_ids:
+        - bilinear_two_input_last_axis
+        - bilinear_weight_shape
+      notes: "Bind all three feature counts at construction. This is the two-input gate form: both inputs must come from the same token and share every leading index."
+    witness:
+      inputs:
+        - "input1: float32[2, 6, 4]"
+        - "input2: float32[2, 6, 5]"
+        - "module: torch.nn.Bilinear(4, 5, 3)"
+      checks:
+        - "output shape [2, 6, 3]"
+        - "finite output"
+        - "gradient reaches both inputs, weight and bias"
+        - "mismatched leading size raises RuntimeError; broadcasting [2,6,4] with [2,1,5] is rejected"
+
+  - id: torch.nn.Bilinear/single
+    description: "Two-input bilinear map on two per-token vectors, producing one out_features vector."
+    inputs:
+      - name: input1
+        kind: tensor
+        dtype: float
+        rank: "1"
+        shape: "[in1_features]"
+        required: true
+      - name: input2
+        kind: tensor
+        dtype: float
+        rank: "1"
+        shape: "[in2_features]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as inputs
+        rank: "1"
+        shape: "[out_features]"
+    settings:
+      in1_features:
+        type: int
+        domain: ">= 1"
+      in2_features:
+        type: int
+        domain: ">= 1"
+      out_features:
+        type: int
+        domain: ">= 1"
+      bias:
+        type: bool
+        default: true
+    shape_rules:
+      - "input1 length equals in1_features; input2 length equals in2_features"
+      - "both inputs must be rank 1; mixing a rank-1 and rank-2 input is rejected"
+      - "output length equals out_features"
+    dtype_rules:
+      - "same as the batched form"
+    layout_rules:
+      - "rank-1 strided tensors"
+    effects:
+      alias: fresh
+      mutation: none
+      state:
+        - "weight of shape (out_features, in1_features, in2_features)"
+        - "bias of shape (out_features) when bias=true"
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "two per-token vectors of lengths in1_features and in2_features"
+      consumers:
+        - "consumers of a per-token vector of length out_features"
+    representation:
+      rule_ids:
+        - bilinear_two_input_last_axis
+        - bilinear_single_vector
+      notes: "Rank-1 specialization of the batched form; this is the preferred per-token wiring form."
+    witness:
+      inputs:
+        - "input1: float32[4]"
+        - "input2: float32[5]"
+        - "module: torch.nn.Bilinear(4, 5, 3)"
+      checks:
+        - "output shape [3]"
+        - "output equals the batched result for the same vectors"
+        - "gradient reaches both inputs, weight and bias"
+
+combination_notes:
+  - "Both branches feeding Bilinear must carry the same leading shape; a per-token branch and a batch-wide branch cannot be combined without explicit expansion."
+  - "No broadcasting of leading axes is supported, unlike ordinary binary arithmetic."
+  - "The two inputs are combined multiplicatively through the weight, so a consumer must not assume Bilinear is a simple sum of two Linear outputs."
+  - "Bilinear has no functional counterpart in the catalog headings; use the module-owned parameters."
+  - "The weight is a three-way tensor; parameter-count checks must use out_features * in1_features * in2_features."
+
+open_questions:
+  - "The 2.12 docs do not state supported dtypes; float16, bfloat16, float32 and float64 were verified, integer inputs were rejected, and complex parameters failed in autograd."
+  - "Leading-axis equality is documented as 'should be the same' and exact equality was verified; no partial or zero-size leading-axis case was tested."
+  - "CUDA, MPS, float8 and torch.compile behavior not tested; only torch 2.12.0+cpu was available."

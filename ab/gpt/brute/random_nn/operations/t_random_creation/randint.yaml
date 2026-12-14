@@ -1,0 +1,165 @@
+operation: torch.randint
+namespace: torch
+group: Random sampling
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.randint.html
+status: forward_operation
+
+forms:
+  - id: torch.randint/default
+    description: "Returns a tensor of the requested size filled with discrete uniform integer samples in [low, high)."
+    inputs: []
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "integer or floating; default int64"
+        rank: "len(size)"
+        shape: "size"
+    settings:
+      low:
+        type: int
+        default: 0
+      high:
+        type: int
+        required: true
+        domain: "> low"
+      size:
+        type: "tuple of ints"
+        required: true
+      generator:
+        type: torch.Generator
+        default: "None (global default generator)"
+        requirement: "use an explicitly seeded generator; otherwise the global RNG state is consumed"
+      dtype:
+        type: torch.dtype
+        default: "None (int64, not the global default float dtype)"
+      layout:
+        type: torch.layout
+        default: torch.strided
+      device:
+        type: torch.device
+        default: "None (current default device)"
+      requires_grad:
+        type: bool
+        default: false
+      in_place_form:
+        value: "torch.Tensor.random_ with from/to is the closest in-place catalog form"
+      like_form:
+        value: torch.randint_like
+    shape_rules:
+      - "output shape equals size"
+      - "sampled values are in [low, high - 1]"
+    dtype_rules:
+      - "default dtype is int64"
+      - "supported explicit dtypes are int8, uint8, int16, int32, int64, float16, bfloat16, float32, and float64"
+      - "float dtypes store integer-valued floats"
+      - "bool dtype is rejected"
+    layout_rules:
+      - "strided CPU tensor verified; other layouts and devices unverified"
+    effects:
+      alias: fresh
+      mutation: none
+      state: "generator state"
+      randomness: "seeded random"
+      mode: invariant
+      value_semantics: other
+      gradient: non-differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers:
+        - "downstream consumers of the integer samples"
+    representation:
+      rule_ids:
+        - random_seeded_factory
+        - discrete_uniform_bounded
+      notes: "No tensor inputs. Record the seeded generator, low, high, size, and dtype. The default int64 dtype is independent of the global default float dtype."
+    witness:
+      inputs:
+        - "low: 0"
+        - "high: 10"
+        - "size: [2, 3]"
+        - "generator: manual_seed(0)"
+      checks:
+        - "output shape is [2, 3] and dtype is int64"
+        - "all values are in [0, 9]"
+        - "same generator seed reproduces identical values"
+        - "low >= high raises"
+        - "bool dtype raises"
+        - "float32 dtype produces integer-valued floats"
+
+  - id: torch.randint/out
+    description: "Writes discrete uniform integer samples into a caller-provided output tensor."
+    inputs:
+      - name: out
+        kind: tensor
+        dtype: "integer or floating"
+        rank: "len(size)"
+        shape: "size"
+        required: true
+    outputs:
+      - name: out
+        kind: tensor
+        dtype: "same as out"
+        rank: "same as out"
+        shape: "same as out"
+    settings:
+      low:
+        type: int
+        default: 0
+      high:
+        type: int
+        required: true
+        domain: "> low"
+      size:
+        type: "tuple of ints"
+        required: true
+      generator:
+        type: torch.Generator
+        default: "None (global default generator)"
+        requirement: "use an explicitly seeded generator; otherwise the global RNG state is consumed"
+    shape_rules:
+      - "out shape must equal size"
+    dtype_rules:
+      - "out may be any supported integer or floating dtype; bool is rejected"
+    layout_rules:
+      - "strided CPU tensor verified; other layouts and devices unverified"
+    effects:
+      alias: "alias of an input"
+      mutation: "out= destination"
+      state: "generator state"
+      randomness: "seeded random"
+      mode: invariant
+      value_semantics: other
+      gradient: non-differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "distinct out tensor"
+      consumers:
+        - "consumers of out must be ordered after the write"
+    representation:
+      rule_ids:
+        - random_seeded_out
+        - discrete_uniform_bounded
+      notes: "Out-destination form. Reject out aliasing any live tensor."
+    witness:
+      inputs:
+        - "out: int32[3] zeros"
+        - "low: 0"
+        - "high: 10"
+        - "size: [3]"
+        - "generator: manual_seed(0)"
+      checks:
+        - "returns the supplied out object with dtype int32"
+        - "all values are in [0, 9]"
+        - "same generator seed reproduces identical values"
+
+combination_notes:
+  - "Use an explicit generator; do not rely on global RNG consumption order."
+  - "Reject out aliasing any live tensor."
+  - "The value range must satisfy low < high before the node is accepted."
+
+open_questions:
+  - "Exact CUDA and non-strided behavior is unverified on the installed torch 2.12.0+cpu build."

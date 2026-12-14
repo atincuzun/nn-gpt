@@ -1,0 +1,57 @@
+operation: softmax
+namespace: torch.nn.functional
+group: Non-linear activation functions
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.functional.softmax.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.functional.softmax/default
+    description: "Softmax over one axis: exp(x_i) / sum_j exp(x_j) along dim."
+    inputs:
+      - {name: input, kind: tensor, dtype: "float16, bfloat16, float32, float64", rank: ">= 0", shape: "[...]", required: true}
+    outputs:
+      - {name: output, kind: tensor, dtype: "same as input, or settings.dtype when specified", rank: "same as input", shape: "[...]"}
+    settings:
+      dim: {type: int, default: null, domain: "valid axis of input; explicit value required"}
+      dtype: {type: dtype, default: null, domain: "optional floating dtype"}
+    shape_rules:
+      - "output shape equals input shape"
+      - "dim must satisfy -rank <= dim < rank; rank 0 accepts dim 0 or -1"
+      - "every slice along dim is normalized to sum to 1"
+    dtype_rules:
+      - "CPU 2.12.0 supports float16, bfloat16, float32, float64"
+      - "integer, bool, and complex inputs are rejected"
+      - "dtype, when given, casts the input before the computation and sets the output dtype"
+    layout_rules:
+      - "any strided layout accepted; output strides are not guaranteed to match the input (3D/4D output is contiguous in verification)"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: "each output value depends on all values along dim"
+      token_mixing: "none when dim is a feature axis; sequence-wide when dim is the token axis"
+    needs:
+      producers: []
+      consumers:
+        - "consumer must accept the same shape; use log_softmax before NLLLoss"
+    representation:
+      rule_ids: [f_activations_norm.softmax.axis_normalization]
+      notes: "Require an explicit dim in the registry. dim=None still works in 2.12 but emits an implicit-dimension deprecation warning; the implicit mapping is 0 for rank 0, 1, and 3, otherwise 1. No in-place argument exists."
+    witness:
+      inputs: ["input: float32[2, 3] = [[1.0, 2.0, 3.0], [1.0, 1.0, 1.0]]"]
+      checks:
+        - "output shape [2, 3] and dtype float32"
+        - "output sums to 1 along dim=1 for every row"
+        - "dtype=float64 yields float64 output"
+        - "gradient reaches input"
+
+combination_notes:
+  - "dim is positional to the input rank; an upstream reshape or transpose invalidates a previously chosen dim."
+  - "Do not feed softmax directly to NLLLoss; use log_softmax."
+open_questions:
+  - "The dim=None implicit mapping is deprecated and may be removed or changed in a future release."
+  - "Device support beyond CPU was not verified."

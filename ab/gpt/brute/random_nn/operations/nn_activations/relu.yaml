@@ -1,0 +1,129 @@
+operation: torch.nn.ReLU
+namespace: torch.nn
+group: Non-linear Activations (weighted sum, nonlinearity)
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.ReLU.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.ReLU/default
+    description: "Element-wise rectified linear unit: max(0, x)."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float or integer
+        rank: "any, including 0"
+        shape: "[*]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "same as input"
+        shape: "[*]"
+    settings:
+      inplace:
+        type: bool
+        default: false
+    shape_rules:
+      - "output shape equals input shape for every rank, including 0-dim and empty tensors"
+    dtype_rules:
+      - "float16, bfloat16, float32, float64 verified on CPU"
+      - "integer input passes through with the same integer dtype"
+      - "bool input rejected (RuntimeError); complex input rejected (NotImplementedError)"
+    layout_rules:
+      - "any strided layout accepted"
+      - "non-contiguous input returns a non-contiguous output with the same strides (verified 2-D transpose)"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "any tensor producer with a supported real dtype"
+      consumers:
+        - "any consumer accepting the same shape and dtype"
+    representation:
+      rule_ids:
+        - elementwise_unary_same_shape
+        - relu_zero_clamp
+      notes: "Unary elementwise op with only an inplace flag. Autograd chooses gradient 0 at x=0 (verified). Integer pass-through preserves the integer dtype, so this is not a float-only op."
+    witness:
+      inputs:
+        - "input: [-2, 0, 2] float32"
+      checks:
+        - "output is [0, 0, 2]"
+        - "output shape equals input shape"
+        - "gradient is 0 at x<=0 and 1 at x>0"
+        - "integer input keeps its integer dtype"
+        - "bool input raises RuntimeError"
+
+  - id: torch.nn.ReLU/inplace
+    description: "Same rectification with inplace=True; the caller's input storage is overwritten."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float or integer
+        rank: "any, including 0"
+        shape: "[*]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: "same as input"
+        shape: "[*]"
+    settings:
+      inplace:
+        type: bool
+        default: true
+    shape_rules:
+      - "output shape equals input shape"
+    dtype_rules:
+      - "same dtype rules as the default form"
+    layout_rules:
+      - "output aliases the input tensor; strides are unchanged"
+    effects:
+      alias: alias of an input
+      mutation: "in-place on input storage (caller-owned); not an out= destination"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "input must be a non-leaf tensor when it requires grad"
+        - "input must not be reused by another consumer after this call"
+      consumers:
+        - "consumers must treat the returned tensor as owning the mutated storage"
+    representation:
+      rule_ids:
+        - elementwise_unary_same_shape
+        - inplace_mutates_input
+      notes: "Mutating variant; fails on leaf tensors that require grad (verified)."
+    witness:
+      inputs:
+        - "input: float32[2, 3], requires_grad=false"
+      checks:
+        - "returned tensor is the same object as input"
+        - "input values equal the ReLU result after the call"
+
+combination_notes:
+  - "ReLU is shape-preserving and idempotent: ReLU(ReLU(x)) equals ReLU(x)."
+  - "Composing ReLU with Hardtanh or ReLU6 intersects the intervals; ReLU followed by ReLU6 equals ReLU6."
+  - "Integer pass-through means a downstream float-only consumer needs an explicit cast."
+  - "Inplace ReLU conflicts with residual and multi-branch reuse."
+  - "Dead ReLU units have zero gradient; stacking with other zero-gradient regions can block learning."
+
+open_questions:
+  - "CUDA, MPS, float8, and quantized behavior not tested; only a CPU build was available."
+  - "Second-order gradients and functorch/vmap/torch.compile behavior not tested."
+  - "Integer behavior at the dtype extremes and saturation behavior were not tested."

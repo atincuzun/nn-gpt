@@ -1,0 +1,106 @@
+operation: torch.nn.Conv3d
+namespace: torch.nn
+group: Convolution Layers
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.nn.Conv3d.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.Conv3d/default
+    description: Cross-correlates 3-D input patches with learned filters and adds an optional per-channel bias.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "floating point; complex64 with complex parameters (experimental)"
+        rank: "4 or 5"
+        shape: "(C_in, D_in, H_in, W_in) or (N, C_in, D_in, H_in, W_in)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "(C_out, D_out, H_out, W_out) or (N, C_out, D_out, H_out, W_out)"
+    settings:
+      in_channels:
+        type: int
+        domain: ">= 1; must equal the input channel size"
+      out_channels:
+        type: int
+        domain: ">= 1; must be divisible by groups"
+      kernel_size:
+        type: "int or tuple[int, int, int]"
+        domain: ">= 1"
+      stride:
+        type: "int or tuple[int, int, int]"
+        default: 1
+        domain: ">= 1"
+      padding:
+        type: "int, tuple[int, int, int], or str"
+        default: 0
+        domain: ">= 0 per side; 'same' or 'valid'; 'same' requires stride 1"
+      dilation:
+        type: "int or tuple[int, int, int]"
+        default: 1
+        domain: ">= 1"
+      groups:
+        type: int
+        default: 1
+        domain: ">= 1; divides in_channels and out_channels"
+      bias:
+        type: bool
+        default: true
+      padding_mode:
+        type: str
+        default: zeros
+        domain: "zeros, reflect, replicate, or circular; all four verified on CPU in 2.12"
+    shape_rules:
+      - "D_out = floor((D_in + 2*padding[0] - dilation[0]*(kernel_size[0]-1) - 1)/stride[0]) + 1; H_out and W_out use indices 1 and 2"
+      - "padding='valid': same formula with padding 0"
+      - "padding='same': all three spatial outputs equal their inputs; stride must be 1"
+      - "weight shape [out_channels, in_channels//groups, kD, kH, kW]; bias shape [out_channels]"
+      - "reflect padding requires each positive pad < the corresponding input size; circular requires <=; replicate has no upper bound"
+      - "unbatched (C_in, D_in, H_in, W_in) input is accepted"
+    dtype_rules:
+      - "input and parameters must have the same dtype"
+      - "float16, bfloat16, float32, float64 verified on CPU; complex64 verified with complex parameters (experimental)"
+      - "integer input is rejected"
+    layout_rules:
+      - "any strided layout accepted; channels_last_3d is accepted"
+    effects:
+      alias: fresh
+      mutation: none
+      state:
+        - weight
+        - bias
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: fixed-window
+    needs:
+      producers:
+        - "view/reshape that maps one token vector to (C_in, D_in, H_in, W_in) inside the same token"
+      consumers:
+        - "operations that accept channel-first 3-D maps; flatten back to one vector per token"
+    representation:
+      rule_ids:
+        - conv3d_shape
+        - convnd_parameters
+        - conv_padding_modes
+      notes: "Catalog tag F: allowed only when all three spatial axes stay inside one token. Record kernel, stride, padding, dilation, groups, bias, and padding_mode; all three output sizes replace the input sizes downstream."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 12, 12, 12]"
+      checks:
+        - "Conv3d(3, 4, 3, stride=2, padding=1) -> float32[2, 4, 6, 6, 6]"
+        - "output is finite and gradient reaches weight and bias"
+        - "padding_mode='reflect' with padding=1 returns [2, 4, 12, 12, 12]"
+
+combination_notes:
+  - "All three spatial axes can change; volume growth is cubic, so boundedness must be checked by the generator."
+  - "Non-zero padding modes are accepted for Conv3d in 2.12 even though older guidance treated Conv3d as zeros-only; the padding-mode pad limits still apply."
+  - "'same' padding is rejected with stride > 1."
+
+open_questions:
+  - "The 2.9 documentation signature lists all padding modes but does not state Conv3d support explicitly; behavior was verified on 2.12 CPU only."

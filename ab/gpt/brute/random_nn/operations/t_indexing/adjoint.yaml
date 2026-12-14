@@ -1,0 +1,72 @@
+operation: adjoint
+namespace: torch
+group: Indexing, Slicing, Joining, Mutating Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.adjoint.html
+status: forward_operation
+verified_against: torch 2.12.0+cpu CPU runtime probe; PyTorch 2.12 docs
+forms:
+- id: torch.adjoint/default
+  description: Returns a view with the last two dimensions transposed and, for complex input, the conjugate bit flipped.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: any dtype; complex has lazy conjugation
+    rank: '>= 2'
+    shape: '[..., d1, d2]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor_view
+    dtype: same as input
+    rank: same as input
+    shape: '[..., d2, d1]'
+  settings: {}
+  shape_rules:
+  - input must be at least 2-D; 1-D raises (probe)
+  - output swaps the last two dimensions; batches and leading axes are unchanged
+  - for real input the result is a plain transpose; for complex input it carries a conj bit
+  dtype_rules:
+  - output dtype equals input dtype
+  - 'real input: is_conj() is false; complex input: is_conj() is true (probe)'
+  layout_rules:
+  - output is a view with permuted strides; no copy is made
+  effects:
+    alias: view
+    mutation: none
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: complex
+    gradient: differentiable
+    data_dependent: false
+    token_mixing: none
+    role_axis_change: the last two axis roles are swapped; leading axes keep their roles; conjugation changes value semantics
+  needs:
+    producers:
+    - input rank >= 2
+    - complex input remains lazily conjugated until resolved
+    consumers:
+    - consumers must support a conj-bit view or call resolve_conj before operations that cannot consume it
+  representation:
+    rule_ids:
+    - shape_permutation
+    - shape_alias_effect
+    notes: 'Registry entry: adjoint view. Record last-two-axis swap and lazy conjugation for complex dtype.'
+  witness:
+    inputs:
+    - 'input: float32[2, 3]'
+    - 'input: complex64[2, 3]'
+    checks:
+    - real output shape is [3, 2] and equals transpose(-2,-1)
+    - complex output has is_conj()=true
+    - 1-D input raises
+combination_notes:
+- adjoint equals transpose(-2,-1).conj() for complex and transpose(-2,-1) for real (docs).
+- The conj bit is lazy; a consumer that ignores it reads the unconjugated values via some kernels.
+- adjoint is a view; writes through it affect input unless the conj bit makes it read-only.
+- After a reshape/permute the last-two-axis meaning must be re-derived from the role map.
+open_questions:
+- Complex conjugation and writeability behavior beyond one witness were not tested.
+- Whether the returned complex view is writeable in 2.12 was not probed.
+- Sparse, quantized, and CUDA behavior were not tested.
+- Higher-order gradients through lazy conj were not tested.

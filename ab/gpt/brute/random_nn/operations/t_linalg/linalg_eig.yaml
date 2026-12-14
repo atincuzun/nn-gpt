@@ -1,0 +1,87 @@
+operation: torch.linalg.eig
+namespace: torch.linalg
+group: torch.linalg
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.linalg.eig.html
+status: forward_operation
+
+forms:
+  - id: torch.linalg.eig/default
+    description: "Eigenvalue decomposition A = V diag(L) V^-1 of a square matrix; always returns complex eigenvalues and eigenvectors."
+    inputs:
+      - name: A
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "(*, n, n)"
+        required: true
+    outputs:
+      - name: eigenvalues
+        kind: tensor
+        dtype: "complex64 for float32 or complex64 input; complex128 for float64 or complex128 input"
+        rank: "same as batch dimensions plus 1"
+        shape: "(*, n)"
+      - name: eigenvectors
+        kind: tensor
+        dtype: "same complex dtype as eigenvalues"
+        rank: "same as A"
+        shape: "(*, n, n); eigenvectors are columns"
+    settings:
+      out:
+        type: "tuple of two tensors or None"
+        default: null
+        domain: "optional destinations for eigenvalues and eigenvectors"
+    shape_rules:
+      - "last two axes must be equal"
+      - "output eigenvalues shape is A.shape[:-1]; eigenvectors shape equals A.shape"
+      - "no documented maximum n; cost is O(n^3) per matrix"
+    dtype_rules:
+      - "float32 and complex64 produce complex64; float64 and complex128 produce complex128"
+      - "real input always produces complex output"
+      - "float16 and bfloat16 are rejected on CPU"
+      - "integer and bool inputs rejected"
+    layout_rules:
+      - "dense strided input"
+    effects:
+      alias: fresh
+      mutation: "out= destination when out is provided; otherwise none"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: complex
+      gradient: "differentiable; gradients through eigenvectors are finite only when eigenvalues are distinct and become unstable when two eigenvalues are close"
+      data_dependent: "values depend on the spectrum; output shapes are static"
+      token_mixing: none
+    needs:
+      producers:
+        - "square matrix of a supported real or complex dtype"
+      consumers:
+        - "consumers that accept complex tensors even when the input was real"
+        - "reconstruction consumers using V, diag(L), and V^-1"
+    representation:
+      rule_ids:
+        - eig_square_batched
+        - eig_complex_output
+        - eig_nonunique_eigenvectors
+      notes: "Record that the output dtype is complex for every input. Eigenvalues are unordered and eigenvectors are normalized columns with an arbitrary phase, so the representation must not depend on their order or phase."
+    witness:
+      inputs:
+        - "A: float32[4, 3, 3]"
+        - "N: float32[2, 2] equal to [[1, 1], [0, 1]]"
+      checks:
+        - "eigenvalues shape [4, 3] and eigenvectors shape [4, 3, 3]"
+        - "eigenvalues and eigenvectors are complex64"
+        - "each eigenvector has unit norm and A V = V diag(L)"
+        - "the non-diagonalizable matrix returns without raising but the reconstruction is invalid"
+        - "gradient reaches A"
+
+combination_notes:
+  - "The complex output must be accepted by every downstream consumer; a real-only path is not type-compatible."
+  - "Use eigvals when only the spectrum is needed, and eigh for Hermitian matrices."
+  - "Eigenvector order is unspecified; any downstream pairing of eigenvalues and vectors must stay positional within the same call."
+  - "Gradients through eigenvectors are unsafe when eigenvalues are repeated or nearly repeated."
+  - "Matrix axes must lie inside one token; a sequence-axis matrix is token mixing."
+
+open_questions:
+  - "The docs guarantee eigenvalues only when A is diagonalizable; behavior for defective matrices beyond a single probe was not characterized."
+  - "The phase convention for complex eigenvectors and the exact autograd phase check were not reproduced beyond a finite-gradient probe."
+  - "Only torch 2.12.0+cpu was probed; CUDA synchronization, MPS and float8 behavior were not tested."

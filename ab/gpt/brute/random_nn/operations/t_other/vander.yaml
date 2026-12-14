@@ -1,0 +1,76 @@
+operation: torch.vander
+namespace: torch
+group: Other Operations
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.vander.html
+status: forward_operation
+
+forms:
+  - id: torch.vander/default
+    description: "Builds a Vandermonde matrix from a 1-D input vector."
+    inputs:
+      - name: x
+        kind: tensor
+        dtype: "numeric, bool, or complex"
+        rank: "1"
+        shape: "[n]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "input dtype, or int64 for integral/bool input"
+        rank: "2"
+        shape: "[n, N]"
+    settings:
+      N:
+        type: "int or None"
+        default: "len(x)"
+        domain: ">= 0"
+      increasing:
+        type: bool
+        default: false
+    shape_rules:
+      - "input must be exactly 1-D; 2-D input raises RuntimeError"
+      - "output shape is [len(x), N]"
+      - "increasing=False places x^(N-1) in the first column and x^0 in the last"
+      - "increasing=True places x^0 in the first column and x^(N-1) in the last"
+      - "N=0 yields [len(x), 0]; an empty input yields [0, 0]"
+    dtype_rules:
+      - "floating and complex dtypes are preserved"
+      - "integral and bool inputs produce int64 output"
+      - "N must be non-negative; N=-1 raises RuntimeError"
+    layout_rules:
+      - "fresh strided matrix"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "1-D vector"
+      consumers: []
+    representation:
+      rule_ids:
+        - vander_shape
+      notes: "Column j of the default layout is x^(N-1-j); powers are computed elementwise. Verified int32 and bool inputs promote to int64."
+    witness:
+      inputs:
+        - "x: float32[3] = [1, 2, 3], N: null, increasing: false"
+      checks:
+        - "output shape [3, 3]"
+        - "rows [[1,1,1], [4,2,1], [9,3,1]]"
+        - "increasing=True gives [[1,1,1], [1,2,4], [1,3,9]]"
+        - "N=2 gives shape [3, 2]"
+        - "N=-1 raises RuntimeError"
+        - "int32 input yields int64"
+
+combination_notes:
+  - "Only 1-D inputs are accepted, so batched Vandermonde construction must be expressed as a loop or an explicit power broadcast."
+  - "Large N and large magnitudes can overflow the output dtype."
+
+open_questions: []

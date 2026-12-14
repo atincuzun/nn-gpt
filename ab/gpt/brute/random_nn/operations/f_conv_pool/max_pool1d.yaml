@@ -1,0 +1,277 @@
+operation: torch.nn.functional.max_pool1d
+namespace: torch.nn.functional
+group: Pooling functions
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.functional.max_pool1d.html
+status: forward_operation
+forms:
+  - id: torch.nn.functional.max_pool1d/default
+    description: Max-pools each 1-D window and returns only the maximum values.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: floating point
+        rank: 2 or 3
+        shape: (N, C, L_in) or (C, L_in)
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: same as input
+        rank: same as input
+        shape: (N, C, L_out) or (C, L_out)
+    settings:
+      kernel_size:
+        type: int or tuple of 1 int
+        domain: each entry >= 1
+      stride:
+        type: int or tuple of 1 int
+        default: kernel_size
+        domain: each entry >= 1; None means kernel_size
+      padding:
+        type: int or tuple of 1 int
+        default: 0
+        domain: each entry >= 0 and <= kernel_size/2
+      dilation:
+        type: int or tuple of 1 int
+        default: 1
+        domain: each entry >= 1
+      ceil_mode:
+        type: bool
+        default: false
+        domain: True uses ceil for the output extent and may drop a trailing window that starts in the right padded region
+      return_indices:
+        type: bool
+        default: false
+        domain: this form requires False
+    shape_rules:
+      - L_out = floor((L_in + 2*padding - dilation*(kernel_size - 1) - 1)/stride + 1)
+      - padding entries must be at most half of the corresponding kernel entry (verified RuntimeError otherwise)
+      - rank and channel axes are unchanged; the number of channels is preserved
+      - when ceil_mode=True, compute the extent with ceil and drop the last window if it would start in the right padded region
+      - padding uses negative infinity, so a padded position can never win the maximum
+      - this form requires return_indices=False
+    dtype_rules:
+      - float16, bfloat16, float32 and float64 verified on CPU
+      - int64 input is rejected by max_pool1d on CPU (verified); complex and bool rejected
+    layout_rules:
+      - dense strided input accepted; axis 1 is the channel axis
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: fixed-window
+    needs:
+      producers:
+        - 'input: any tensor producer with rank 2 or 3 whose axis 1 is the channel axis'
+      consumers:
+        - activation, normalization, dropout, convolution, another pooling op, or reshape/flatten consumers
+    representation:
+      rule_ids:
+        - max_pool1d_shape
+      notes: Bind the pooling geometry and return_indices=False. This form has one value output; the tuple form is a different registry entry.
+    witness:
+      inputs:
+        - float32[2, 3, 10]
+        - kernel_size=3, stride=2
+        - return_indices=False
+      checks:
+        - output shape [2, 3, 4]
+        - output equals the maximum of each window
+        - padding = kernel_size/2 + 1 raises RuntimeError
+        - gradient reaches the input for floating input
+  - id: torch.nn.functional.max_pool1d/return_indices
+    description: Max-pools each 1-D window and returns the maximum values together with int64 argmax indices.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: floating point
+        rank: 2 or 3
+        shape: (N, C, L_in) or (C, L_in)
+        required: true
+    outputs:
+      - name: values
+        kind: tensor
+        dtype: same as input
+        rank: same as input
+        shape: (N, C, L_out) or (C, L_out)
+      - name: indices
+        kind: tensor
+        dtype: int64
+        rank: same as input
+        shape: same shape as values; flattened spatial positions
+    settings:
+      kernel_size:
+        type: int or tuple of 1 int
+        domain: each entry >= 1
+      stride:
+        type: int or tuple of 1 int
+        default: kernel_size
+        domain: each entry >= 1; None means kernel_size
+      padding:
+        type: int or tuple of 1 int
+        default: 0
+        domain: each entry >= 0 and <= kernel_size/2
+      dilation:
+        type: int or tuple of 1 int
+        default: 1
+        domain: each entry >= 1
+      ceil_mode:
+        type: bool
+        default: false
+        domain: True uses ceil for the output extent and may drop a trailing window that starts in the right padded region
+      return_indices:
+        type: bool
+        default: true
+        domain: this form requires True
+    shape_rules:
+      - L_out = floor((L_in + 2*padding - dilation*(kernel_size - 1) - 1)/stride + 1)
+      - padding entries must be at most half of the corresponding kernel entry (verified RuntimeError otherwise)
+      - rank and channel axes are unchanged; the number of channels is preserved
+      - when ceil_mode=True, compute the extent with ceil and drop the last window if it would start in the right padded region
+      - padding uses negative infinity, so a padded position can never win the maximum
+      - indices have the same shape as the values output and use int64
+      - an index is the flattened spatial position within its own channel and is relative to the unpadded input (verified for 1-D and 2-D; 3-D is consistent)
+      - this form requires return_indices=True
+    dtype_rules:
+      - float16, bfloat16, float32 and float64 verified on CPU
+      - int64 input is rejected by max_pool1d on CPU (verified); complex and bool rejected
+    layout_rules:
+      - dense strided input accepted; axis 1 is the channel axis
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real values; the second output is an index
+      gradient: differentiable for values; indices are non-differentiable int64
+      data_dependent: output shapes are data-independent; the index values are argmax results and depend on the input values
+      token_mixing: fixed-window
+    needs:
+      producers:
+        - 'input: any tensor producer with rank 2 or 3 whose axis 1 is the channel axis'
+      consumers:
+        - max_unpool1d, which consumes the indices with the same kernel_size, stride and padding
+        - activation, normalization, dropout, convolution, or reshape/flatten consumers of the values output
+        - index consumers must preserve the exact index tensor; indices are not differentiable
+    representation:
+      rule_ids:
+        - max_pool1d_shape
+        - max_pool1d_indices
+      notes: Bind the pooling geometry and return_indices=True. The indices port is int64, same shape as the values, and is only meaningful with the same input spatial shape.
+    witness:
+      inputs:
+        - float32[2, 3, 10]
+        - kernel_size=3, stride=2
+        - return_indices=True
+      checks:
+        - values shape [2, 3, 4] and indices shape [2, 3, 4]
+        - indices are int64 and lie in [0, 9]
+        - values at each output position equal the input at the flattened index
+        - gradient reaches the input through the values output
+  - id: torch.nn.functional.max_pool1d_with_indices/default
+    description: Source-only explicit tuple form of max_pool1d; it always returns (values, indices). There is no generated documentation page for this name.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: floating point
+        rank: 2 or 3
+        shape: (N, C, L_in) or (C, L_in)
+        required: true
+    outputs:
+      - name: values
+        kind: tensor
+        dtype: same as input
+        rank: same as input
+        shape: (N, C, L_out) or (C, L_out)
+      - name: indices
+        kind: tensor
+        dtype: int64
+        rank: same as input
+        shape: same shape as values; flattened spatial positions
+    settings:
+      kernel_size:
+        type: int or tuple of 1 int
+        domain: each entry >= 1
+      stride:
+        type: int or tuple of 1 int
+        default: kernel_size
+        domain: each entry >= 1; None means kernel_size
+      padding:
+        type: int or tuple of 1 int
+        default: 0
+        domain: each entry >= 0 and <= kernel_size/2
+      dilation:
+        type: int or tuple of 1 int
+        default: 1
+        domain: each entry >= 1
+      ceil_mode:
+        type: bool
+        default: false
+        domain: True uses ceil for the output extent and may drop a trailing window that starts in the right padded region
+      return_indices:
+        type: bool
+        default: false
+        domain: accepted; the output is always a 2-tuple (verified even when False)
+    shape_rules:
+      - L_out = floor((L_in + 2*padding - dilation*(kernel_size - 1) - 1)/stride + 1)
+      - padding entries must be at most half of the corresponding kernel entry (verified RuntimeError otherwise)
+      - rank and channel axes are unchanged; the number of channels is preserved
+      - when ceil_mode=True, compute the extent with ceil and drop the last window if it would start in the right padded region
+      - padding uses negative infinity, so a padded position can never win the maximum
+      - indices have the same shape as the values output and use int64
+      - an index is the flattened spatial position within its own channel and is relative to the unpadded input (verified for 1-D and 2-D; 3-D is consistent)
+      - the with_indices name always returns a 2-tuple; return_indices=False does not change the arity (verified)
+    dtype_rules:
+      - float16, bfloat16, float32 and float64 verified on CPU
+      - int64 input is rejected by max_pool1d on CPU (verified); complex and bool rejected
+    layout_rules:
+      - dense strided input accepted; axis 1 is the channel axis
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real values; the second output is an index
+      gradient: differentiable for values; indices are non-differentiable int64
+      data_dependent: output shapes are data-independent; the index values are argmax results and depend on the input values
+      token_mixing: fixed-window
+    needs:
+      producers:
+        - 'input: any tensor producer with rank 2 or 3 whose axis 1 is the channel axis'
+      consumers:
+        - max_unpool1d, which consumes the indices with the same kernel_size, stride and padding
+        - activation, normalization, dropout, convolution, or reshape/flatten consumers of the values output
+    representation:
+      rule_ids:
+        - max_pool1d_with_indices_alias
+        - max_pool1d_indices
+      notes: Encode the source-only name as an alias of the tuple form. The registry must not model it as a boolean-flag variant with a possibly-single output.
+    witness:
+      inputs:
+        - float32[2, 3, 10]
+        - kernel_size=3, stride=2
+        - return_indices=False
+      checks:
+        - the call returns a 2-tuple even though return_indices=False
+        - values and indices shapes equal [2, 3, 4]
+        - indices are int64 and in range
+        - gradient reaches the input through the values output
+combination_notes:
+  - The indices output is consumed by max_unpool1d; pass the same kernel_size, stride and padding, and supply output_size when the inverse is ambiguous.
+  - return_indices changes the output arity. The registry must select the value-only, return_indices, or with_indices form; it must not treat arity as a runtime surprise.
+  - The with_indices name always returns a tuple, even when return_indices=False (verified).
+  - Indices are per-channel flattened spatial positions and are tied to the input spatial shape; reshaping, padding or permuting the input after pooling invalidates them.
+  - Tie-breaking among equal maxima is not documented; all-equal probes returned the first (top-left) position, but this is not a contract.
+  - When the kernel covers the whole spatial extent, the operation becomes sequence-wide rather than a local fixed window.
+open_questions:
+  - CUDA, MPS, float8, quantized dtypes, torch.compile, functorch/vmap, and second-order gradients were not tested; only a 2.12.0+cpu build was available.
+  - Tie-breaking for equal maxima is not documented; only simple all-equal cases were probed.
+  - 'max_pool1d has no integer path: int64 is rejected.'
+  - Non-contiguous and channels_last layouts were not exhaustively probed.

@@ -1,0 +1,157 @@
+operation: torch.arange
+namespace: torch
+group: Creation Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.arange.html
+status: forward_operation
+
+forms:
+  - id: torch.arange/default
+    description: "Returns a 1-D tensor of values from start to end with the given step, excluding end."
+    inputs: []
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "int64 for integral arguments, otherwise the global default float dtype; or the dtype override"
+        rank: "1"
+        shape: "[ceil((end - start) / step)]"
+    settings:
+      start:
+        type: "number or 0-dimensional tensor"
+        default: 0
+      end:
+        type: "number or 0-dimensional tensor"
+        required: true
+      step:
+        type: "number or 0-dimensional tensor"
+        default: 1
+        domain: "nonzero"
+      dtype:
+        type: torch.dtype
+        default: "None (infer int64 or the global default float dtype)"
+      layout:
+        type: torch.layout
+        default: torch.strided
+      device:
+        type: torch.device
+        default: "None (current default device)"
+      requires_grad:
+        type: bool
+        default: false
+      in_place_form:
+        value: none
+      like_form:
+        value: none
+    shape_rules:
+      - "output length is ceil((end - start) / step)"
+      - "start == end gives an empty tensor"
+      - "a positive step with start > end raises; a negative step with start < end raises"
+      - "start, end, and step may be 0-dimensional tensors"
+    dtype_rules:
+      - "if any of start, end, or step is floating, the default dtype is the global default float dtype"
+      - "otherwise the default dtype is int64"
+      - "explicit integer and floating dtypes are accepted"
+      - "bool and complex dtypes are rejected"
+    layout_rules:
+      - "strided CPU tensor verified; other layouts and devices unverified"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: non-differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers:
+        - "downstream consumers of the generated sequence"
+    representation:
+      rule_ids:
+        - creation_size_arguments
+        - arithmetic_sequence
+      notes: "The output size is determined by the start/end/step settings, not by tensor values. No tensor input, so requires_grad only marks a leaf."
+    witness:
+      inputs:
+        - "start: 0"
+        - "end: 5"
+        - "step: 1"
+      checks:
+        - "output is [0, 1, 2, 3, 4] with dtype int64"
+        - "start=0, end=1, step=0.25 gives float32 [0, 0.25, 0.5, 0.75]"
+        - "start=5, end=0, step=-1 gives [5, 4, 3, 2, 1]"
+        - "start=end gives an empty tensor"
+        - "step=0 raises"
+        - "bool dtype raises"
+        - "complex dtype raises"
+
+  - id: torch.arange/out
+    description: "Writes an arithmetic sequence into a caller-provided output tensor."
+    inputs:
+      - name: out
+        kind: tensor
+        dtype: "integer or floating"
+        rank: "1"
+        shape: "[ceil((end - start) / step)]"
+        required: true
+    outputs:
+      - name: out
+        kind: tensor
+        dtype: "same as out"
+        rank: "same as out"
+        shape: "same as out"
+    settings:
+      start:
+        type: "number or 0-dimensional tensor"
+        default: 0
+      end:
+        type: "number or 0-dimensional tensor"
+        required: true
+      step:
+        type: "number or 0-dimensional tensor"
+        default: 1
+        domain: "nonzero"
+    shape_rules:
+      - "out length must equal ceil((end - start) / step)"
+    dtype_rules:
+      - "out must have the expected integer or floating dtype for the arguments"
+    layout_rules:
+      - "strided CPU tensor verified; other layouts and devices unverified"
+    effects:
+      alias: "alias of an input"
+      mutation: "out= destination"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: non-differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "distinct out tensor"
+      consumers:
+        - "consumers of out must be ordered after the write"
+    representation:
+      rule_ids:
+        - creation_size_arguments_out
+        - arithmetic_sequence
+      notes: "Out-destination form. Reject out aliasing any live tensor."
+    witness:
+      inputs:
+        - "out: float64[3] zeros"
+        - "start: 0"
+        - "end: 3"
+      checks:
+        - "returns the supplied out object with dtype float64"
+        - "out values are [0, 1, 2]"
+
+combination_notes:
+  - "Reject out aliasing any live tensor."
+  - "Validate the step sign against the start/end ordering before accepting the node."
+  - "Integer overflow can occur when end or step is outside the explicit dtype range."
+
+open_questions:
+  - "The docs describe the size formula but not the sign-mismatch error; the installed kernel raises for start > end with a positive step and for start < end with a negative step."
+  - "Exact CUDA and non-strided behavior is unverified on the installed torch 2.12.0+cpu build."

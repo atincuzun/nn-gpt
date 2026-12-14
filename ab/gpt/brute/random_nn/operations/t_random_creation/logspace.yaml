@@ -1,0 +1,168 @@
+operation: torch.logspace
+namespace: torch
+group: Creation Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.logspace.html
+status: forward_operation
+
+forms:
+  - id: torch.logspace/default
+    description: "Returns a 1-D tensor of steps values evenly spaced on a logarithmic scale from base^start to base^end, inclusive."
+    inputs: []
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "real for real endpoints, complex for complex endpoints; or the dtype override"
+        rank: "1"
+        shape: "[steps]"
+    settings:
+      start:
+        type: "number or 0-dimensional tensor"
+        required: true
+      end:
+        type: "number or 0-dimensional tensor"
+        required: true
+      steps:
+        type: int
+        required: true
+        domain: ">= 0"
+      base:
+        type: float
+        default: 10.0
+        note: "must be real; a complex base is rejected"
+      dtype:
+        type: torch.dtype
+        default: "None (global default float dtype for real endpoints, corresponding complex dtype for complex endpoints)"
+      layout:
+        type: torch.layout
+        default: torch.strided
+      device:
+        type: torch.device
+        default: "None (current default device)"
+      requires_grad:
+        type: bool
+        default: false
+      in_place_form:
+        value: none
+      like_form:
+        value: none
+    shape_rules:
+      - "output length equals steps"
+      - "steps=0 gives an empty tensor"
+      - "steps=1 gives base^start"
+      - "start and end may be 0-dimensional tensors"
+    dtype_rules:
+      - "real endpoints default to the global default float dtype"
+      - "if either endpoint is complex, the default dtype is the corresponding complex dtype"
+      - "base must be a real float; complex base is rejected"
+      - "explicit integer dtypes are accepted and truncate non-integral powers"
+      - "bool dtype is rejected"
+    layout_rules:
+      - "strided CPU tensor verified; other layouts and devices unverified"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: non-differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers:
+        - "downstream consumers of the generated sequence"
+    representation:
+      rule_ids:
+        - creation_size_arguments
+        - logarithmic_interpolation
+      notes: "No tensor inputs. Size is the steps setting. Complex endpoints are supported, but the base remains real."
+    witness:
+      inputs:
+        - "start: -1"
+        - "end: 1"
+        - "steps: 3"
+      checks:
+        - "output is [0.1, 1, 10] with dtype float32"
+        - "base=2 with start=0, end=3, steps=4 gives [1, 2, 4, 8]"
+        - "steps=1 gives base^start"
+        - "steps=0 gives an empty tensor"
+        - "complex endpoints produce a complex dtype"
+        - "complex base raises"
+        - "bool dtype raises"
+
+  - id: torch.logspace/out
+    description: "Writes logarithmically spaced values into a caller-provided output tensor."
+    inputs:
+      - name: out
+        kind: tensor
+        dtype: "real or complex"
+        rank: "1"
+        shape: "[steps]"
+        required: true
+    outputs:
+      - name: out
+        kind: tensor
+        dtype: "same as out"
+        rank: "same as out"
+        shape: "same as out"
+    settings:
+      start:
+        type: "number or 0-dimensional tensor"
+        required: true
+      end:
+        type: "number or 0-dimensional tensor"
+        required: true
+      steps:
+        type: int
+        required: true
+        domain: ">= 0"
+      base:
+        type: float
+        default: 10.0
+    shape_rules:
+      - "out length must equal steps"
+    dtype_rules:
+      - "out dtype is preserved"
+      - "complex endpoints require a complex out dtype"
+    layout_rules:
+      - "strided CPU tensor verified; other layouts and devices unverified"
+    effects:
+      alias: "alias of an input"
+      mutation: "out= destination"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: non-differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "distinct out tensor"
+      consumers:
+        - "consumers of out must be ordered after the write"
+    representation:
+      rule_ids:
+        - creation_size_arguments_out
+        - logarithmic_interpolation
+      notes: "Out-destination form. Reject out aliasing any live tensor."
+    witness:
+      inputs:
+        - "out: float64[3] zeros"
+        - "start: 0"
+        - "end: 2"
+        - "steps: 3"
+        - "base: 2.0"
+      checks:
+        - "returns the supplied out object with dtype float64"
+        - "out values are [1, 2, 4]"
+
+combination_notes:
+  - "Reject out aliasing any live tensor."
+  - "Validate base > 0 before the node is accepted; base=0 or negative is not a valid logarithmic scale."
+  - "Large exponents can overflow reduced-precision dtypes."
+
+open_questions:
+  - "The exact behavior of base <= 0 is not documented; only positive sampled bases were probed."
+  - "Exact CUDA and non-strided behavior is unverified on the installed torch 2.12.0+cpu build."

@@ -1,0 +1,83 @@
+operation: unravel_index
+namespace: torch
+group: Indexing, Slicing, Joining, Mutating Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.unravel_index.html
+status: forward_operation
+verified_against: torch 2.12.0+cpu CPU runtime probe; PyTorch 2.12 docs
+forms:
+- id: torch.unravel_index/default
+  description: Converts flat indices into a tuple of coordinate tensors for the given shape.
+  inputs:
+  - name: indices
+    kind: tensor
+    dtype: integer tensor (int32 and int64 verified)
+    rank: any
+    shape: same shape as each output
+    required: true
+  outputs:
+  - name: coords
+    kind: tensor_tuple
+    dtype: int64
+    rank: same as indices
+    shape: same as indices
+    count: rank(shape)
+    notes: one coordinate tensor per dimension of shape
+  settings:
+    shape:
+      type: int or sequence[int] or torch.Size
+      domain: all entries non-negative
+  shape_rules:
+  - the output tuple length equals len(shape) (1 for an int shape)
+  - each output has the same shape as indices
+  - documented input range is [0, prod(shape)-1]
+  - negative indices were accepted and wrapped modulo numel in the probe
+  - out-of-range indices did not raise in the probe; the observed coordinates were modulo-like, but this is not documented
+  - 'shape entries must be non-negative (probe: negative entry raises)'
+  dtype_rules:
+  - outputs are always int64
+  - indices may be int32 or int64 in 2.12 (probe); docs only say an integer tensor
+  layout_rules:
+  - 'fresh int64 outputs that share one internal base buffer; for rank >= 2 each is a non-contiguous column view with stride rank, while rank 1 is contiguous (probe); no out= (probe: out= is rejected)'
+  effects:
+    alias: fresh
+    mutation: none
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: index
+    gradient: index-only
+    data_dependent: false
+    token_mixing: none
+    role_axis_change: no value axis is produced; the tuple arity is the rank of shape and each output follows the indices shape
+  needs:
+    producers:
+    - indices must be integral
+    - shape must be non-negative and known
+    consumers:
+    - consumers receive coordinate tensors, not values; a range check must precede use
+  representation:
+    rule_ids:
+    - shape_index_provenance
+    - shape_multi_output
+    notes: 'Registry entry: flat-to-coordinate conversion. Tuple arity equals len(shape); values are index-only.'
+  witness:
+    inputs:
+    - 'indices: int64[3] = [0,1,5]'
+    - shape=(2,3)
+    checks:
+    - tuple length is 2
+    - each output shape is [3]
+    - coordinates are ([0,0,1],[0,1,2])
+    - negative shape entry raises
+    - int32 indices work
+combination_notes:
+- The docs require indices in [0, prod(shape)-1], but the CPU implementation accepted negatives and out-of-range values in the probe; the builder must enforce the documented range before relying on coordinates.
+- The output is index-only and non-differentiable.
+- The tuple arity is static from shape, but each output extent follows indices.
+- The coordinate tensors share one internal base buffer; for rank >= 2 they are non-contiguous column views (rank 1 is contiguous); do not assume independent storage.
+- unravel_index is not an inverse of take for arbitrary out-of-range values.
+open_questions:
+- Negative-index wrapping and out-of-range behavior are undocumented and implementation-specific; do not encode them as guaranteed semantics.
+- CUDA and compile behavior were not tested.
+- Sparse, quantized, and zero-dimension shape edge cases were not fully tested.
+- Whether int32 indices are portable across backends is not documented.

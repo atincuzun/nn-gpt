@@ -1,0 +1,135 @@
+operation: torch.outer
+namespace: torch
+group: BLAS and LAPACK Operations
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.outer.html
+status: forward_operation
+
+forms:
+  - id: torch.outer/default
+    description: "Outer product of two 1-D tensors: out[i, j] = input[i] * vec2[j]."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "float, double, complex, or integer"
+        rank: "1"
+        shape: "[n]"
+        required: true
+      - name: vec2
+        kind: tensor
+        dtype: "any dtype promotable with input"
+        rank: "1"
+        shape: "[m]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "promoted dtype of input and vec2"
+        rank: "2"
+        shape: "[n, m]"
+    settings: {}
+    shape_rules:
+      - "both inputs must be exactly 1-D; 0-D and 2-D inputs are rejected (verified)"
+      - "no broadcasting of the vector lengths occurs"
+      - "output is [n, m]"
+    dtype_rules:
+      - "dtypes may differ and are promoted, e.g. float32 x float64 -> float64 (verified)"
+      - "float16, bfloat16, float32, float64, complex64, complex128 and int64 are accepted on CPU (verified)"
+      - "complex inputs form the ordinary outer product without conjugation"
+    layout_rules:
+      - "no batch axis; the result is a plain 2-D matrix"
+      - "any strided layout is accepted; output is fresh"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - outer_shape
+        - outer_dtype
+        - outer_promote
+      notes: "Encode as a rank-2 outer product with dtype promotion; unlike addr there is no additive input."
+    witness:
+      inputs:
+        - "input: float32[2] = [1, 2]"
+        - "vec2: float32[3] = [3, 4, 5]"
+      checks:
+        - "output shape [2, 3]"
+        - "output equals [[3, 4, 5], [6, 8, 10]]"
+        - "gradient reaches both inputs"
+
+  - id: torch.outer/out
+    description: "Same computation with a caller-provided output tensor."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "float, double, complex, or integer"
+        rank: "1"
+        shape: "[n]"
+        required: true
+      - name: vec2
+        kind: tensor
+        dtype: "promotable with input"
+        rank: "1"
+        shape: "[m]"
+        required: true
+      - name: out
+        kind: tensor
+        dtype: "promoted dtype of input and vec2"
+        rank: "2"
+        shape: "[n, m]"
+        required: true
+    outputs:
+      - name: out
+        kind: tensor
+        dtype: "promoted dtype of input and vec2"
+        rank: "2"
+        shape: "[n, m]"
+    settings: {}
+    shape_rules:
+      - "same as torch.outer/default; out must have exactly [n, m]"
+    dtype_rules:
+      - "out dtype must equal the promoted result dtype"
+    layout_rules:
+      - "out may be any strided tensor of shape [n, m]; its storage is written in place"
+    effects:
+      alias: "alias of an input"
+      mutation: "out= destination"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - outer_out
+      notes: "Model out as a destination port; the returned tensor aliases out."
+    witness:
+      inputs:
+        - "input: float64[2]"
+        - "vec2: float64[3]"
+        - "out: float64[2, 3]"
+      checks:
+        - "returned tensor is out"
+        - "out storage contains input[:, None] * vec2[None, :]"
+
+combination_notes:
+  - "outer always outputs rank 2 and consumes only rank 1; chaining with matrix ops requires explicit reshaping."
+  - "outer promotes dtypes while dot, vdot, and inner require equal dtypes."
+  - "torch.ger is a two-argument alias of outer; the historical three-argument ger form is not accepted in 2.12 (verified)."
+
+open_questions:
+  - "Integer accumulation overflow behavior was not characterized."

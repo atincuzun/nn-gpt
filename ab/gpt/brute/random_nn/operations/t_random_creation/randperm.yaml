@@ -1,0 +1,151 @@
+operation: torch.randperm
+namespace: torch
+group: Random sampling
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.randperm.html
+status: forward_operation
+
+forms:
+  - id: torch.randperm/default
+    description: "Returns a random permutation of the integers 0 through n-1."
+    inputs: []
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "integer or floating; default int64"
+        rank: "1"
+        shape: "[n]"
+    settings:
+      n:
+        type: int
+        domain: ">= 0"
+      generator:
+        type: torch.Generator
+        default: "None (global default generator)"
+        requirement: "use an explicitly seeded generator; otherwise the global RNG state is consumed"
+      dtype:
+        type: torch.dtype
+        default: torch.int64
+      layout:
+        type: torch.layout
+        default: torch.strided
+      device:
+        type: torch.device
+        default: "None (current default device)"
+      requires_grad:
+        type: bool
+        default: false
+      pin_memory:
+        type: bool
+        default: false
+        note: "pin_memory=True raises on the installed CPU-only build"
+      in_place_form:
+        value: none
+      like_form:
+        value: none
+    shape_rules:
+      - "output length is n"
+      - "output values are a permutation of 0 through n-1; n=0 gives an empty tensor"
+    dtype_rules:
+      - "default dtype is int64"
+      - "int8, uint8, int16, int32, int64, float16, bfloat16, float32, and float64 are supported"
+      - "float dtypes store integer-valued floats"
+      - "bool is rejected"
+    layout_rules:
+      - "strided CPU tensor verified; other layouts and devices unverified"
+    effects:
+      alias: fresh
+      mutation: none
+      state: "generator state"
+      randomness: "seeded random"
+      mode: invariant
+      value_semantics: index
+      gradient: non-differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers:
+        - "index consumers only; the score path must not depend on these indices"
+    representation:
+      rule_ids:
+        - random_seeded_factory
+        - permutation_index
+      notes: "Index-producing sampler. Record the seeded generator, n, and dtype. The output is a permutation, so it is data-independent in shape and value set but random in order."
+    witness:
+      inputs:
+        - "n: 5"
+        - "generator: manual_seed(0)"
+      checks:
+        - "output shape is [5] and dtype is int64"
+        - "sorted output equals [0, 1, 2, 3, 4]"
+        - "same generator seed reproduces identical order"
+        - "n=0 gives an empty tensor"
+        - "n<0 raises"
+        - "bool dtype raises"
+
+  - id: torch.randperm/out
+    description: "Writes a random permutation into a caller-provided output tensor."
+    inputs:
+      - name: out
+        kind: tensor
+        dtype: "integer or floating"
+        rank: "1"
+        shape: "[n]"
+        required: true
+    outputs:
+      - name: out
+        kind: tensor
+        dtype: "same as out"
+        rank: "same as out"
+        shape: "same as out"
+    settings:
+      n:
+        type: int
+        domain: ">= 0"
+      generator:
+        type: torch.Generator
+        default: "None (global default generator)"
+        requirement: "use an explicitly seeded generator; otherwise the global RNG state is consumed"
+    shape_rules:
+      - "out length must equal n"
+    dtype_rules:
+      - "out may be any supported non-bool dtype"
+    layout_rules:
+      - "strided CPU tensor verified; other layouts and devices unverified"
+    effects:
+      alias: "alias of an input"
+      mutation: "out= destination"
+      state: "generator state"
+      randomness: "seeded random"
+      mode: invariant
+      value_semantics: index
+      gradient: non-differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "distinct out tensor"
+      consumers:
+        - "consumers of out must be ordered after the write"
+    representation:
+      rule_ids:
+        - random_seeded_out
+        - permutation_index
+      notes: "Out-destination form. Reject out aliasing any live tensor."
+    witness:
+      inputs:
+        - "out: int32[5] zeros"
+        - "n: 5"
+        - "generator: manual_seed(0)"
+      checks:
+        - "returns the supplied out object with dtype int32"
+        - "sorted out equals [0, 1, 2, 3, 4]"
+        - "same generator seed reproduces identical order"
+
+combination_notes:
+  - "Use an explicit generator; do not rely on global RNG consumption order."
+  - "Indices are allowed only on a non-training branch; never feed them into the score path."
+  - "Reject out aliasing any live tensor."
+
+open_questions:
+  - "Exact CUDA and non-strided behavior is unverified on the installed torch 2.12.0+cpu build."

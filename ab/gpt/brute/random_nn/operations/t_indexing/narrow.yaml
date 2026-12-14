@@ -1,0 +1,85 @@
+operation: narrow
+namespace: torch
+group: Indexing, Slicing, Joining, Mutating Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.narrow.html
+status: forward_operation
+verified_against: torch 2.12.0+cpu CPU runtime probe; PyTorch 2.12 docs
+forms:
+- id: torch.narrow/view
+  description: Returns a view of input narrowed along dim to [start, start+length).
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: any dtype
+    rank: any
+    shape: '[...]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor_view
+    dtype: same as input
+    rank: same as input
+    shape: '[... with dim extent length]'
+  settings:
+    dim:
+      type: int
+      domain: '[-rank(input), rank(input)-1]'
+    start:
+      type: int or 0-dim integral tensor
+      domain: '[-size(dim), size(dim)]'
+    length:
+      type: int
+      domain: '>= 0'
+  shape_rules:
+  - start may be negative (probe)
+  - start + length <= size(dim); overflow raises (probe)
+  - length=0 is allowed, including start=size(dim) (probe)
+  - output rank equals input rank; only the dim extent becomes length
+  dtype_rules:
+  - output dtype equals input dtype
+  - start accepts an int or a 0-dim integral tensor; bool start raises (probe)
+  - length must be an int; negative length raises (probe)
+  layout_rules:
+  - output shares input storage with a shifted offset; strides are unchanged
+  effects:
+    alias: view
+    mutation: none
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: false
+    token_mixing: none
+    role_axis_change: dim keeps its role with a window; no rank change; outside elements remain in the base
+  needs:
+    producers:
+    - start and length must be in bounds
+    - input storage must outlive the view
+    consumers:
+    - consumers must respect the shared-storage alias
+  representation:
+    rule_ids:
+    - shape_axis_roles
+    - shape_axis_index
+    - shape_alias_effect
+    notes: 'Registry entry: narrow view. Same descriptor as Tensor.narrow with input/output ports instead of self.'
+  witness:
+    inputs:
+    - 'input: float32[3, 4]'
+    - dim=1, start=1, length=2
+    checks:
+    - output shape is [3, 2]
+    - output shares input storage
+    - start=-1 length=1 selects the last column
+    - overflow raises
+combination_notes:
+- narrow is a view; writes through it mutate input.
+- narrow_copy is the fresh-storage alternative when alias isolation is required.
+- After permute, dim refers to the new axis order.
+- This is not a slice with step; only a contiguous window is supported.
+open_questions:
+- 'Sparse behavior differs: torch.narrow on sparse may not share storage.'
+- CUDA and compile behavior were not tested.
+- The exact behavior for start below -size(dim) was not exhaustively checked.
+- Zero-length views with a null data pointer were observed; consumers must tolerate them.

@@ -1,0 +1,499 @@
+operation: torch.nn.functional.interpolate
+namespace: torch.nn.functional
+group: Vision functions
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.functional.interpolate.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.functional.interpolate/nearest-family
+    description: "Nearest-neighbour, nearest-exact or area resampling over the spatial axes of a 3D, 4D or 5D tensor."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "floating, uint8, or other supported dtype"
+        rank: "3, 4 or 5"
+        shape: "(N, C, L_in), (N, C, H_in, W_in) or (N, C, D_in, H_in, W_in)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "input spatial axes replaced by the requested size or scale"
+    settings:
+      size:
+        type: "int or tuple[int]"
+        default: null
+        domain: "exactly one of size or scale_factor; int expands to every spatial axis (verified); tuple length equals input.dim()-2"
+      scale_factor:
+        type: "float or tuple[float]"
+        default: null
+        domain: "exactly one of size or scale_factor; tuple length equals input.dim()-2"
+      mode:
+        type: str
+        default: nearest
+        domain: "'nearest' | 'nearest-exact' | 'area'"
+      align_corners:
+        type: "bool or None"
+        default: null
+        domain: "must be None or false; true raises for these modes (verified)"
+      recompute_scale_factor:
+        type: "bool or None"
+        default: null
+        domain: "true requires scale_factor and no size; false/None uses the supplied size or scale directly"
+      antialias:
+        type: bool
+        default: false
+        domain: "false in this form"
+    shape_rules:
+      - "input rank must be 3, 4 or 5; other ranks raise NotImplementedError (verified)"
+      - "size and scale_factor are mutually exclusive; supplying both or neither raises ValueError (verified)"
+      - "int size applies to all spatial axes; a 5D input with size=12 produced [12, 12, 12] (verified)"
+      - "a tuple size must have one entry per spatial axis"
+      - "a scale_factor tuple must have one entry per spatial axis; a wrong-length tuple raises ValueError (verified)"
+      - "output spatial extents must be non-zero and positive; zero raises (verified)"
+      - "recompute_scale_factor=True with an explicit size raises ValueError (verified)"
+    dtype_rules:
+      - "float16, bfloat16, float32, float64 and uint8 verified on CPU for nearest and bilinear"
+      - "int64 raised NotImplementedError in the installed CPU build (verified)"
+      - "bool, complex and float8 were not tested"
+    layout_rules:
+      - "strided, non-contiguous and channels-last inputs are accepted (verified)"
+      - "channels-last inputs produce channels-last outputs (verified)"
+      - "spatial axes are the trailing input.dim()-2 axes; the first two axes are N and C"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "tensor whose trailing axes are the declared spatial shape"
+      consumers:
+        - "conv/pool accepting the requested spatial size, or flatten to a feature vector"
+    representation:
+      rule_ids:
+        - interpolate_spatial_rank
+        - interpolate_size_or_scale
+        - interpolate_nearest_modes
+      notes: "Nearest and nearest-exact differ: nearest matches OpenCV's INTER_NEAREST, nearest-exact matches Scikit-Image/PIL (docs). Treat them as distinct mode values, not aliases."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 8, 8]"
+        - "size=(12, 12)"
+      checks:
+        - "output shape [2, 3, 12, 12]"
+        - "finite output for nearest, nearest-exact and area"
+        - "gradient reaches the input for floating dtypes"
+
+  - id: torch.nn.functional.interpolate/linear
+    description: "1D linear interpolation on a 3D (N, C, L) tensor."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "3"
+        shape: "(N, C, L_in)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "3"
+        shape: "(N, C, L_out)"
+    settings:
+      size:
+        type: "int or tuple[int]"
+        default: null
+        domain: "exactly one of size or scale_factor; a tuple must have length 1"
+      scale_factor:
+        type: "float or tuple[float]"
+        default: null
+        domain: "exactly one of size or scale_factor; a tuple must have length 1"
+      mode:
+        type: str
+        default: linear
+        domain: "'linear'"
+      align_corners:
+        type: "bool or None"
+        default: null
+        domain: "true, false or None; None is treated as false"
+      recompute_scale_factor:
+        type: "bool or None"
+        default: null
+        domain: "true requires scale_factor and no size"
+      antialias:
+        type: bool
+        default: false
+        domain: "false in this form; antialias is restricted to bilinear, bicubic and lanczos"
+    shape_rules:
+      - "input rank must be 3; a 4D input with mode='linear' raises (verified)"
+      - "the last axis is the only interpolated spatial axis"
+      - "size and scale_factor are mutually exclusive"
+      - "output length must be positive"
+    dtype_rules:
+      - "float32 verified on CPU; float16, bfloat16 and float64 were not separately probed for mode='linear'"
+      - "integer input is not supported by the interpolating path; int64 raised NotImplementedError"
+    layout_rules:
+      - "strided 3D inputs are accepted; non-contiguous 3D inputs were not separately probed"
+      - "the first two axes are N and C and are never interpolated"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "3D tensor with the sequence or time axis last"
+      consumers:
+        - "tensor with a resized last axis"
+    representation:
+      rule_ids:
+        - interpolate_linear_rank3
+        - interpolate_align_corners
+      notes: "align_corners changes the sampling geometry and must be recorded; it is only legal for the linear modes."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 8]"
+        - "size=12"
+      checks:
+        - "output shape [2, 3, 12]"
+        - "finite output"
+        - "gradient reaches the input"
+
+  - id: torch.nn.functional.interpolate/bilinear
+    description: "2D bilinear interpolation on a 4D (N, C, H, W) tensor, with optional antialiasing."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "4"
+        shape: "(N, C, H_in, W_in)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "4"
+        shape: "(N, C, H_out, W_out)"
+    settings:
+      size:
+        type: "int or tuple[int, int]"
+        default: null
+        domain: "exactly one of size or scale_factor"
+      scale_factor:
+        type: "float or tuple[float, float]"
+        default: null
+        domain: "exactly one of size or scale_factor"
+      mode:
+        type: str
+        default: bilinear
+        domain: "'bilinear'"
+      align_corners:
+        type: "bool or None"
+        default: null
+        domain: "true, false or None; None is treated as false"
+      recompute_scale_factor:
+        type: "bool or None"
+        default: null
+        domain: "true requires scale_factor and no size"
+      antialias:
+        type: bool
+        default: false
+        domain: "true or false; antialias with align_corners=False matches Pillow for downsampling (docs)"
+    shape_rules:
+      - "input rank must be 4; a 3D or 5D input with mode='bilinear' raises (verified)"
+      - "size int applies to both H and W; a tuple must have length 2"
+      - "size and scale_factor are mutually exclusive"
+      - "output H and W must be positive"
+    dtype_rules:
+      - "floating dtypes verified on CPU: float16, bfloat16, float32, float64"
+      - "uint8 also worked on CPU (verified)"
+      - "int64 is not supported"
+    layout_rules:
+      - "strided, non-contiguous and channels-last inputs are accepted (verified)"
+      - "channels-last output is preserved (verified)"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "4D image tensor (N, C, H, W)"
+      consumers:
+        - "4D conv/pool or flatten to (N, C*H*W)"
+    representation:
+      rule_ids:
+        - interpolate_bilinear_rank4
+        - interpolate_align_corners
+        - interpolate_antialias
+      notes: "Antialias is only legal for bilinear, bicubic and lanczos and requires a 4D tensor (verified)."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 8, 8]"
+        - "scale_factor=2.0, mode='bilinear'"
+      checks:
+        - "output shape [2, 3, 16, 16]"
+        - "finite output"
+        - "gradient reaches the input"
+
+  - id: torch.nn.functional.interpolate/bicubic
+    description: "2D bicubic interpolation on a 4D tensor using the cubic convolution kernel with alpha=-0.75."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "4"
+        shape: "(N, C, H_in, W_in)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "4"
+        shape: "(N, C, H_out, W_out)"
+    settings:
+      size:
+        type: "int or tuple[int, int]"
+        default: null
+        domain: "exactly one of size or scale_factor"
+      scale_factor:
+        type: "float or tuple[float, float]"
+        default: null
+        domain: "exactly one of size or scale_factor"
+      mode:
+        type: str
+        default: bicubic
+        domain: "'bicubic'"
+      align_corners:
+        type: "bool or None"
+        default: null
+        domain: "true, false or None; None is treated as false"
+      recompute_scale_factor:
+        type: "bool or None"
+        default: null
+        domain: "true requires scale_factor and no size"
+      antialias:
+        type: bool
+        default: false
+        domain: "true or false"
+    shape_rules:
+      - "input rank must be 4; 3D and 5D bicubic inputs raise (verified)"
+      - "size int applies to both spatial axes; a tuple must have length 2"
+      - "output H and W must be positive"
+    dtype_rules:
+      - "float32 verified on CPU; float16, bfloat16, float64 and uint8 were not probed for mode='bicubic'"
+    layout_rules:
+      - "strided 4D inputs are accepted; non-contiguous and channels-last inputs were not separately probed for bicubic"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "4D image tensor"
+      consumers:
+        - "4D conv/pool or value clamp before display or scoring"
+    representation:
+      rule_ids:
+        - interpolate_bicubic_rank4
+        - interpolate_align_corners
+      notes: "Bicubic can overshoot the input range; this is a numeric-domain risk for a score path, not a shape failure."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 8, 8]"
+        - "size=(12, 12), mode='bicubic'"
+      checks:
+        - "output shape [2, 3, 12, 12]"
+        - "output is finite (overshoot allowed)"
+        - "gradient reaches the input"
+
+  - id: torch.nn.functional.interpolate/trilinear
+    description: "3D trilinear interpolation on a 5D (N, C, D, H, W) tensor."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "5"
+        shape: "(N, C, D_in, H_in, W_in)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "5"
+        shape: "(N, C, D_out, H_out, W_out)"
+    settings:
+      size:
+        type: "int or tuple[int, int, int]"
+        default: null
+        domain: "exactly one of size or scale_factor"
+      scale_factor:
+        type: "float or tuple[float, float, float]"
+        default: null
+        domain: "exactly one of size or scale_factor"
+      mode:
+        type: str
+        default: trilinear
+        domain: "'trilinear'"
+      align_corners:
+        type: "bool or None"
+        default: null
+        domain: "true, false or None; None is treated as false"
+      recompute_scale_factor:
+        type: "bool or None"
+        default: null
+        domain: "true requires scale_factor and no size"
+      antialias:
+        type: bool
+        default: false
+        domain: "false in this form"
+    shape_rules:
+      - "input rank must be 5; a 3D or 4D input with mode='trilinear' raises (verified)"
+      - "size int applies to all three spatial axes; a tuple must have length 3"
+      - "output D, H and W must be positive"
+    dtype_rules:
+      - "float32 verified on CPU; float16, bfloat16 and float64 were not probed for mode='trilinear'"
+    layout_rules:
+      - "strided 5D inputs are accepted; non-contiguous 5D inputs were not separately probed"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "5D volume tensor"
+      consumers:
+        - "3D conv/pool or flatten to (N, C*D*H*W)"
+    representation:
+      rule_ids:
+        - interpolate_trilinear_rank5
+        - interpolate_align_corners
+      notes: "Separate form because the rank requirement and the size tuple length differ from bilinear."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 4, 8, 8]"
+        - "size=(6, 12, 12)"
+      checks:
+        - "output shape [2, 3, 6, 12, 12]"
+        - "finite output"
+        - "gradient reaches the input"
+
+  - id: torch.nn.functional.interpolate/lanczos
+    description: "4D Lanczos-3 resampling (6-tap windowed sinc) on CPU; requires antialias=True."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "4"
+        shape: "(N, C, H_in, W_in)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "4"
+        shape: "(N, C, H_out, W_out)"
+    settings:
+      size:
+        type: "int or tuple[int, int]"
+        default: null
+        domain: "exactly one of size or scale_factor"
+      scale_factor:
+        type: "float or tuple[float, float]"
+        default: null
+        domain: "exactly one of size or scale_factor"
+      mode:
+        type: str
+        default: lanczos
+        domain: "'lanczos'"
+      align_corners:
+        type: "bool or None"
+        default: null
+        domain: "true, false or None; aligned with Pillow when false"
+      recompute_scale_factor:
+        type: "bool or None"
+        default: null
+        domain: "true requires scale_factor and no size"
+      antialias:
+        type: bool
+        default: true
+        domain: "must be true; false raises ValueError (verified)"
+    shape_rules:
+      - "input rank must be exactly 4; 3D and 5D lanczos inputs raise (verified)"
+      - "size/scale_factor rules match bilinear; output H and W must be positive"
+      - "the operation is CPU-only in 2.12.0+cpu (docs)"
+    dtype_rules:
+      - "float32 verified on CPU; float16, bfloat16 and float64 were not probed for mode='lanczos'"
+    layout_rules:
+      - "strided 4D inputs are accepted; non-contiguous and channels-last inputs were not separately probed for lanczos"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "4D image tensor on CPU"
+      consumers:
+        - "same as bilinear; clamp if overshoot matters"
+    representation:
+      rule_ids:
+        - interpolate_lanczos_rank4
+        - interpolate_lanczos_antialias
+      notes: "This mode is new relative to older catalogs; it is a distinct form because antialias=True and CPU/4D are mandatory."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 8, 8]"
+        - "size=(12, 12), mode='lanczos', antialias=True"
+      checks:
+        - "output shape [2, 3, 12, 12]"
+        - "finite output"
+        - "antialias=False raises ValueError"
+
+combination_notes:
+  - "resize and scale_factor are mutually exclusive; exactly one must be set."
+  - "align_corners is legal only for linear, bilinear, bicubic and trilinear; nearest, nearest-exact and area reject it (verified)."
+  - "antialias is legal only for bilinear, bicubic and lanczos and requires a 4D input (verified)."
+  - "lanczos requires antialias=True and is CPU-only; it cannot be used as a drop-in replacement for bilinear on an accelerator path."
+  - "The first two axes are batch and channel; applying interpolate to a sequence axis requires an explicit reshape and can mix tokens."
+  - "Bicubic and lanczos can overshoot the input range; clamp before a bounded score consumer."
+
+open_questions:
+  - "Non-integer scale-factor rounding is not documented; only exact factors (2.0, 2.5) were probed."
+  - "bool, complex, float8 and quantized dtype behavior was not tested."
+  - "CUDA/MPS support, determinism and float16 gradient accuracy were not tested on this CPU build."
+  - "Lanczos support may be new in 2.12; confirm whether the 2.9 target used by the catalog has it."

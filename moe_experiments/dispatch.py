@@ -326,11 +326,30 @@ def _overlay() -> str:
     raise RuntimeError("no transformers 5.x overlay found; set MOEX_OVERLAY")
 
 
+def select_gpu(inherited: str | None, choice: str | None) -> str:
+    """The device one arm runs on.
+
+    ``choice`` (env ``GATEX_GPU``) indexes the GPUs this job may use: under
+    SLURM those are listed in the inherited ``CUDA_VISIBLE_DEVICES`` (physical
+    ids or ``0,1`` with cgroup isolation), so an arm never lands on a GPU of
+    another job. Without an inherited list it is the device index itself.
+    """
+    index = int(choice) if choice not in (None, "") else 0
+    devices = [d.strip() for d in (inherited or "").split(",") if d.strip()]
+    if devices:
+        if index >= len(devices):
+            raise ValueError(f"GATEX_GPU={index} but this job only has GPUs {devices}")
+        return devices[index]
+    return str(index)
+
+
 def experiment_env() -> dict[str, str]:
     """The environment of the earlier gate-cycle dispatch, plus seed pinning."""
     env = dict(os.environ)
+    gpu = select_gpu(os.environ.get("CUDA_VISIBLE_DEVICES"), os.environ.get("GATEX_GPU"))
     env.update({
-        "CUDA_VISIBLE_DEVICES": "0",
+        # one visible device per arm; eval subprocesses then use device 0 of it
+        "CUDA_VISIBLE_DEVICES": gpu,
         "NNGPT_MOE_EVAL_CUDA": "0",
         # Evaluated CV models are not written back to LEMUR: every arm then
         # trains on the same corpus, so arms differ only in the factor under

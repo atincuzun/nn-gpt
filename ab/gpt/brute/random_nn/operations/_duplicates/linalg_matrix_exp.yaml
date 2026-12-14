@@ -1,0 +1,73 @@
+operation: torch.linalg.matrix_exp
+namespace: torch.linalg
+group: BLAS and LAPACK Operations
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.linalg.matrix_exp.html
+status: forward_operation
+
+forms:
+  - id: torch.linalg.matrix_exp/default
+    description: "Matrix exponential of a square matrix or batch of square matrices via scaling and squaring."
+    inputs:
+      - name: A
+        kind: tensor
+        dtype: "float16, bfloat16, float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "[..., n, n]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as A"
+        rank: "same as A"
+        shape: "[..., n, n]"
+    settings: {}
+    shape_rules:
+      - "the last two axes must be square and equal, n x n"
+      - "all leading axes are batch axes and are preserved"
+      - "non-square input raises a square-matrix error (verified)"
+      - "the 0 x 0 matrix is accepted and returns a 0 x 0 matrix (verified)"
+    dtype_rules:
+      - "float16, bfloat16, float32, float64, complex64 and complex128 are supported on CPU (verified)"
+      - "integer input is rejected with a floating-point-or-complex error (verified)"
+      - "complex input uses complex arithmetic"
+    layout_rules:
+      - "matrices occupy the last two axes; any strided layout is accepted"
+      - "output is a fresh dense [..., n, n] tensor"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - matrix_exp_shape
+        - matrix_exp_dtype
+        - matrix_exp_scaling
+      notes: "Encode as a square-matrix exponential with no out= port and no triangle assumptions."
+    witness:
+      inputs:
+        - "A: float32[2, 3, 3] near zero"
+      checks:
+        - "output shape [2, 3, 3]"
+        - "output approximates I + A + A @ A / 2 for small A"
+        - "gradient reaches A"
+      failure_checks:
+        - "non-square input raises (verified)"
+
+combination_notes:
+  - "torch.matrix_exp is an alias of this operation and shares the same behavior."
+  - "Scaling and squaring can overflow for matrices with large norm; the output may become Inf or NaN without an error."
+  - "The exponential is dense even when A is sparse or triangular, so downstream sparsity assumptions do not survive."
+  - "There is no out= argument; an in-place destination must be emulated by a copy."
+
+open_questions:
+  - "The exact scaling threshold and the norm used to choose it were not characterized."
+  - "Behavior for matrices containing non-finite values was not measured."

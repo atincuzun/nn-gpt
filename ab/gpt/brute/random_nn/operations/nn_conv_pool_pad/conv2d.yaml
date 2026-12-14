@@ -1,0 +1,108 @@
+operation: torch.nn.Conv2d
+namespace: torch.nn
+group: Convolution Layers
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.nn.Conv2d.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.Conv2d/default
+    description: Cross-correlates 2-D input patches with learned filters and adds an optional per-channel bias.
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "floating point; complex64 with complex parameters (experimental)"
+        rank: "3 or 4"
+        shape: "(C_in, H_in, W_in) or (N, C_in, H_in, W_in)"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "(C_out, H_out, W_out) or (N, C_out, H_out, W_out)"
+    settings:
+      in_channels:
+        type: int
+        domain: ">= 1; must equal the input channel size"
+      out_channels:
+        type: int
+        domain: ">= 1; must be divisible by groups"
+      kernel_size:
+        type: "int or tuple[int, int]"
+        domain: ">= 1"
+      stride:
+        type: "int or tuple[int, int]"
+        default: 1
+        domain: ">= 1"
+      padding:
+        type: "int, tuple[int, int], or str"
+        default: 0
+        domain: ">= 0 per side; 'same' or 'valid'; 'same' requires stride 1"
+      dilation:
+        type: "int or tuple[int, int]"
+        default: 1
+        domain: ">= 1"
+      groups:
+        type: int
+        default: 1
+        domain: ">= 1; divides in_channels and out_channels"
+      bias:
+        type: bool
+        default: true
+      padding_mode:
+        type: str
+        default: zeros
+        domain: "zeros, reflect, replicate, or circular; all four verified on CPU"
+    shape_rules:
+      - "H_out = floor((H_in + 2*padding[0] - dilation[0]*(kernel_size[0]-1) - 1)/stride[0]) + 1; W_out uses index 1"
+      - "padding='valid': same formula with padding 0"
+      - "padding='same': H_out = H_in and W_out = W_in; stride must be 1"
+      - "weight shape [out_channels, in_channels//groups, kH, kW]; bias shape [out_channels] when bias=true"
+      - "reflect padding requires each positive pad < the corresponding input size; circular requires <=; replicate has no upper bound"
+      - "unbatched (C_in, H_in, W_in) input is accepted"
+    dtype_rules:
+      - "input and parameters must have the same dtype"
+      - "float16, bfloat16, float32, float64 verified on CPU; complex64 verified with complex parameters (experimental)"
+      - "integer input is rejected"
+    layout_rules:
+      - "any strided layout accepted; channels_last is accepted and preserved as a layout choice, not a value change"
+    effects:
+      alias: fresh
+      mutation: none
+      state:
+        - weight
+        - bias
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: fixed-window
+    needs:
+      producers:
+        - "view/reshape that maps one token vector to (C_in, H_in, W_in) inside the same token"
+      consumers:
+        - "operations that accept channel-first 2-D maps; flatten back to one vector per token"
+    representation:
+      rule_ids:
+        - conv2d_shape
+        - convnd_parameters
+        - conv_padding_modes
+      notes: "Catalog tag F: allowed only when both spatial axes stay inside one token. Record kernel, stride, padding, dilation, groups, bias, and padding_mode; H_out and W_out replace H_in and W_in downstream."
+    witness:
+      inputs:
+        - "input: float32[2, 3, 12, 12]"
+        - "unbatched input: float32[3, 12, 12]"
+      checks:
+        - "Conv2d(3, 4, 3, stride=2, padding=1) -> float32[2, 4, 6, 6]"
+        - "unbatched Conv2d(3, 4, 3, stride=2, padding=1) -> float32[4, 6, 6]"
+        - "output is finite and gradient reaches weight and bias"
+        - "channels_last input returns the same shape"
+
+combination_notes:
+  - "Both spatial axes can shrink or grow, so downstream shape contracts must be recomputed."
+  - "A fixed non-zero padding_mode can become invalid after a pooling or strided conv shrinks an axis."
+  - "'same' padding is rejected with stride > 1."
+
+open_questions:
+  - "Complex convolution works in 2.12 but is marked experimental; registry support is undecided."

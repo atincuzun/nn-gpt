@@ -1,0 +1,151 @@
+operation: norm
+namespace: torch
+group: Reduction Ops
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.norm.html
+status: forward_operation
+forms:
+- id: torch.norm/vector
+  description: Computes a vector norm over one or more dimensions; deprecated in favor of linalg.vector_norm.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: floating point or complex
+    rank: '>= 0'
+    shape: '[*]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: same floating dtype for real input; real dtype for complex input
+    rank: same as input with reduced dims removed or size 1
+    shape: '[*]'
+  settings:
+    p:
+      type: int, float, inf, or 'fro'
+      default: fro
+    dim:
+      type: int or tuple of ints
+      default: null
+    keepdim:
+      type: bool
+      default: false
+    dtype:
+      type: torch.dtype or null
+      default: null
+    out:
+      type: tensor or tuple of tensors or null
+      default: null
+  shape_rules:
+  - p numeric flattens the selected dims into one vector and computes sum(abs(x)**p)**(1/p)
+  - dim=None flattens the whole input
+  - keepdim=True with dim=None returns shape [1]*input.rank on 2.12 CPU even though the docs say keepdim is ignored
+  dtype_rules:
+  - Input must be floating point or complex; integer input is rejected even when dtype is supplied on 2.12 CPU
+  - p=0, inf, -inf, negative and non-integer values are accepted at runtime
+  - Empty input returns 0
+  layout_rules:
+  - any strided layout accepted
+  effects:
+    alias: fresh
+    mutation: out= destination (optional)
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: norm value depends on data; output shape is fixed
+    token_mixing: sequence-wide
+  needs:
+    producers:
+    - input must be floating point or complex
+    consumers:
+    - deprecated API; new graphs should use linalg.vector_norm
+  representation:
+    rule_ids:
+    - reduction_norm_vector
+    notes: Encode p and dim. Keep the deprecation warning and the keepdim-without-dim discrepancy.
+  witness:
+    inputs:
+    - 'input: float32[2,2] = [[3,4],[6,8]]'
+    checks:
+    - norm() returns 0-D 11.1803
+    - norm(p=2, dim=1) returns [5, 10]
+    - integer input raises
+- id: torch.norm/matrix
+  description: Computes a Frobenius or nuclear matrix norm over a two-dimension tuple; deprecated.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: floating point or complex
+    rank: '>= 0'
+    shape: '[*]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: real floating type
+    rank: same as input with the two reduced dims removed or size 1
+    shape: '[*]'
+  settings:
+    p:
+      type: str
+      required: true
+      domain: fro | nuc
+    dim:
+      type: tuple of two ints
+      required: true
+    keepdim:
+      type: bool
+      default: false
+    dtype:
+      type: torch.dtype or null
+      default: null
+    out:
+      type: tensor or tuple of tensors or null
+      default: null
+  shape_rules:
+  - p='fro' requires a two-dim tuple; three or more reduced dims raise
+  - p='nuc' requires exactly two reduced dimensions
+  - keepdim=True keeps both reduced dims with size 1
+  dtype_rules:
+  - Input must be floating point or complex
+  - Output is real for complex input
+  - Empty matrices return 0
+  layout_rules:
+  - any strided layout accepted
+  effects:
+    alias: fresh
+    mutation: out= destination (optional)
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: norm value depends on data; output shape is fixed
+    token_mixing: sequence-wide
+  needs:
+    producers:
+    - input must have at least two dimensions and a valid two-dim reduction tuple
+    consumers:
+    - deprecated API; new graphs should use linalg.matrix_norm
+  representation:
+    rule_ids:
+    - reduction_norm_matrix
+    notes: Encode the two-dim tuple separately from the vector form because the shape rules differ.
+  witness:
+    inputs:
+    - 'input: float32[2,3] = [[1,2,3],[4,5,6]]'
+    checks:
+    - norm('fro', dim=(0,1)) returns 9.5394
+    - norm('nuc') returns the sum of singular values
+    - a 3-dim tuple raises
+combination_notes:
+- torch.norm is deprecated; linalg.vector_norm and linalg.matrix_norm are outside this group
+- p='fro' and p='nuc' require a two-dim tuple; numeric p can reduce any number of dims
+- keepdim behavior when dim=None differs from the docs
+- Integer input is rejected even with dtype on CPU 2.12
+open_questions:
+- Docs say the input is cast when dtype is supplied, but 2.12 CPU rejects integer input before the cast
+- Docs say keepdim is ignored when dim=None, but 2.12 CPU returns an all-ones rank-preserving shape
+- Negative and non-integer p behavior is not documented
+- The complex restriction and empty-matrix behavior on other devices were not verified

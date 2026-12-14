@@ -1,0 +1,91 @@
+operation: torch.asarray
+namespace: torch
+group: Creation Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.asarray.html
+status: forward_operation
+
+forms:
+  - id: torch.asarray/default
+    description: "Converts an object to a tensor, sharing memory when possible and optionally controlling copy and requires_grad."
+    inputs:
+      - name: obj
+        kind: "tensor, NumPy array or scalar, DLPack capsule, buffer, scalar, or sequence"
+        dtype: "any; inferred or overridden"
+        rank: "any"
+        shape: "any"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "obj dtype unless dtype is overridden"
+        rank: "obj rank"
+        shape: "obj shape"
+    settings:
+      dtype:
+        type: torch.dtype
+        default: "None (infer from obj)"
+      device:
+        type: torch.device
+        default: "None (obj device, or current default device for sequences)"
+      copy:
+        type: "optional bool"
+        default: "None (share memory whenever possible)"
+        note: "copy=True forces a copy; copy=False requires sharing and raises when sharing is impossible"
+      requires_grad:
+        type: "optional bool"
+        default: "None (infer from obj; default false)"
+        note: "True retains tensor autograd history when obj is a tensor with history"
+      in_place_form:
+        value: none
+      like_form:
+        value: none
+    shape_rules:
+      - "output shape and rank come from the supplied object"
+      - "no value-dependent size or shape"
+    dtype_rules:
+      - "dtype is inferred from obj unless overridden"
+      - "dtype or device changes prevent sharing and produce a copy"
+      - "copy=False with a dtype change raises ValueError"
+      - "NumPy scalars always produce a copy"
+      - "buffers are interpreted as bytes grouped by the dtype element size; the default dtype is the default float dtype"
+    layout_rules:
+      - "strided CPU tensor verified; other layouts and devices unverified"
+    effects:
+      alias: "alias of an input when obj is a tensor, NumPy array, or DLPack capsule and sharing is possible; otherwise fresh"
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: "inherited from obj"
+      gradient: differentiable
+      data_dependent: "output shape and dtype come from the object; values do not determine the shape"
+      token_mixing: none
+    needs:
+      producers:
+        - "a tensor, array, buffer, or sequence with a known shape and dtype"
+      consumers:
+        - "consumers must respect the alias when no copy occurred"
+    representation:
+      rule_ids:
+        - dtype_device_conversion
+        - alias_or_copy_control
+      notes: "More general than torch.as_tensor: it exposes copy and requires_grad. Default behavior aliases when possible, which is a graph-ownership hazard. Record the resolved copy decision and requires_grad in the plan instance."
+    witness:
+      inputs:
+        - "obj: float32[3] tensor"
+      checks:
+        - "asarray(obj) is obj by default"
+        - "copy=True returns a distinct storage"
+        - "copy=False with dtype=float64 raises ValueError"
+        - "requires_grad=True on a non-leaf tensor preserves the grad_fn"
+        - "a NumPy array shares memory by default"
+        - "a NumPy scalar produces a copy"
+
+combination_notes:
+  - "Reject in-place or out= consumers that cannot prove non-overlap with a shared input."
+  - "copy=False is a hard alias contract; reject when dtype or device would require a copy."
+  - "requires_grad=True can preserve an upstream autograd history, so the output is not necessarily a leaf."
+
+open_questions:
+  - "Buffer-protocol interpretation and DLPack sharing were not exhaustively probed; tensor and NumPy cases were verified."
+  - "Exact CUDA and non-strided behavior is unverified on the installed CPU-only build."

@@ -1,0 +1,385 @@
+operation: torch.linalg.lstsq
+namespace: torch.linalg
+group: torch.linalg
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.linalg.lstsq.html
+status: forward_operation
+
+forms:
+  - id: torch.linalg.lstsq/gels
+    description: "Least-squares solution with the QR-based gels driver for full-rank A; returns residuals when m > n and leaves rank and singular values empty."
+    inputs:
+      - name: A
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "(*, m, n)"
+        required: true
+      - name: B
+        kind: tensor
+        dtype: same as A
+        rank: ">= 1"
+        shape: "(*, m) or (*, m, k), broadcastable batch dimensions"
+        required: true
+    outputs:
+      - name: solution
+        kind: tensor
+        dtype: same as A
+        rank: "same as broadcast batch plus 0 or 1"
+        shape: "(*, n) for a 1-D B; (*, n, k) for a 2-D B"
+      - name: residuals
+        kind: tensor
+        dtype: "real dtype corresponding to A"
+        rank: "same as broadcast batch plus 1"
+        shape: "(*, k), or (1,) for a 1-D B, when m > n and every matrix is full rank; otherwise a 0-size tensor"
+      - name: rank
+        kind: tensor
+        dtype: int64
+        rank: "1"
+        shape: "(0,); gels does not compute rank"
+      - name: singular_values
+        kind: tensor
+        dtype: "real dtype corresponding to A"
+        rank: "1"
+        shape: "(0,); gels does not compute singular values"
+    settings:
+      rcond:
+        type: "float or None"
+        default: null
+        domain: "not used by gels; accepted for signature compatibility"
+      driver:
+        type: str
+        default: "'gels' in this form"
+        domain: "'gels'"
+    shape_rules:
+      - "A's row axis m must equal B's row axis m"
+      - "A.ndim must be greater than or equal to B.ndim and at most one greater; a batched B with a lower-rank A raises RuntimeError"
+      - "B may be 1-D (m,) and then the solution is 1-D (n,)"
+      - "A and B batch dimensions broadcast; the solution follows the broadcast batch"
+      - "solution has shape (*, n) for a 1-D B and (*, n, k) for a 2-D B"
+      - "residuals has shape (*, k) only when m > n and every matrix is full rank; otherwise it is a 0-size tensor"
+      - "for a 1-D B of shape (m,), a computed residual has shape (1,)"
+      - "rank and singular_values are always empty for gels"
+      - "cost is QR-based, about O(m n^2 + m n k) per matrix"
+    dtype_rules:
+      - "float32, float64, complex64 and complex128 verified on CPU"
+      - "A and B must share the same dtype"
+      - "complex input produces a complex solution and real residuals"
+      - "float16 and bfloat16 rejected on CPU"
+      - "rank is int64"
+    layout_rules:
+      - "dense strided input"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: "solution is real or complex following A; residuals are real; rank is a count"
+      gradient: "differentiable through solution; residual gradient was not independently tested for this driver; rank and singular_values are non-differentiable"
+      data_dependent: "residual population depends on m, n and on rank deficiency; output shapes of rank and singular_values are fixed but empty"
+      token_mixing: none
+    needs:
+      producers:
+        - "A and B with matching row axis and identical dtypes"
+      consumers:
+        - "consumers that treat rank and singular_values as absent slots"
+    representation:
+      rule_ids:
+        - lstsq_gels_contract
+        - lstsq_residual_conditions
+        - lstsq_driver_tuple_slots
+      notes: "Gels assumes full-rank A. The tuple contract is fixed at four outputs, but rank and singular_values are deliberately empty. Consumers must not index them as if they had data."
+    witness:
+      inputs:
+        - "A: float32[4, 3] full rank"
+        - "B: float32[4, 2]"
+      checks:
+        - "solution shape [3, 2], residuals shape [2], rank shape [0], singular_values shape [0]"
+        - "A @ solution is close to B"
+        - "gradient reaches A and B through solution"
+        - "singular_values is non-differentiable"
+
+  - id: torch.linalg.lstsq/gelsy
+    description: "Rank-revealing QR with column pivoting (gelsy), the CPU default; computes rank but leaves residuals and singular values empty."
+    inputs:
+      - name: A
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "(*, m, n)"
+        required: true
+      - name: B
+        kind: tensor
+        dtype: same as A
+        rank: ">= 1"
+        shape: "(*, m) or (*, m, k), broadcastable batch dimensions"
+        required: true
+    outputs:
+      - name: solution
+        kind: tensor
+        dtype: same as A
+        rank: "same as broadcast batch plus 0 or 1"
+        shape: "(*, n) for a 1-D B; (*, n, k) for a 2-D B"
+      - name: residuals
+        kind: tensor
+        dtype: "real dtype corresponding to A"
+        rank: "1"
+        shape: "(0,); gelsy does not return residuals in the probed build"
+      - name: rank
+        kind: tensor
+        dtype: int64
+        rank: "same as A's batch dimensions"
+        shape: "(*); one rank per matrix in A's batch"
+      - name: singular_values
+        kind: tensor
+        dtype: "real dtype corresponding to A"
+        rank: "1"
+        shape: "(0,); gelsy does not compute singular values"
+    settings:
+      rcond:
+        type: "float or None"
+        default: null
+        domain: "threshold multiplier; None uses eps(A) * max(m, n)"
+      driver:
+        type: str
+        default: "'gelsy' when driver is None on CPU"
+        domain: "'gelsy'"
+    shape_rules:
+      - "A's row axis m must equal B's row axis m"
+      - "A.ndim must be greater than or equal to B.ndim and at most one greater; a batched B with a lower-rank A raises RuntimeError"
+      - "B may be 1-D (m,) and then the solution is 1-D (n,)"
+      - "A and B batch dimensions broadcast; solution follows the broadcast batch"
+      - "rank follows A's batch dimensions, not the broadcast batch; a batch-1 A with a batch-2 B gives rank shape [1]"
+      - "residuals and singular_values are empty"
+      - "cost is QR with pivoting, about O(m n^2 + m n k) per matrix"
+    dtype_rules:
+      - "float32, float64, complex64 and complex128 verified on CPU"
+      - "complex solution, real rank; A and B must share dtype"
+      - "float16 and bfloat16 rejected on CPU"
+    layout_rules:
+      - "dense strided input"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: "solution is real or complex; rank is a count"
+      gradient: "differentiable through solution; residuals, rank and singular_values are not useful gradient paths"
+      data_dependent: "rank values depend on A's spectrum and rcond; the rank shape follows A's batch"
+      token_mixing: none
+    needs:
+      producers:
+        - "A and B with matching row axis and identical dtypes"
+      consumers:
+        - "consumers that use the computed rank and ignore residuals and singular values"
+    representation:
+      rule_ids:
+        - lstsq_gelsy_contract
+        - lstsq_rank_shape_from_A
+        - lstsq_rcond_semantics
+      notes: "This is the CPU default when driver is None. Rank is computed from singular values thresholded at max(atol, sigma_1 * rcond). Residuals are empty in 2.12.0+cpu despite the general docs wording for full-rank m > n."
+    witness:
+      inputs:
+        - "A: float32[1, 3, 3] full rank"
+        - "B: float32[2, 3, 2]"
+      checks:
+        - "solution shape [2, 3, 2]"
+        - "rank shape [1] and value 3"
+        - "residuals and singular_values are empty"
+        - "a rank-deficient A produces a rank below n"
+        - "gradient reaches A and B through solution"
+
+  - id: torch.linalg.lstsq/gelsd
+    description: "SVD-based divide-and-conquer least squares (gelsd); computes residuals, rank and singular values."
+    inputs:
+      - name: A
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "(*, m, n)"
+        required: true
+      - name: B
+        kind: tensor
+        dtype: same as A
+        rank: ">= 1"
+        shape: "(*, m) or (*, m, k), broadcastable batch dimensions"
+        required: true
+    outputs:
+      - name: solution
+        kind: tensor
+        dtype: same as A
+        rank: "same as broadcast batch plus 0 or 1"
+        shape: "(*, n) for a 1-D B; (*, n, k) for a 2-D B"
+      - name: residuals
+        kind: tensor
+        dtype: "real dtype corresponding to A"
+        rank: "same as broadcast batch plus 1"
+        shape: "(*, k), or (1,) for a 1-D B, when computed; empty otherwise"
+      - name: rank
+        kind: tensor
+        dtype: int64
+        rank: "same as A's batch dimensions"
+        shape: "(*)"
+      - name: singular_values
+        kind: tensor
+        dtype: "real dtype corresponding to A"
+        rank: "same as A's batch dimensions plus 1"
+        shape: "(*, min(m, n))"
+    settings:
+      rcond:
+        type: "float or None"
+        default: null
+        domain: "threshold multiplier; None uses eps(A) * max(m, n)"
+      driver:
+        type: str
+        default: "'gelsd' in this form"
+        domain: "'gelsd'"
+    shape_rules:
+      - "A's row axis m must equal B's row axis m"
+      - "A.ndim must be greater than or equal to B.ndim and at most one greater; a batched B with a lower-rank A raises RuntimeError"
+      - "B may be 1-D (m,) and then the solution is 1-D (n,)"
+      - "A and B batch dimensions broadcast; residuals follow the broadcast batch, rank and singular_values follow A's batch"
+      - "singular_values has last axis min(m, n)"
+      - "residuals is populated when m > n and every matrix in A's batch is full rank; otherwise it is empty"
+      - "for a 1-D B of shape (m,), a computed residual has shape (1,)"
+      - "cost is SVD-based; the docs note gelsd can use more memory than gelss"
+    dtype_rules:
+      - "float32, float64, complex64 and complex128 verified on CPU"
+      - "complex solution, real residuals and singular values"
+      - "float16 and bfloat16 rejected on CPU"
+    layout_rules:
+      - "dense strided input"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: "solution real or complex; residuals and singular values real; rank a count"
+      gradient: "solution and residuals are differentiable in the gelsd probe; singular_values and rank are non-differentiable"
+      data_dependent: "rank, residual population and singular values depend on A's spectrum and rcond"
+      token_mixing: none
+    needs:
+      producers:
+        - "A and B with matching row axis and identical dtypes"
+      consumers:
+        - "consumers of the solution, rank, residuals or spectrum"
+    representation:
+      rule_ids:
+        - lstsq_gelsd_contract
+        - lstsq_full_spectrum_outputs
+        - lstsq_rcond_semantics
+      notes: "This form exposes every documented output slot. Use it when rank or singular values are needed. Batch shapes of rank and singular_values come from A, while the solution and residuals can follow a broadcast B."
+    witness:
+      inputs:
+        - "A: float32[2, 4, 3] full rank"
+        - "B: float32[2, 4, 2]"
+      checks:
+        - "solution [2, 3, 2], residuals [2, 2], rank [2], singular_values [2, 3]"
+        - "A @ solution is close to B"
+        - "singular_values matches svdvals(A)"
+        - "gradient reaches A and B through solution"
+
+  - id: torch.linalg.lstsq/gelss
+    description: "SVD-based least squares (gelss) with the same output contract as gelsd but a lower-memory full-SVD path."
+    inputs:
+      - name: A
+        kind: tensor
+        dtype: "float32, float64, complex64, or complex128"
+        rank: ">= 2"
+        shape: "(*, m, n)"
+        required: true
+      - name: B
+        kind: tensor
+        dtype: same as A
+        rank: ">= 1"
+        shape: "(*, m) or (*, m, k), broadcastable batch dimensions"
+        required: true
+    outputs:
+      - name: solution
+        kind: tensor
+        dtype: same as A
+        rank: "same as broadcast batch plus 0 or 1"
+        shape: "(*, n) for a 1-D B; (*, n, k) for a 2-D B"
+      - name: residuals
+        kind: tensor
+        dtype: "real dtype corresponding to A"
+        rank: "same as broadcast batch plus 1"
+        shape: "(*, k), or (1,) for a 1-D B, when computed; empty otherwise"
+      - name: rank
+        kind: tensor
+        dtype: int64
+        rank: "same as A's batch dimensions"
+        shape: "(*)"
+      - name: singular_values
+        kind: tensor
+        dtype: "real dtype corresponding to A"
+        rank: "same as A's batch dimensions plus 1"
+        shape: "(*, min(m, n))"
+    settings:
+      rcond:
+        type: "float or None"
+        default: null
+        domain: "threshold multiplier; None uses eps(A) * max(m, n)"
+      driver:
+        type: str
+        default: "'gelss' in this form"
+        domain: "'gelss'"
+    shape_rules:
+      - "same shape rules as gelsd"
+      - "singular_values has last axis min(m, n)"
+      - "residuals is populated when m > n and every matrix in A's batch is full rank; otherwise it is empty"
+      - "for a 1-D B of shape (m,), a computed residual has shape (1,)"
+      - "the docs position gelss as the low-memory SVD alternative when gelsd runs out of memory"
+    dtype_rules:
+      - "same dtype rules as gelsd"
+    layout_rules:
+      - "dense strided input"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: "solution real or complex; residuals and singular values real; rank a count"
+      gradient: "solution and residuals are differentiable in the gelsd probe; singular_values and rank are non-differentiable"
+      data_dependent: "rank, residual population and singular values depend on A's spectrum and rcond"
+      token_mixing: none
+    needs:
+      producers:
+        - "A and B with matching row axis and identical dtypes"
+      consumers:
+        - "consumers of the solution, rank, residuals or spectrum"
+    representation:
+      rule_ids:
+        - lstsq_gelss_contract
+        - lstsq_full_spectrum_outputs
+        - lstsq_rcond_semantics
+      notes: "Identical tuple contract to gelsd; keep the driver in the form identity because the algorithm and memory profile differ."
+    witness:
+      inputs:
+        - "A: float32[2, 4, 3] full rank"
+        - "B: float32[2, 4, 2]"
+      checks:
+        - "solution [2, 3, 2], residuals [2, 2], rank [2], singular_values [2, 3]"
+        - "solution is within numerical tolerance of the gelsd solution"
+        - "gradient reaches A and B through solution"
+
+combination_notes:
+  - "B's row count must equal A's row count; there is no row broadcasting."
+  - "A.ndim must be greater than or equal to B.ndim and at most one greater; a batched B cannot be combined with a lower-rank A."
+  - "When A is 2-D, B may be 1-D (m,); the solution is then (n,) and a computed residual is (1,). A rank-3 A with a 1-D B is rejected by the rank-difference rule."
+  - "Default driver is gelsy on CPU and gels on CUDA; the CUDA driver assumes full-rank A."
+  - "Consumers must handle empty rank, residual and singular-value slots instead of assuming every tuple entry is populated."
+  - "Rank and singular_values follow A's batch dimensions; solution and residuals follow the broadcast batch."
+  - "Set rcond explicitly in a frozen graph because the default depends on dtype and max(m, n) and may change between releases."
+  - "A rank-deficient A is not an error; use the rank output to detect it. The gels driver assumes full rank and does not provide rank."
+  - "Matrix and row axes must lie inside one token; a sequence-axis system is token mixing."
+
+open_questions:
+  - "The docs say residuals are computed when m > n and A is full rank, but driver='gelsy' returned empty residuals on full-rank m > n input in 2.12.0+cpu. Treat the population rule as driver-specific."
+  - "The 1-D B shapes were verified for unbatched A only; a batched A with a 1-D B is rejected by the rank-difference rule."
+  - "CUDA drivers other than gels, MAGMA behavior, float16/bfloat16 and sparse inputs were not tested."
+  - "The exact behavior of gels on rank-deficient input was not characterized; the docs state only that it assumes full rank."
+  - "Gradient support for residuals was verified on a single full-rank batch; behavior for mixed-rank batches was not tested."

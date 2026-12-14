@@ -1,0 +1,140 @@
+operation: torch.bmm
+namespace: torch
+group: BLAS and LAPACK Operations
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.bmm.html
+status: forward_operation
+
+forms:
+  - id: torch.bmm/default
+    description: "Batched matrix-matrix product: out[b] = batch1[b] @ batch2[b]."
+    inputs:
+      - name: batch1
+        kind: tensor
+        dtype: "float, double, complex, or integer"
+        rank: "3"
+        shape: "[b, n, m]"
+        required: true
+      - name: batch2
+        kind: tensor
+        dtype: "same as batch1"
+        rank: "3"
+        shape: "[b, m, p]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as batch1"
+        rank: "3"
+        shape: "[b, n, p]"
+    settings: {}
+    shape_rules:
+      - "both inputs must be exactly 3-D"
+      - "the batch sizes must be equal; bmm does not broadcast the batch axis (verified)"
+      - "batch1.shape[-1] must equal batch2.shape[-2] (m)"
+      - "output is [b, n, p]"
+    dtype_rules:
+      - "both inputs must have the same dtype; no implicit promotion"
+      - "float16, bfloat16, float32, float64, complex64, complex128 and int64 are accepted on CPU (verified)"
+      - "complex inputs use the ordinary matrix product, without conjugation"
+    layout_rules:
+      - "matrices occupy the last two axes; axis 0 is the only batch axis"
+      - "any strided layout is accepted; inputs need not be contiguous"
+      - "output is a fresh contiguous [b, n, p] tensor"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - bmm_shape
+        - bmm_dtype
+        - bmm_batch
+      notes: "Encode as a strict batched GEMM with no broadcasting of batch dimensions."
+    witness:
+      inputs:
+        - "batch1: float32[2, 3, 4]"
+        - "batch2: float32[2, 4, 5]"
+      checks:
+        - "output shape [2, 3, 5]"
+        - "output[b] equals batch1[b] @ batch2[b]"
+        - "gradient reaches both inputs"
+      failure_checks:
+        - "different batch sizes raise instead of broadcasting (verified)"
+        - "mismatched inner dimensions raise; NaN and Inf propagate without a numerical failure signal"
+
+  - id: torch.bmm/out
+    description: "Same computation with a caller-provided output tensor."
+    inputs:
+      - name: batch1
+        kind: tensor
+        dtype: "same as batch2"
+        rank: "3"
+        shape: "[b, n, m]"
+        required: true
+      - name: batch2
+        kind: tensor
+        dtype: "same as batch1"
+        rank: "3"
+        shape: "[b, m, p]"
+        required: true
+      - name: out
+        kind: tensor
+        dtype: "same as batch1"
+        rank: "3"
+        shape: "[b, n, p]"
+        required: true
+    outputs:
+      - name: out
+        kind: tensor
+        dtype: "same as batch1"
+        rank: "3"
+        shape: "[b, n, p]"
+    settings: {}
+    shape_rules:
+      - "same as torch.bmm/default; out must have exactly [b, n, p]"
+    dtype_rules:
+      - "out dtype must equal the input dtype"
+    layout_rules:
+      - "out may be any strided tensor of shape [b, n, p]; its storage is written in place"
+    effects:
+      alias: "alias of an input"
+      mutation: "out= destination"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers: []
+      consumers: []
+    representation:
+      rule_ids:
+        - bmm_out
+      notes: "Model out as a destination port; the returned tensor aliases out."
+    witness:
+      inputs:
+        - "batch1: float64[2, 3, 4]"
+        - "batch2: float64[2, 4, 2]"
+        - "out: float64[2, 3, 2]"
+      checks:
+        - "returned tensor is out"
+        - "out[b] contains batch1[b] @ batch2[b]"
+
+combination_notes:
+  - "bmm rejects differing batch sizes; for broadcast batch dimensions use matmul."
+  - "Adding or removing a batch axis makes the input invalid for bmm; reshape first."
+  - "dtype must match exactly across inputs and out."
+
+open_questions:
+  - "The exact BLAS kernel and accumulation order are backend-dependent and were not characterized."

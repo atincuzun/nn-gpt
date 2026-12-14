@@ -1,0 +1,90 @@
+operation: nanquantile
+namespace: torch
+group: Reduction Ops
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.nanquantile.html
+status: forward_operation
+forms:
+- id: torch.nanquantile/q
+  description: Computes quantiles of the non-NaN elements along a dimension or over the flattened input.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: float32 or float64
+    rank: '>= 0'
+    shape: '[*]'
+    required: true
+  - name: q
+    kind: tensor or scalar
+    dtype: float scalar or 1-D tensor
+    rank: '>= 0'
+    shape: scalar or [nq]
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: same as input
+    rank: see shape rules
+    shape: '[...]'
+  settings:
+    dim:
+      type: int
+      default: null
+    keepdim:
+      type: bool
+      default: false
+    interpolation:
+      type: str
+      default: linear
+      domain: linear | lower | higher | midpoint | nearest
+    out:
+      type: tensor or tuple of tensors or null
+      default: null
+  shape_rules:
+  - dim=None flattens the input; a scalar q returns 0-D and a 1-D q prepends a dim of size len(q)
+  - dim=k reduces that dimension; a 1-D q prepends a dim of size len(q)
+  - keepdim=True with dim=None keeps every original dim with size 1 and prepends the q dim
+  - keepdim=True with dim=k keeps that dim with size 1
+  dtype_rules:
+  - Only float32 and float64 inputs are supported on CPU 2.12
+  - A tensor q must have the same dtype as the input and be scalar or 1-D with values in [0,1]
+  - All-NaN reduced slices return NaN
+  - Empty input raises
+  layout_rules:
+  - any strided layout accepted
+  effects:
+    alias: fresh
+    mutation: out= destination (optional)
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: quantile values depend on the non-NaN data and q
+    token_mixing: sequence-wide
+  needs:
+    producers:
+    - input must be float32/float64 and contain at least one non-NaN value
+    consumers:
+    - quantile output has a leading q axis when q is 1-D
+  representation:
+    rule_ids:
+    - reduction_nanquantile
+    notes: Encode q shape and interpolation; output rank depends on q rank and keepdim.
+  witness:
+    inputs:
+    - 'input: float32[2,3] = [[1,nan,3],[4,5,6]]'
+    - 'q: float32[1] = [0.5]'
+    checks:
+    - dim=1 returns [[2], [5]]
+    - all-NaN row returns NaN
+    - float16 input raises
+combination_notes:
+- q as a 1-D tensor adds a leading output dimension
+- q must have the same dtype as the input
+- Only float32/float64 are supported on CPU 2.12
+- keepdim with dim=None keeps the original rank with all dims set to 1
+open_questions:
+- The float32/float64-only restriction is not stated in the docs
+- Python lists for q are rejected; q must be a float or tensor
+- keepdim-without-dim shape rules are not documented
+- dim=() is rejected because dim must be an int

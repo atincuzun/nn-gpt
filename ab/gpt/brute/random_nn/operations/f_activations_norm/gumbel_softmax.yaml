@@ -1,0 +1,104 @@
+operation: gumbel_softmax
+namespace: torch.nn.functional
+group: Non-linear activation functions
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.functional.gumbel_softmax.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.functional.gumbel_softmax/soft
+    description: "Sample Gumbel noise, add it to logits, and apply a temperature-scaled softmax along dim; output is a probability distribution."
+    inputs:
+      - {name: logits, kind: tensor, dtype: "float16, bfloat16, float32, float64", rank: ">= 1", shape: "[..., num_features, ...]", required: true}
+    outputs:
+      - {name: output, kind: tensor, dtype: "same as logits", rank: "same as logits", shape: "[..., num_features, ...]"}
+    settings:
+      tau: {type: float, default: 1.0, domain: "positive for finite soft samples; docs say non-negative"}
+      hard: {type: bool, default: false, domain: "false for this form"}
+      eps: {type: float, default: 1.0e-10}
+      dim: {type: int, default: -1, domain: "valid axis of logits"}
+    shape_rules:
+      - "output shape equals logits shape"
+      - "dim must satisfy -rank <= dim < rank"
+      - "output sums to 1 along dim"
+    dtype_rules:
+      - "CPU 2.12.0 supports float16, bfloat16, float32, float64"
+      - "integer, bool, and complex logits are rejected"
+    layout_rules:
+      - "any strided layout accepted; output strides are not guaranteed to match the logits"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: unseeded random
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: "each output depends on all logits along dim and on a random Gumbel draw"
+      token_mixing: "none when dim is a feature axis; sequence-wide when dim is the token axis"
+    needs:
+      producers: []
+      consumers:
+        - "consumer must accept a probability tensor along dim"
+    representation:
+      rule_ids: [f_activations_norm.gumbel_softmax.random_axis_softmax]
+      notes: "Soft form: softmax((logits + Gumbel(0,1))/tau, dim). The op has no seed argument; randomness comes from the global generator. torch.manual_seed(seed) makes repeated calls reproducible."
+    witness:
+      inputs: ["logits: float32[2, 3]"]
+      checks:
+        - "output shape [2, 3] and dtype float32"
+        - "output sums to 1 along dim=1"
+        - "two calls with the same manual_seed are equal"
+        - "gradient reaches logits"
+
+  - id: torch.nn.functional.gumbel_softmax/hard
+    description: "Hard Gumbel-softmax: one-hot forward sample with a straight-through gradient equal to the soft sample gradient."
+    inputs:
+      - {name: logits, kind: tensor, dtype: "float16, bfloat16, float32, float64", rank: ">= 1", shape: "[..., num_features, ...]", required: true}
+    outputs:
+      - {name: output, kind: tensor, dtype: "same as logits", rank: "same as logits", shape: "[..., num_features, ...]"}
+    settings:
+      tau: {type: float, default: 1.0, domain: "positive for finite soft samples; docs say non-negative"}
+      hard: {type: bool, default: true, domain: "true for this form"}
+      eps: {type: float, default: 1.0e-10}
+      dim: {type: int, default: -1, domain: "valid axis of logits"}
+    shape_rules:
+      - "output shape equals logits shape"
+      - "dim must satisfy -rank <= dim < rank"
+      - "forward output is one-hot along dim"
+    dtype_rules:
+      - "CPU 2.12.0 supports float16, bfloat16, float32, float64"
+      - "integer, bool, and complex logits are rejected"
+    layout_rules:
+      - "any strided layout accepted; output strides are not guaranteed to match the logits"
+    effects:
+      alias: fresh
+      mutation: none
+      state: none
+      randomness: unseeded random
+      mode: invariant
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: "the selected index and the gradient depend on all logits along dim and on random Gumbel draws"
+      token_mixing: "none when dim is a feature axis; sequence-wide when dim is the token axis"
+    needs:
+      producers: []
+      consumers:
+        - "consumer must accept a one-hot tensor along dim"
+    representation:
+      rule_ids: [f_activations_norm.gumbel_softmax.straight_through]
+      notes: "Hard forward value is one-hot plus y_soft - y_soft.detach(), so the value is exactly one-hot and the gradient is the soft-sample gradient. No in-place argument exists."
+    witness:
+      inputs: ["logits: float32[2, 5]"]
+      checks:
+        - "output shape [2, 5] and dtype float32"
+        - "each row contains exactly one 1 and the rest 0 in forward"
+        - "manual_seed makes repeated calls equal"
+        - "gradient reaches logits and is finite"
+
+combination_notes:
+  - "dim is positional to the input rank; an upstream reshape or transpose invalidates a previously chosen dim."
+  - "The op is documented as legacy and may be removed from torch.nn.functional in a future release."
+open_questions:
+  - "tau=0 is accepted but produces nan samples in 2.12; negative tau is accepted but undocumented."
+  - "The exact role of eps is not documented; the default was left unchanged."
+  - "Device support beyond CPU was not verified."

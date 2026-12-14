@@ -1,0 +1,83 @@
+operation: torch.Tensor.exponential_
+namespace: torch
+group: Random sampling
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.Tensor.exponential_.html
+status: forward_operation
+
+forms:
+  - id: torch.Tensor.exponential_/inplace
+    description: "Fills self in place with samples from Exponential(lambd)."
+    inputs:
+      - name: self
+        kind: tensor
+        dtype: "floating; not integer, bool, or complex"
+        rank: "any"
+        shape: "any"
+        required: true
+    outputs:
+      - name: self
+        kind: tensor
+        dtype: "same as self"
+        rank: "same as self"
+        shape: "same as self"
+    settings:
+      lambd:
+        type: float
+        default: 1
+        domain: "> 0"
+      generator:
+        type: torch.Generator
+        default: "None (global default generator)"
+        requirement: "use an explicitly seeded generator; otherwise the global RNG state is consumed"
+      in_place_form:
+        value: "this form"
+      out_of_place_form:
+        value: none
+      like_form:
+        value: none
+    shape_rules:
+      - "self shape is unchanged"
+    dtype_rules:
+      - "self must be float16, bfloat16, float32, or float64"
+      - "integer, bool, and complex self are rejected"
+    layout_rules:
+      - "strided CPU tensor verified; other layouts and devices unverified on the installed CPU-only build"
+    effects:
+      alias: "alias of an input"
+      mutation: "in-place on owned storage"
+      state: "generator state"
+      randomness: "seeded random"
+      mode: invariant
+      value_semantics: real
+      gradient: non-differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "mutable floating tensor on storage owned by the graph, with no observable alias"
+      consumers:
+        - "all consumers must be ordered after the mutation"
+        - "PyTorch rejects in-place use on a leaf tensor that requires grad"
+    representation:
+      rule_ids:
+        - random_seeded_inplace
+        - exponential_positive
+      notes: "Stateful in-place random node. Samples are strictly positive; PyTorch does not sample zero even though the mathematical support includes zero. Record the seeded generator and reject lambd <= 0. The docs list this under In-place random sampling."
+    witness:
+      inputs:
+        - "self: float32[2, 3] zeros"
+        - "lambd: 1.0"
+        - "generator: manual_seed(0)"
+      checks:
+        - "returns the same tensor object and dtype"
+        - "all values are strictly greater than zero"
+        - "same generator seed reproduces identical values"
+        - "lambd=0 or lambd<0 raises"
+
+combination_notes:
+  - "Reject the form if any live alias or view can observe self."
+  - "Use an explicit generator; do not rely on global RNG consumption order."
+  - "The strictly positive support makes log and reciprocal downstream consumers finite for finite samples."
+
+open_questions:
+  - "Exact CUDA and non-strided behavior is unverified on the installed torch 2.12.0+cpu build."

@@ -1,0 +1,71 @@
+operation: gt
+namespace: torch
+group: Comparison Ops
+docs: https://docs.pytorch.org/docs/2.9/generated/torch.gt.html
+status: forward_operation
+forms:
+- id: torch.gt/elementwise
+  description: Elementwise > comparison with broadcasting.
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: floating point, integer, or bool
+    rank: '>= 0'
+    shape: broadcastable with other
+    required: true
+  - name: other
+    kind: tensor
+    dtype: floating point, integer, or bool
+    rank: '>= 0'
+    shape: broadcastable with input
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: bool
+    rank: broadcast shape
+    shape: '[...]'
+  settings: {}
+  shape_rules:
+  - The output is the broadcast shape of the two inputs
+  dtype_rules:
+  - Integer, bool, float16, bfloat16 and floating inputs are supported
+  - Complex ordering comparisons are not implemented on CPU 2.12
+  - Type promotion follows binary-op rules
+  layout_rules:
+  - any strided layout accepted
+  effects:
+    alias: fresh
+    mutation: none
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: mask
+    gradient: non-differentiable
+    data_dependent: mask values depend on the input values
+    token_mixing: none
+  needs:
+    producers:
+    - two broadcastable tensors
+    consumers:
+    - bool mask; feed to where/masked_select or logical ops
+  representation:
+    rule_ids:
+    - comparison_gt
+    notes: Native ordering comparison.
+  witness:
+    inputs:
+    - 'input: int64[2] = [1,2]'
+    - 'other: int64[2] = [1,3]'
+    checks:
+    - returns [False, False]
+    - NaN comparisons return False
+combination_notes:
+- Bool output is non-differentiable
+- Complex ordering is rejected on CPU 2.12 even though complex equality is allowed
+- NaN comparisons are False except for ne
+- Broadcasting follows ordinary tensor rules
+open_questions:
+- Complex ordering support on other devices was not verified
+- out= support was not verified
+- Exact NaN behavior for complex inputs is not applicable because complex ordering is rejected

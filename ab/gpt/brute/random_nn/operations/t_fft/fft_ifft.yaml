@@ -1,0 +1,91 @@
+operation: torch.fft.ifft
+namespace: torch.fft
+group: torch.fft
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.fft.ifft.html
+status: forward_operation
+
+forms:
+  - id: torch.fft.ifft/default
+    description: "One-dimensional inverse discrete Fourier transform over one axis; result is complex."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: "bool, integer, float32, float64, complex64, complex128"
+        rank: ">= 1"
+        shape: "[..., L, ...]"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "complex64 or complex128"
+        rank: "same as input"
+        shape: "[..., N, ...]"
+    settings:
+      n:
+        type: "int?"
+        domain: ">= 1"
+        default: "input.size(dim)"
+      dim:
+        type: int
+        default: -1
+        domain: "[-rank, rank - 1]"
+      norm:
+        type: "str?"
+        domain: "None | backward | forward | ortho"
+        default: backward
+      out:
+        type: "Tensor?"
+        domain: "complex tensor with the expected output dtype"
+    shape_rules:
+      - "transformed axis is dim (default -1)"
+      - "N = n if n is not None else input.size(dim)"
+      - "input is trimmed or zero-padded to N along dim before the transform"
+      - "output shape equals input shape with axis dim replaced by N"
+      - "N >= 1; n=0 or n<0 raises 'Invalid number of data points'"
+    dtype_rules:
+      - "real input is treated as complex with zero imaginary part; output is always complex"
+      - "float32 and complex64 -> complex64; float64 and complex128 -> complex128"
+      - "bool and integer input follow the default floating dtype and produce complex64/complex128"
+      - "CPU backend rejects float16, bfloat16, and complex32"
+    layout_rules:
+      - "dense strided input; non-contiguous input is accepted"
+      - "fresh output unless out= is supplied"
+    effects:
+      alias: fresh
+      mutation: "none; out= destination when out is supplied"
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: complex
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: sequence-wide
+    needs:
+      producers:
+        - "complex spectrum, typically the output of fft or fftn"
+      consumers:
+        - "real-only consumers require torch.abs, torch.real, or torch.view_as_real"
+    representation:
+      rule_ids:
+        - ifft_1d_complex
+        - fft_norm_backward
+      notes: "Complex inverse DFT over one axis. norm=None/backward scales by 1/N; norm='forward' applies no scaling; norm='ortho' scales by 1/sqrt(N). Pair with fft using the same norm and n to recover the input."
+    witness:
+      inputs:
+        - "input: complex64[2, 4]"
+      checks:
+        - "ifft(input) has shape [2, 4] and dtype complex64"
+        - "ifft(input, n=6) has shape [2, 6]"
+        - "ifft(fft(x)) is close to x for real x"
+        - "ifft(fft(x), norm='forward') is close to x * N"
+        - "gradient reaches input"
+
+combination_notes:
+  - "The default scales by 1/N; the forward transform does not. Mismatched norm settings break exact round trips."
+  - "ifft of a full spectrum returns a complex signal; a real-only producer/consumer needs an explicit projection."
+  - "If dim is a token axis, the form is sequence-wide."
+  - "ifft pairs with fft using the same n; a different n pads or trims the spectrum before the inverse."
+
+open_questions:
+  - "CUDA half/chalf support is documented for SM53+ with power-of-two transformed lengths; only the CPU build was verified."
+  - "Sparse and other non-strided layouts were not tested."

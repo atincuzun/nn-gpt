@@ -1,0 +1,150 @@
+operation: torch.nn.functional.rrelu_
+namespace: torch.nn.functional
+group: Source-only functional forms
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.nn.functional.rrelu_.html
+status: forward_operation
+
+forms:
+  - id: torch.nn.functional.rrelu_/eval
+    description: "In-place randomized ReLU in evaluation mode; the negative slope is the fixed midpoint (lower+upper)/2."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "any"
+        shape: "any shape"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "same as input"
+    settings:
+      lower:
+        type: float
+        default: 0.125
+        domain: "0 <= lower <= upper"
+      upper:
+        type: float
+        default: 0.3333333333333333
+        domain: "lower <= upper"
+      training:
+        type: bool
+        default: false
+        domain: "false in this form"
+    shape_rules:
+      - "elementwise; output shape equals input shape"
+      - "no broadcasting and no rank change"
+      - "the negative slope is (lower+upper)/2; with lower=0.1 and upper=0.3 the observed slope was 0.2 (verified)"
+    dtype_rules:
+      - "float16, bfloat16, float32 and float64 verified on CPU"
+      - "int32, int64 and bool raise NotImplementedError (verified)"
+    layout_rules:
+      - "strided, non-contiguous and channels-last inputs are accepted (verified)"
+      - "the returned tensor is the input object; storage and strides are unchanged"
+    effects:
+      alias: alias of an input
+      mutation: "in-place on owned storage"
+      state: none
+      randomness: none
+      mode: eval-only
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "writable non-leaf floating tensor that the graph owns"
+      consumers:
+        - "no other live port may observe the pre-mutation values"
+    representation:
+      rule_ids:
+        - rrelu_inplace_eval
+        - rrelu_eval_slope_midpoint
+        - inplace_mutates_input
+      notes: "The evaluation form is deterministic. The returned object is the input; a leaf that requires grad raises RuntimeError."
+    witness:
+      inputs:
+        - "input: float32[2, 3] containing values in [-2, 2]; lower=0.1; upper=0.3; training=false"
+      checks:
+        - "returned tensor is the same object as input"
+        - "negative elements are multiplied by 0.2"
+        - "gradient reaches a non-leaf source of input"
+        - "an int input raises"
+
+  - id: torch.nn.functional.rrelu_/train
+    description: "In-place randomized ReLU in training mode; each call samples a negative slope uniformly from [lower, upper]."
+    inputs:
+      - name: input
+        kind: tensor
+        dtype: float
+        rank: "any"
+        shape: "any shape"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "same as input"
+        rank: "same as input"
+        shape: "same as input"
+    settings:
+      lower:
+        type: float
+        default: 0.125
+        domain: "0 <= lower <= upper"
+      upper:
+        type: float
+        default: 0.3333333333333333
+        domain: "lower <= upper"
+      training:
+        type: bool
+        default: true
+        domain: "true in this form"
+    shape_rules:
+      - "elementwise; output shape equals input shape"
+      - "each call draws a new slope from the global PyTorch RNG"
+    dtype_rules:
+      - "same as the evaluation form; floating only"
+    layout_rules:
+      - "strided, non-contiguous and channels-last inputs are accepted (verified)"
+      - "the returned tensor is the input object; storage and strides are unchanged"
+    effects:
+      alias: alias of an input
+      mutation: "in-place on owned storage"
+      state: none
+      randomness: seeded random
+      mode: train-only
+      value_semantics: real
+      gradient: differentiable
+      data_dependent: false
+      token_mixing: none
+    needs:
+      producers:
+        - "writable non-leaf floating tensor and a recorded seed"
+      consumers:
+        - "no other live port may observe the pre-mutation values"
+    representation:
+      rule_ids:
+        - rrelu_inplace_train
+        - rrelu_train_uniform_slope
+        - inplace_mutates_input
+      notes: "Two calls on the same input differ; the same seed reproduces the same result (verified). This form consumes global RNG state."
+    witness:
+      inputs:
+        - "input: float32[2, 3] filled with -1.0; lower=0.1; upper=0.3; training=true; torch.manual_seed(0)"
+      checks:
+        - "returned tensor is the same object as input"
+        - "two unseeded calls differ"
+        - "two calls with the same seed are identical"
+        - "all slopes lie in [0.1, 0.3]"
+
+combination_notes:
+  - "The in-place mutation makes this form unsuitable when the pre-activation value is needed by another consumer or a residual path."
+  - "Training mode consumes the global RNG; evaluation mode does not."
+  - "Prefer the out-of-place rrelu unless the graph explicitly owns the storage."
+  - "The same lower/upper values are required to reproduce the eval slope."
+
+open_questions:
+  - "The exact distribution sampling order across a batched tensor was not characterized beyond same-seed reproducibility."
+  - "0-dim and empty tensors, and CUDA/MPS behavior, were not tested."

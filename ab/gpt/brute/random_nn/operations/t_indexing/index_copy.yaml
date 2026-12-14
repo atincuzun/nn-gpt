@@ -1,0 +1,92 @@
+operation: index_copy
+namespace: torch
+group: Indexing, Slicing, Joining, Mutating Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.index_copy.html
+status: forward_operation
+verified_against: torch 2.12.0+cpu CPU runtime probe; PyTorch 2.12 docs
+forms:
+- id: torch.index_copy/default
+  description: 'Out-of-place indexed copy: output[index[i], ...] = source[i, ...] along dim.'
+  inputs:
+  - name: input
+    kind: tensor
+    dtype: any dtype
+    rank: any
+    shape: '[...]'
+    required: true
+  - name: index
+    kind: tensor
+    dtype: int64 only
+    rank: 1-D
+    shape: '[N]'
+    required: true
+  - name: source
+    kind: tensor
+    dtype: same as input
+    rank: same as input
+    shape: '[..., N at dim, ...]'
+    required: true
+  outputs:
+  - name: output
+    kind: tensor
+    dtype: same as input
+    rank: same as input
+    shape: '[...]'
+  settings:
+    dim:
+      type: int
+      domain: '[-rank(input), rank(input)-1]'
+  shape_rules:
+  - index is 1-D of length N; values in [0, input.size(dim)-1]; negatives rejected
+  - source.size(dim)=N; all other source extents equal input exactly
+  - output shape equals input shape; duplicate indices copy to the same destination
+  dtype_rules:
+  - input and source must have the same dtype
+  - index must be int64; int32 is rejected (probe), stricter than index_add
+  - empty index returns an unchanged copy (probe)
+  layout_rules:
+  - any strided layout accepted; fresh output is contiguous unless out= is used
+  effects:
+    alias: fresh
+    mutation: none by default; out= destination when supplied
+    state: none
+    randomness: none
+    mode: invariant
+    value_semantics: real
+    gradient: differentiable
+    data_dependent: false
+    token_mixing: none
+    role_axis_change: none; dim and axis roles are preserved
+  needs:
+    producers:
+    - index must be 1-D int64 and in range
+    - source shape must match input except on dim
+    consumers:
+    - consumers receive a fresh tensor; the destination index set is not recoverable from values alone
+  representation:
+    rule_ids:
+    - shape_axis_index
+    - shape_index_provenance
+    - shape_alias_effect
+    notes: 'Registry entry: indexed copy. Duplicate policy=last writer wins, but the winner is nondeterministic.'
+  witness:
+    inputs:
+    - 'input: float32[3, 4] zeros'
+    - 'index: int64[2] = [0,2]'
+    - 'source: float32[2, 4] ones'
+    - dim=0
+    checks:
+    - output rows 0 and 2 are ones
+    - input remains zeros
+    - int32 index raises
+    - duplicate index [0,0] leaves one arbitrary source row
+combination_notes:
+- 'Duplicate indices are nondeterministic: the result depends on which copy occurs last (docs).'
+- index_copy is overwrite, not accumulation; combine with index_add only with an explicit order.
+- If dim is the token axis, this replaces selected token positions.
+- The int64-only restriction must be enforced in the index port contract.
+open_questions:
+- Duplicate-index behavior on CPU was observed but is documented as nondeterministic; do not rely on it.
+- CUDA, sparse, quantized, and compiled behavior were not tested.
+- Gradients with duplicate indices were not tested.
+- The reason index_copy rejects int32 while index_add accepts it is not documented.

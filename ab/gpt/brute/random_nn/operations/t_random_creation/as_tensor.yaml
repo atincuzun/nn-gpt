@@ -1,0 +1,80 @@
+operation: torch.as_tensor
+namespace: torch
+group: Creation Ops
+docs: https://docs.pytorch.org/docs/2.12/generated/torch.as_tensor.html
+status: forward_operation
+
+forms:
+  - id: torch.as_tensor/default
+    description: "Converts data to a tensor, sharing memory and preserving autograd history when the dtype and device already match."
+    inputs:
+      - name: data
+        kind: "tensor, NumPy array, scalar, or array-like"
+        dtype: "any; inferred or overridden"
+        rank: "any"
+        shape: "any"
+        required: true
+    outputs:
+      - name: output
+        kind: tensor
+        dtype: "data dtype unless dtype is overridden"
+        rank: "data rank"
+        shape: "data shape"
+    settings:
+      dtype:
+        type: torch.dtype
+        default: "None (infer from data)"
+      device:
+        type: torch.device
+        default: "None (data device for tensors; current default device otherwise)"
+      in_place_form:
+        value: none
+      like_form:
+        value: none
+    shape_rules:
+      - "output shape and rank come from the supplied data object"
+      - "no value-dependent size or shape"
+    dtype_rules:
+      - "dtype is inferred from data unless overridden"
+      - "a tensor with a different dtype or device is copied as if by Tensor.to"
+      - "NumPy arrays with the same dtype and device are wrapped with torch.from_numpy and share memory"
+    layout_rules:
+      - "strided CPU tensor verified; other layouts and devices unverified"
+    effects:
+      alias: "alias of an input when data is already a tensor or NumPy array with matching dtype and device; otherwise fresh"
+      mutation: none
+      state: none
+      randomness: none
+      mode: invariant
+      value_semantics: "inherited from data"
+      gradient: differentiable
+      data_dependent: "output shape and dtype come from the data object; values do not determine the shape"
+      token_mixing: none
+    needs:
+      producers:
+        - "a tensor or array-like data object with a known shape and dtype"
+      consumers:
+        - "consumers must respect the alias when no copy occurred"
+    representation:
+      rule_ids:
+        - dtype_device_conversion
+        - alias_if_matching
+      notes: "May return the input tensor object itself when dtype and device match, including its autograd history. This is a graph-ownership hazard: the representation must mark the output as aliasing the input in that case. No copy or requires_grad keyword is available."
+    witness:
+      inputs:
+        - "data: float32[3] tensor"
+      checks:
+        - "as_tensor(data) is data when dtype and device match"
+        - "dtype=float64 returns a copy with ToCopyBackward when data has grad history"
+        - "a NumPy int64 array shares memory with the returned tensor"
+        - "a scalar returns a 0-dimensional tensor"
+        - "autograd history is preserved for non-leaf tensor input"
+
+combination_notes:
+  - "Reject in-place or out= consumers that cannot prove non-overlap with a shared input."
+  - "The output may be the same object as the input; do not assume a fresh storage allocation."
+  - "Device changes always copy; dtype changes copy."
+
+open_questions:
+  - "The exact sharing behavior for all array-like sources is not documented; probes cover tensors and NumPy arrays."
+  - "Exact CUDA and non-strided behavior is unverified on the installed CPU-only build."
