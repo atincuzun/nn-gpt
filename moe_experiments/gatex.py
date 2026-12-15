@@ -830,7 +830,12 @@ Q5_CONDITIONS = (
     ("L4", "off", True, "stack", "as L3; new gates start from the kept gate's weights"),
     ("L5", "frozen", True, "stack", "as L4 with the LoRA on while scoring"),
 )
-Q5_SIZE = ["--test-nn", "100", "--generation-batch", "25", "--gate-train-steps", "150"]
+# 20 CV-model prompts per generation batch: at 25, prompts of up to ~14,500 tokens ran out of GPU
+# memory (q4t), and Chatbot.chat_batch then generated that batch one prompt at a time.
+Q5_SIZE = ["--test-nn", "100", "--generation-batch", "20", "--gate-train-steps", "150"]
+#: GPU allocator setting for q5 runs: lets PyTorch reuse reserved but fragmented memory
+#: (6 GiB of it at the q4t out-of-memory errors); no effect on what is computed.
+Q5_ENV = {"PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True"}
 #: --gate-sft-every larger than any part: a part never trains the LoRA itself
 Q5_NO_BOUNDARY = "1000000"
 
@@ -1002,7 +1007,10 @@ def q5_arms(L: list[str], arm, *, stage: str = "q5", conditions: tuple = (), cyc
     # blocking steps first: a free GPU takes a ready LoRA/end step before more parts;
     # parts by cycle, then part, then condition, so the conditions advance together
     parts_list.sort(key=lambda item: item[:3])
-    return [*steps, *(item[3] for item in parts_list)]
+    arms = [*steps, *(item[3] for item in parts_list)]
+    for a in arms:
+        a.extra_env.update(Q5_ENV)
+    return arms
 
 
 def _gate_dir_with_weights(store: Path, record_path: Path) -> tuple[Path, Path] | None:
