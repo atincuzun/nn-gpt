@@ -40,9 +40,11 @@ def _propose_gate(ctx: RunContext, gate_id: int, seen_hashes: set[str],
     With ``last``/``best`` the caller has already installed the corresponding
     trained gate, so the proposal is authored by the improved composite.
 
-    The prompt is one LEMUR-CV pairing: the best prior gate's code with its
-    measured accuracy as the reference, its score as the goal. Round 0 (or an
-    empty store) bootstraps from the baseline contract without scores.
+    With LEMUR as the data source the prompt is built as nn-gpt builds its
+    generation prompts: a gate drawn at random from LEMUR (one per prompt, a
+    fresh draw every outer cycle) with its score as the reference, and the
+    highest score as the goal. Without LEMUR, the run's best gate is the
+    reference. An empty store bootstraps from the baseline contract.
 
     With the ``pair`` prompt variant the framing is the one the Phase B
     proposer SFT trains on: the lower-scoring member of the best measured pair
@@ -92,12 +94,15 @@ def _propose_gate(ctx: RunContext, gate_id: int, seen_hashes: set[str],
         if isinstance(state.get("mean"), float):
             reference_accuracy = goal_accuracy = state["mean"]
     elif from_lemur:
-        from .gate_lemur import lemur_best_gate
+        # As nn-gpt's generation prompt (test/NN_gen.json, Tune.nn_gen): a gate drawn
+        # at random from LEMUR, shown with its score, and the task to reach the
+        # highest score, without a target value.
+        from .gate_lemur import next_reference_gate
 
         try:
-            reference = lemur_best_gate(ctx)
+            reference = next_reference_gate(ctx)
         except Exception as exc:  # the database must not fail every proposal
-            print(f"[GATE LEMUR] best-gate query failed ({type(exc).__name__}: {exc}); "
+            print(f"[GATE LEMUR] reference draw failed ({type(exc).__name__}: {exc}); "
                   "using this run's best gate as the reference")
             reference = None
             fallback = best_gate(ctx.gate_root)
@@ -106,12 +111,11 @@ def _propose_gate(ctx: RunContext, gate_id: int, seen_hashes: set[str],
                 ctx.reference_gate_id = fallback.get("gate_id")
                 fallback_score = (fallback.get("score") or {}).get("accuracy")
                 if isinstance(fallback_score, float):
-                    reference_accuracy = goal_accuracy = fallback_score
+                    reference_accuracy = fallback_score
         if reference is not None:
             reference_source = reference["code"]
             ctx.reference_gate_id = reference["name"]
             reference_accuracy = reference["accuracy"]
-            goal_accuracy = reference["accuracy"]
     else:
         reference = best_gate(ctx.gate_root)
         if reference is not None:

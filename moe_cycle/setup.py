@@ -64,8 +64,11 @@ def _validate_args(args: Namespace) -> None:
         print("[WARN] --generation-backend is ignored; upstream ChatBot selects its backend")
     if args.fixed_evaluation_prompts:
         print("[WARN] --fixed-evaluation-prompts is ignored; fixed prompt reuse is disabled")
-    if args.gate_candidates < 1:
-        raise ValueError("--gate-candidates must be at least 1")
+    # 0 is allowed in the outer search: the run then does only its start and
+    # boundary steps (initial gate measurement, promotion of designs already in
+    # the store, proposer LoRA training), e.g. between the parallel parts of a cycle.
+    if args.gate_candidates < (0 if args.gate_outer_search else 1):
+        raise ValueError("--gate-candidates must be at least 1 (0 with --gate-outer-search)")
     if args.max_length < 1:
         raise ValueError("--max-length must be at least 1")
     if args.batch_size < 1:
@@ -333,12 +336,25 @@ def _setup_run(args: Namespace) -> RunContext:
         raise FileNotFoundError(f"Test prompt config does not exist: {test_prompt_path}")
     prompt_dict = json.loads(test_prompt_path.read_text(encoding="utf-8"))
     session.model.eval()
-    native_logits, native_gate_inputs = _capture_native_gate_inputs(
-        session.model,
-        sites,
-        sample_input,
-    )
-    native_repeat_logits = _model_logits(session.model, sample_input)
+    # The reference is the gate scorer's output. Under --gate-scoring-adapters off
+    # every measurement runs with the proposer adapter disabled, so it is disabled
+    # here too. A fresh adapter has no effect either way; a loaded one (a run that
+    # continues a saved proposer) would otherwise put its effect into the
+    # reference and fail every install check and the after-SFT check (the
+    # ScorerChangedError of the resumed q3 loop_stack_s2).
+    from contextlib import nullcontext
+
+    from .gate_lemur import _proposer_attached
+
+    scorer_without_adapter = (getattr(args, "gate_scoring_adapters", "off") == "off"
+                              and _proposer_attached(session.model))
+    with (session.model.disable_adapter() if scorer_without_adapter else nullcontext()):
+        native_logits, native_gate_inputs = _capture_native_gate_inputs(
+            session.model,
+            sites,
+            sample_input,
+        )
+        native_repeat_logits = _model_logits(session.model, sample_input)
     native_repeat_difference = (native_logits - native_repeat_logits).abs()
     native_repeatable = bool(torch.equal(native_logits, native_repeat_logits))
     native_repeat_max_abs_difference = float(native_repeat_difference.max().item())

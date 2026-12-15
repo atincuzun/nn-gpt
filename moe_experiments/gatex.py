@@ -42,6 +42,7 @@ import json
 import socket
 import os
 import queue
+import shutil
 import subprocess
 import sys
 import threading
@@ -765,7 +766,244 @@ def q3_plan(L: list[str]) -> list[Arm]:
                                       *loop_smoke, "--gate-store", str(OUT / "q3l" / name / "gate_store")],
                         f"outer-loop LoRA SFT smoke ({name}, scoring adapters {mode}, persist {persist})",
                         True))
+    # q4t: are the new gates worse than the original router, or does the inner-loop gate
+    # training hide them? The same 6 gates under 3 gate-training settings, 2 repeats, 100 CV
+    # models per measurement, one shared prompt draw (comparisons are paired), plus the
+    # untrained original router as reference.
+    gate_files = OUT / "q4t_gates"
+    test_gates = {"router": ["--gate-seed-list", "baseline"],
+                  "hw38": ["--gate-seed-list", "38-bottleneck-layernorm"],
+                  "hw09": ["--gate-seed-list", "09-grouped-experts"],
+                  **{key: ["--gate-source", str(gate_files / f"{key}.py")]
+                     for key in ("llm_a990", "llm_6412", "llm_2eb8")}}
+    settings = {"cur": [],                                         # NN_gen.json, lr 1e-4 (as in q3)
+                "lowlr": ["--gate-learning-rate", "1e-5"],          # same data, 10x smaller steps
+                "own": ["--train-prompt-config", "NN_gen_own.json"]}  # the LLM's own working CV models
+    size = ["--test-nn", "100", "--generation-batch", "25"]
+    for rep, (seed, eval_seed) in enumerate(ROUTER_SEEDS[:2]):
+        runs = [(f"{gate}_{setting}_r{rep}", [*picked, *extra])
+                for gate, picked in test_gates.items() for setting, extra in settings.items()]
+        runs.append((f"router_untrained_r{rep}", ["--gate-seed-list", "baseline", "--gate-train-steps", "0"]))
+        for run_name, extra in runs:
+            is_file = "--gate-source" in extra
+            arms.append(arm("q4t", run_name, [*_q3_scoring(L, "off"), *size,
+                                              "--seed", str(seed), "--gate-eval-seed", str(eval_seed),
+                                              "--gate-candidates", "1",
+                                              "--gate-catalog-candidates", "0" if is_file else "1", *extra,
+                                              "--gate-store", str(OUT / "q4t" / run_name / "gate_store")],
+                            f"training-settings test: {run_name}", False, draw="q4t/prompts"))
+    arms += q5_arms(L, arm)
+    # q5s: the same stage at test size on the real LEMUR without saving to it (4 CV models
+    # per gate pool with every other count): checks adapter hand-over, kept-gate import,
+    # re-measurement and LoRA continuation across steps before q5 runs at full size.
+    arms += q5_arms(L, arm, stage="q5s", conditions=("L1", "L2", "L4"), cycles=2, parts=2,
+                    designs=2, size=["--test-nn", "4", "--generation-batch", "4",
+                                     "--gate-train-steps", "150"],
+                    extra=["--gate-sft-steps", "4", "--gate-confirm-repeats", "1"], save=False,
+                    # a hand-written gate as each part's first design, so the end steps have a
+                    # scored design to import and re-measure even if every LLM design fails
+                    part_extra=["--gate-catalog-candidates", "1", "--gate-seed-list", "09-grouped-experts"])
     return arms
+
+
+# ---------------------------------------------------------------- q5: L0-L5 at scale
+#
+# The outer-loop conditions of q3 with more data: 10 cycles x 200 gate designs per
+# condition, 100 CV models per gate measurement. A cycle is spread over all GPUs:
+#
+#   <cond>_init       LoRA training on all comparable LEMUR gate pairs (L1-L5); with a
+#                     kept gate (L3-L5) the original router is first measured 3 times
+#   <cond>_cKK_pPP    10 parts x 20 designs, each on its own GPU, all with the cycle's
+#                     LoRA adapter (and kept gate); every scored gate goes to LEMUR
+#   <cond>_cKK_end    L3-L5: the cycle's best design (over all parts) is re-measured
+#                     twice and kept if its mean beats the kept gate; then the next LoRA
+#                     training (L1-L5), which the next cycle's parts start from
+#
+# All conditions share LEMUR, as nn-gpt does: every prompt draw and every LoRA training
+# sees the gates of every condition measured under its conditions. The CV-model prompts
+# are one nn-gpt draw for the whole stage, so every gate is measured on the same prompts.
+Q5_CYCLES, Q5_PARTS, Q5_DESIGNS = 10, 10, 20
+Q5_CONDITIONS = (
+    ("L0", "off", False, "none", "no LoRA training (control)"),
+    ("L1", "off", True, "none", "LoRA training; LoRA off while scoring"),
+    ("L2", "frozen", True, "none", "LoRA training; LoRA on (not trained) while scoring"),
+    ("L3", "off", True, "design", "as L1; keeps a gate once it wins re-measurement and designs under it"),
+    ("L4", "off", True, "stack", "as L3; new gates start from the kept gate's weights"),
+    ("L5", "frozen", True, "stack", "as L4 with the LoRA on while scoring"),
+)
+Q5_SIZE = ["--test-nn", "100", "--generation-batch", "25", "--gate-train-steps", "150"]
+#: --gate-sft-every larger than any part: a part never trains the LoRA itself
+Q5_NO_BOUNDARY = "1000000"
+
+
+def _q5_store(name: str, stage: str = "q5") -> Path:
+    return OUT / stage / name / "gate_store"
+
+
+def _q5_import_gate(source: Path, source_id: int, store: Path, *, kind: str,
+                    outer_cycle: int | None) -> int:
+    """Copy one measured gate (code, record, trained weights) into another gate store."""
+    from moe_cycle.gate_store import (_checkpoint_path, _load_index, _write_index, gate_dir,
+                                      next_gate_id)
+
+    source_dir = gate_dir(source, source_id)
+    record = json.loads((source_dir / "record.json").read_text(encoding="utf-8"))
+    new_id = next_gate_id(store)
+    target = store / source_dir.name
+    if target.exists():
+        target = store / f"{source_dir.name}-g{new_id}"
+    target.mkdir(parents=True)
+    for name in ("gate.py", "stats.json", "proposal_prompt.txt"):
+        if (source_dir / name).is_file():
+            shutil.copy2(source_dir / name, target / name)
+    weights = _checkpoint_path(source_dir)
+    if weights is not None:
+        shutil.copytree(weights, target / "weights")
+    record.update(gate_id=new_id, kind=kind, outer_cycle=outer_cycle,
+                  imported_from={"store": str(source), "gate_id": source_id, "directory": source_dir.name})
+    (target / "record.json").write_text(json.dumps(record, indent=2, default=str), encoding="utf-8")
+    index = _load_index(store)
+    entry = dict(_load_index(source).get(str(source_id)) or {})
+    entry.update(directory=target.name, name=target.name, kind=kind)
+    index[str(new_id)] = entry
+    _write_index(store, index)
+    return new_id
+
+
+def _q5_best_design(stores: list[Path]) -> tuple[Path, int, float] | None:
+    """The highest-scoring measured design over the parts of a cycle."""
+    from moe_cycle.gate_persist import _score, finished_records
+
+    best = None
+    for store in stores:
+        for record in finished_records(store):
+            if record.get("kind") not in ("llm", "pool", "seed") or record.get("failure"):
+                continue
+            if not isinstance((record.get("score") or {}).get("accuracy"), float):
+                continue
+            if best is None or _score(record) > best[2]:
+                best = (store, record["gate_id"], _score(record))
+    return best
+
+
+def q5_prepare(store: Path, source: Path | None, *, persist: bool,
+               parts: list[Path] = ()) -> int:
+    """Set up a q5 gate store from the condition's previous step (once; resumes keep it).
+
+    Copies the LoRA adapter (proposer/) and, with a kept gate, its state and the
+    kept gate itself; for an end-of-cycle step also the cycle's best design.
+    Returns the number of designs imported for re-measurement (0 or 1).
+    """
+    from moe_cycle.gate_persist import load_state, save_state
+    from moe_cycle.gate_store import latest_trained_checkpoint
+
+    marker = store / ".q5_prepared.json"
+    if marker.is_file():
+        return int(json.loads(marker.read_text(encoding="utf-8")).get("designs", 0))
+    store.mkdir(parents=True, exist_ok=True)
+    note: dict = {"source": str(source) if source else None}
+    if source is not None:
+        if (source / "proposer" / "adapter").is_dir():
+            shutil.copytree(source / "proposer", store / "proposer", dirs_exist_ok=True)
+            note["proposer"] = json.loads((source / "proposer" / "lineage.json").read_text(encoding="utf-8")) \
+                if (source / "proposer" / "lineage.json").is_file() else True
+        state = load_state(source) if persist else None
+        if state is not None:
+            state = dict(state)
+            if state.get("gate_id") is not None:
+                kept = _q5_import_gate(source, state["gate_id"], store, kind="kept", outer_cycle=None)
+                weights = latest_trained_checkpoint(store, kept)
+                state.update(gate_id=kept, weights=str(weights) if weights else None)
+            state["baseline_gate_id"] = None  # an id of the source store, meaningless here
+            save_state(store, state)
+            note["kept_gate"] = state.get("name")
+    designs = 0
+    best = _q5_best_design(list(parts)) if parts else None
+    if best is not None:
+        _q5_import_gate(best[0], best[1], store, kind="llm", outer_cycle=0)
+        designs = 1
+        note["best_design"] = {"store": str(best[0]), "gate_id": best[1], "score": best[2]}
+    note["designs"] = designs
+    marker.write_text(json.dumps(note, indent=2, default=str), encoding="utf-8")
+    return designs
+
+
+def _q5_part_args(store: Path, source: Path | None, persist: bool):
+    def args() -> list[str]:
+        q5_prepare(store, source, persist=persist)
+        return []
+    return args
+
+
+def _q5_end_args(store: Path, source: Path, persist: bool, parts: list[Path]):
+    def args() -> list[str]:
+        if q5_prepare(store, source, persist=persist, parts=parts if persist else []):
+            # the imported design completes "cycle 0" of this store: its boundary
+            # re-measures it (promotion), then trains the LoRA
+            return ["--gate-candidates", "1", "--gate-sft-every", "1"]
+        return ["--gate-candidates", "0", "--gate-sft-at-start", "--gate-sft-every", Q5_NO_BOUNDARY]
+    return args
+
+
+def q5_arms(L: list[str], arm, *, stage: str = "q5", conditions: tuple = (), cycles: int = Q5_CYCLES,
+            parts: int = Q5_PARTS, designs: int = Q5_DESIGNS, size: list = Q5_SIZE,
+            extra: list = (), part_extra: list = (), save: bool = True) -> list[Arm]:
+    steps, parts_list = [], []
+    store = lambda name: _q5_store(name, stage)  # noqa: E731
+    for index, (cond, mode, sft, persist, note) in enumerate(Q5_CONDITIONS):
+        if conditions and cond not in conditions:
+            continue
+        kept = persist != "none"
+        common = ["--seed", "42", "--gate-eval-seed", "5234", *L, "--gate-outer-search",
+                  "--measure-after-training", "--epochs", "1", "--gate-reuse-policy", "evaluate",
+                  "--gate-learning-rate", "1e-4", "--gate-score-objective", "yield",
+                  *(["--gate-lemur-save"] if save else []), "--gate-scoring-adapters", mode, *size,
+                  "--gate-generation-attempts", "8", "--gate-confirm-repeats", "2",
+                  "--gate-catalog-candidates", "0", *(["--gate-outer-sft"] if sft else []),
+                  "--gate-pairs-source", "lemur", "--gate-author", "native",
+                  "--gate-prompt-key", "reference_best", "--gate-max-new-tokens", "2048",
+                  "--gate-persist", persist, *extra]
+        source = None
+        previous_parts: list[str] = []
+        if sft:
+            init = f"{cond}_init"
+            steps.append(arm(stage, init, [*common, "--gate-candidates", "0", "--gate-sft-at-start",
+                                          "--gate-sft-every", Q5_NO_BOUNDARY,
+                                          "--gate-store", str(store(init))],
+                             f"{stage} {cond} ({note}): first LoRA training"
+                             + ("; original router measured 3 times as the kept gate" if kept else ""),
+                             False, draw=f"{stage}/prompts"))
+            source = store(init)
+        start_after = [f"{stage}/{cond}_init"] if sft else []
+        for cycle in range(cycles):
+            names = [f"{cond}_c{cycle:02d}_p{part:02d}" for part in range(parts)]
+            for part, name in enumerate(names):
+                seed = 10_000 + 1_000 * index + 100 * cycle + part
+                parts_list.append((cycle, part, index, arm(
+                    stage, name, [*common, "--seed", str(seed), "--gate-eval-seed", str(seed + 50_000),
+                                 "--gate-candidates", str(designs), "--gate-sft-every", Q5_NO_BOUNDARY,
+                                 *part_extra, "--gate-store", str(store(name))],
+                    f"{stage} {cond} ({note}): cycle {cycle}, part {part}: {designs} gate designs",
+                    False, draw=f"{stage}/prompts", after=start_after or previous_parts,
+                    args_fn=_q5_part_args(store(name), source, kept) if (sft or kept) else None)))
+            previous_parts = [f"{stage}/{name}" for name in names]
+            last = cycle == cycles - 1
+            if sft and (kept or not last):
+                end = f"{cond}_c{cycle:02d}_end"
+                steps.append(arm(stage, end, [*common, "--gate-store", str(store(end))],
+                                 f"{stage} {cond} ({note}): end of cycle {cycle}"
+                                 + (": best design re-measured, then" if kept else ":") + " LoRA training",
+                                 False, draw=f"{stage}/prompts", after=previous_parts,
+                                 args_fn=_q5_end_args(store(end), source, kept,
+                                                      [store(name) for name in names])))
+                source = store(end)
+                start_after = [f"{stage}/{end}"]
+            else:
+                start_after = []
+    # blocking steps first: a free GPU takes a ready LoRA/end step before more parts;
+    # parts by cycle, then part, then condition, so the conditions advance together
+    parts_list.sort(key=lambda item: item[:3])
+    return [*steps, *(item[3] for item in parts_list)]
 
 
 def _gate_dir_with_weights(store: Path, record_path: Path) -> tuple[Path, Path] | None:

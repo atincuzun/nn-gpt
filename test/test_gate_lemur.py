@@ -282,3 +282,79 @@ def test_lemur_gate_codes_strips_conditions(tmp_path, monkeypatch):
     monkeypatch.setattr(lemur, "data", fake)
     codes = gl.lemur_gate_codes()
     assert codes == [("gate-x", gl.strip_conditions_header(header + GATE_A))]
+
+
+def _stored(conditions, **extra):
+    """prm of a saved gate: fingerprints plus the full conditions, as save_scored_gate writes."""
+    return {**gl.pairing_fingerprints(conditions),
+            "gate_conditions": json.dumps(conditions, sort_keys=True, default=str), **extra}
+
+
+def test_cv_model_count_does_not_split_gate_data(tmp_path, monkeypatch):
+    with_40 = gl.measurement_conditions(_ctx(tmp_path, test_nn=40))
+    other_training = gl.measurement_conditions(_ctx(tmp_path, test_nn=40, gate_train_steps=600))
+    ctx_100 = _ctx(tmp_path, test_nn=100)
+    matches = gl.row_matcher(ctx_100)
+    assert matches(_stored(with_40))                      # 40 vs 100 CV models: same quantity
+    assert not matches(_stored(other_training))           # other gate training: other conditions
+    assert matches(_stored(gl.measurement_conditions(ctx_100)))
+    rows = pd.DataFrame([_pair_row(("gate-a", GATE_A), ("gate-b", GATE_B), _stored(with_40),
+                                   _stored(gl.measurement_conditions(ctx_100)))])
+    monkeypatch.setattr(gl, "lemur_gate_rows", lambda c: rows)
+    assert [p["pair_id"] for p in gl.lemur_gate_pairs(ctx_100)] == ["gate-a->gate-b"]
+
+
+def test_stored_conditions_reproduce_the_stored_fingerprint(tmp_path):
+    conditions = gl.measurement_conditions(_ctx(tmp_path))
+    stored = json.loads(json.dumps(conditions, sort_keys=True, default=str))
+    assert gl.conditions_fingerprint(stored) == gl.conditions_fingerprint(conditions)
+
+
+def _fake_lemur(monkeypatch, frame, seen):
+    from ab.nn import api as lemur
+
+    def fake(**kwargs):
+        seen.append(kwargs)
+        return frame
+    fake.cache_clear = lambda: None
+    monkeypatch.setattr(lemur, "data", fake)
+
+
+def test_reference_gates_are_drawn_at_random_as_nngpt_draws_seeds(tmp_path, monkeypatch):
+    ctx = _ctx(tmp_path)
+    same = _stored(gl.measurement_conditions(ctx))
+    other = _stored(gl.measurement_conditions(_ctx(tmp_path, gate_train_steps=600)))
+    header = gl.conditions_header(gl.measurement_conditions(ctx))
+    frame = pd.DataFrame(
+        [{"nn": f"gate-{i}", "nn_code": header + GATE_A, "accuracy": 0.1 + i / 100, "prm": same}
+         for i in range(8)]
+        + [{"nn": "gate-other", "nn_code": GATE_B, "accuracy": 0.9, "prm": other}])
+    seen = []
+    _fake_lemur(monkeypatch, frame, seen)
+    orders = set()
+    for _ in range(20):
+        drawn = gl.lemur_reference_gates(ctx)
+        names = [row["name"] for row in drawn]
+        assert sorted(names) == [f"gate-{i}" for i in range(8)]   # every gate once, other conditions out
+        orders.add(tuple(names))
+    assert len(orders) > 1                                       # random order, not best first
+    assert seen[0]["only_best_accuracy"] is True                 # each gate at its best stat row, as Tune.nn_gen
+    assert seen[0]["nn_prefixes"] == ("gate-",)
+    assert drawn[0]["code"] == GATE_A                             # conditions header stripped
+
+
+def test_next_reference_gate_uses_each_drawn_gate_once_per_cycle(tmp_path, monkeypatch):
+    ctx = _ctx(tmp_path)
+    same = _stored(gl.measurement_conditions(ctx))
+    frame = pd.DataFrame([{"nn": f"gate-{i}", "nn_code": GATE_A, "accuracy": 0.2, "prm": same}
+                          for i in range(3)])
+    seen = []
+    _fake_lemur(monkeypatch, frame, seen)
+    ctx.outer_cycle = 0
+    first = [gl.next_reference_gate(ctx)["name"] for _ in range(3)]
+    assert sorted(first) == ["gate-0", "gate-1", "gate-2"] and len(seen) == 1
+    gl.next_reference_gate(ctx)                                  # used up: a fresh draw
+    assert len(seen) == 2
+    ctx.outer_cycle = 1                                          # new cycle: a fresh draw
+    gl.next_reference_gate(ctx)
+    assert len(seen) == 3

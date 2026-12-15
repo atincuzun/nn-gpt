@@ -325,15 +325,43 @@ def pairing_key(ctx) -> tuple[str, str]:
     ``--gate-persist stack``: new gates start from the persisted gate, which
     changes at every promotion, so the start gate is not matched.
     """
+    paths = tuple(_excluded_paths(ctx))
+    conditions = measurement_conditions(ctx)
+    value = fingerprint_excluding(conditions, list(paths)) if paths else conditions_fingerprint(conditions)
+    return PAIRING_FIELDS[paths], value
+
+
+def _excluded_paths(ctx) -> list:
     excluded = []
     if getattr(ctx.args, "gate_scoring_adapters", "off") == "frozen":
         excluded.append(SCORER)
     if getattr(ctx.args, "gate_persist", "none") == "stack":
         excluded.append(START)
-    paths = tuple(excluded)
-    conditions = measurement_conditions(ctx)
-    value = fingerprint_excluding(conditions, list(paths)) if paths else conditions_fingerprint(conditions)
-    return PAIRING_FIELDS[paths], value
+    return excluded
+
+
+#: Conditions that do not split the gate data. The number of CV models a gate is
+#: assessed with sets how precise its score is, not what the score measures (the
+#: expected mean CV accuracy), as nn-dataset keeps several runs of one CV model as
+#: stat rows of that model. Rows are matched on their stored full conditions
+#: (prm ``gate_conditions``) without these, so gates assessed with 40 and with 100
+#: CV models pair with each other and appear in each other's prompts.
+POOLED = (("cv_assessment", "attempts"),)
+
+
+def row_matcher(ctx):
+    """Predicate on a LEMUR row's prm: measured under the current conditions."""
+    field, key = pairing_key(ctx)
+    paths = [*_excluded_paths(ctx), *POOLED]
+    pooled_key = fingerprint_excluding(measurement_conditions(ctx), paths)
+
+    def matches(prm: dict) -> bool:
+        stored = _prm(prm.get("gate_conditions"))
+        if stored:
+            return fingerprint_excluding(stored, paths) == pooled_key
+        return prm.get(field) == key  # a row saved without its full conditions
+
+    return matches
 
 
 def _lemur_sources(ctx):
@@ -595,7 +623,7 @@ def lemur_gate_pairs(ctx) -> list[dict]:
     """
     from .gate_store import structural_hash
 
-    field, key = pairing_key(ctx)
+    matches = row_matcher(ctx)
     sources = _lemur_sources(ctx)
     data = lemur_gate_rows(ctx)
     pairs: list[dict] = []
@@ -605,7 +633,7 @@ def lemur_gate_pairs(ctx) -> list[dict]:
         if not isinstance(row.get("nn_2"), str):
             continue
         prm, prm_2 = _prm(row.get("prm")), _prm(row.get("prm_2"))
-        if prm.get(field) != key or prm_2.get(field) != key:
+        if not (matches(prm) and matches(prm_2)):
             continue
         if not (_from_allowed_source(prm, sources) and _from_allowed_source(prm_2, sources)):
             continue
@@ -641,7 +669,7 @@ def lemur_best_gate(ctx) -> dict | None:
     from ab.nn import api as lemur
 
     entry = _prompt_entry(ctx.args)
-    field, key = pairing_key(ctx)
+    matches = row_matcher(ctx)
     sources = _lemur_sources(ctx)
     data = lemur.data(only_best_accuracy=False, task=entry.get("task"), dataset=entry.get("dataset"),
                       epoch=entry.get("epoch"),
@@ -649,12 +677,65 @@ def lemur_best_gate(ctx) -> dict | None:
     best = None
     for _, row in data.iterrows():
         prm = _prm(row.get("prm"))
-        if prm.get(field) != key or not _from_allowed_source(prm, sources):
+        if not matches(prm) or not _from_allowed_source(prm, sources):
             continue
         if best is None or float(row["accuracy"]) > best["accuracy"]:
             best = {"name": row["nn"], "accuracy": float(row["accuracy"]),
                     "code": strip_conditions_header(row["nn_code"])}
     return best
+
+
+def lemur_reference_gates(ctx) -> list[dict]:
+    """All gates for proposal prompts, in random order, drawn as nn-gpt draws generation seeds.
+
+    The same two steps as ``Tune.nn_gen`` (ab/gpt/util/tune/Tune.py:859) and
+    ``Seed._fresh_draw`` (ab/gpt/util/eval/Seed.py:139): ``lemur.data(only_best_accuracy=True,
+    ...)`` with the prompt config's task/dataset/epoch/nn_prefixes (each network at its best
+    stat row), then ``data.groupby(by="nn").sample(n=1).sample(frac=1)``: one row per gate,
+    shuffled. The gate-specific filter is equal measurement conditions (``row_matcher``).
+    """
+    from ab.nn import api as lemur
+
+    entry = _prompt_entry(ctx.args)
+    matches = row_matcher(ctx)
+    sources = _lemur_sources(ctx)
+    data = lemur.data(only_best_accuracy=True, task=entry.get("task"), dataset=entry.get("dataset"),
+                      epoch=entry.get("epoch"),
+                      nn_prefixes=tuple(entry.get("nn_prefixes") or (GATE_NN_PREFIX,)))
+    if data is None or len(data) == 0:
+        return []
+    keep = [matches(prm) and _from_allowed_source(prm, sources)
+            for prm in (_prm(value) for value in data["prm"])]
+    data = data[keep]
+    if data.empty:
+        return []
+    drawn = data.groupby(by="nn").sample(n=1).sample(frac=1)
+    return [{"name": row["nn"], "accuracy": float(row["accuracy"]),
+             "code": strip_conditions_header(row["nn_code"])} for _, row in drawn.iterrows()]
+
+
+#: per run (id of its context): the current cycle's draw of reference gates
+_REFERENCE_DRAWS: dict[int, dict] = {}
+
+
+def next_reference_gate(ctx) -> dict | None:
+    """Reference gate for the next proposal prompt: the next gate of this cycle's draw.
+
+    nn-gpt draws its generation seeds once per cycle and gives each prompt one of
+    them; here a cycle is one outer cycle (``ctx.outer_cycle``), so every cycle
+    starts a fresh draw that includes the gates saved since. A cycle that needs more
+    references than LEMUR holds gates continues with a fresh draw.
+    """
+    cycle = getattr(ctx, "outer_cycle", 0) or 0
+    state = _REFERENCE_DRAWS.get(id(ctx))
+    if state is None or state["cycle"] != cycle or not state["rows"]:
+        state = {"cycle": cycle, "rows": lemur_reference_gates(ctx)}
+        _REFERENCE_DRAWS[id(ctx)] = state
+        print(f"[GATE LEMUR] cycle {cycle}: drew {len(state['rows'])} reference gate(s) from LEMUR "
+              "in random order (as nn-gpt draws generation seeds)", flush=True)
+    if not state["rows"]:
+        return None
+    return state["rows"].pop(0)
 
 
 def now() -> str:
