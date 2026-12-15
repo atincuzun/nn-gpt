@@ -22,9 +22,18 @@ def _validate_args(args: Namespace) -> None:
         if args.gate_init_noise_scale != 0:
             raise ValueError("--gate-random-init requires --gate-init-noise-scale 0")
     if args.gate_outer_search and args.gate_source is not None:
-        raise ValueError(
-            "--gate-outer-search generates gates itself; do not pass --gate-source"
-        )
+        # In the outer search a given gate file is measured as the run's first
+        # (seed) gate, like a catalog gate from --gate-seed-list.
+        if getattr(args, "gate_seed_list", None) or getattr(args, "gate_catalog_candidates", 0):
+            raise ValueError(
+                "--gate-source with --gate-outer-search is measured as the seed gate; "
+                "do not combine it with --gate-seed-list or --gate-catalog-candidates"
+            )
+        print(f"[GATE SEARCH] --gate-source {args.gate_source} is measured as the seed gate "
+              "(same as --gate-seed-list <file> --gate-catalog-candidates 1)", flush=True)
+        args.gate_seed_list = [str(args.gate_source)]
+        args.gate_catalog_candidates = 1
+        args.gate_source = None
     from .gate_persist import configure_args as _configure_persist
 
     _configure_persist(args)

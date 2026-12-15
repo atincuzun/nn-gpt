@@ -223,3 +223,16 @@ def test_scorer_check_stops_off_mode_and_rebases_frozen_mode(monkeypatch):
     ctx.args.gate_scoring_adapters = "frozen"
     runner._after_sft_checks(ctx, 3)
     assert torch.equal(ctx.native_logits, torch.ones(2) * 5)
+
+
+def test_seed_list_accepts_a_gate_file(tmp_path):
+    from moe_cycle.gate_lemur import conditions_header
+
+    code = GATE_CATALOG[3][1]
+    path = tmp_path / "llm_abc.py"
+    path.write_text(conditions_header({"format": 1}) + code, encoding="utf-8")
+    entries = gp.resolve_seed_entries(_args(gate_seed_list=["baseline", str(path)]))
+    assert entries[0][0] == gp.BASELINE_NAME
+    assert entries[1] == ("llm_abc", code.rstrip() + "\n")   # named after the file, header removed
+    with pytest.raises(ValueError):
+        gp.resolve_seed_entries(_args(gate_seed_list=[str(tmp_path / "missing.py")]))

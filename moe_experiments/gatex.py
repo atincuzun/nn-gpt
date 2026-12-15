@@ -774,7 +774,7 @@ def q3_plan(L: list[str]) -> list[Arm]:
     test_gates = {"router": ["--gate-seed-list", "baseline"],
                   "hw38": ["--gate-seed-list", "38-bottleneck-layernorm"],
                   "hw09": ["--gate-seed-list", "09-grouped-experts"],
-                  **{key: ["--gate-source", str(gate_files / f"{key}.py")]
+                  **{key: ["--gate-seed-list", str(gate_files / f"{key}.py")]
                      for key in ("llm_a990", "llm_6412", "llm_2eb8")}}
     settings = {"cur": [],                                         # NN_gen.json, lr 1e-4 (as in q3)
                 "lowlr": ["--gate-learning-rate", "1e-5"],          # same data, 10x smaller steps
@@ -785,11 +785,10 @@ def q3_plan(L: list[str]) -> list[Arm]:
                 for gate, picked in test_gates.items() for setting, extra in settings.items()]
         runs.append((f"router_untrained_r{rep}", ["--gate-seed-list", "baseline", "--gate-train-steps", "0"]))
         for run_name, extra in runs:
-            is_file = "--gate-source" in extra
             arms.append(arm("q4t", run_name, [*_q3_scoring(L, "off"), *size,
                                               "--seed", str(seed), "--gate-eval-seed", str(eval_seed),
                                               "--gate-candidates", "1",
-                                              "--gate-catalog-candidates", "0" if is_file else "1", *extra,
+                                              "--gate-catalog-candidates", "1", *extra,
                                               "--gate-store", str(OUT / "q4t" / run_name / "gate_store")],
                             f"training-settings test: {run_name}", False, draw="q4t/prompts"))
     arms += q5_arms(L, arm)

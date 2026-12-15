@@ -97,8 +97,10 @@ def baseline_gate_source() -> str:
 def resolve_seed_entries(args) -> list[tuple[str, str]]:
     """(name, source) of the seed gates of this run, in order.
 
-    ``--gate-seed-list`` entries: ``baseline``, a catalog index, or a catalog
-    name; without it the catalog in its order (legacy behaviour).
+    ``--gate-seed-list`` entries: ``baseline``, a catalog index, a catalog
+    name, or the path of a gate file (named after the file; a LEMUR
+    conditions header is removed); without it the catalog in its order
+    (legacy behaviour).
     """
     from .gate_catalog import GATE_CATALOG
 
@@ -115,6 +117,11 @@ def resolve_seed_entries(args) -> list[tuple[str, str]]:
             entries.append(GATE_CATALOG[int(item) % len(GATE_CATALOG)])
         elif item in names:
             entries.append(GATE_CATALOG[names.index(item)])
+        elif item.endswith(".py") and Path(item).is_file():
+            from .gate_lemur import strip_conditions_header
+
+            code = strip_conditions_header(Path(item).read_text(encoding="utf-8"))
+            entries.append((Path(item).stem, code.rstrip() + "\n"))
         else:
             raise ValueError(f"unknown --gate-seed-list entry {item!r}")
     return entries

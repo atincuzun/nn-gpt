@@ -280,6 +280,11 @@ For gates:
 - 2 repeats each, plus the untrained router twice: 38 measurements with 100 CV models, all on one shared CV-prompt draw.
 - **Jobs:** 6612885 (jnfat08), 6612886 (jnfat05), 6612887 and 6612888 (jnfat03); 8 GPUs, 1-day limit. Started 21:00–21:30; 0 finished at 22:15. One measurement takes over 1 h.
 - **Expected finish:** early morning, 16 Dec.
+- **Incident, 22:37–23:05:**
+  - The 9 runs of the LLM-designed gates failed at start: `--gate-source` was rejected together with `--gate-outer-search`.
+  - gatex took these quick failures for broken GPUs and retired slots. Job 6612886 ended; job 6612888 lost GPU 1.
+  - **Fix:** with the outer search, `--gate-source` is now measured as the seed gate, and `--gate-seed-list` accepts a gate file path. q4t uses `--gate-seed-list <file>`.
+  - An extra worker runs on GPU 1 of job 6612888 (`logs/gatex/extra-6612888-slot1.out`). Replacement job: 6613068.
 - **Results:** `srun -p cpu_standard -n1 -c1 --mem=2G -t 00:05:00 python3 ../scripts/q4t_results.py`.
 - **Question to answer:** does any setting put any gate above the untrained router? Is `own` better than `cur`?
 
