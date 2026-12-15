@@ -228,10 +228,10 @@ def test_frozen_mode_pairs_across_scorers_off_mode_does_not(tmp_path, monkeypatc
     monkeypatch.setattr(gl, "lemur_gate_rows", lambda c: rows)
     assert gl.lemur_gate_pairs(off_ctx) == []
     assert [p["pair_id"] for p in gl.lemur_gate_pairs(frozen_ctx)] == ["gate-a->gate-b"]
-    frozen_ctx.args.gate_lemur_sources = ["q3/bank", "q3/loop_frozen"]
-    assert len(gl.lemur_gate_pairs(frozen_ctx)) == 1
+    # no run filter: a --gate-lemur-sources from an older command is ignored, as nn-gpt
+    # learns from all of LEMUR (prompt-config nn_prefixes and equal conditions only)
     frozen_ctx.args.gate_lemur_sources = ["q3/bank", "q3/loop_off"]
-    assert gl.lemur_gate_pairs(frozen_ctx) == []
+    assert [p["pair_id"] for p in gl.lemur_gate_pairs(frozen_ctx)] == ["gate-a->gate-b"]
 
 
 def test_seeds_are_repeats_not_conditions(tmp_path, monkeypatch):
@@ -256,3 +256,29 @@ def test_stack_mode_pairs_across_start_gates(tmp_path, monkeypatch):
     monkeypatch.setattr(gl, "lemur_gate_rows", lambda c: rows)
     assert gl.lemur_gate_pairs(plain) == []
     assert len(gl.lemur_gate_pairs(stack)) == 1
+
+
+def test_near_duplicate_rule_mirrors_nngpt():
+    from moe_cycle.gate_source import gate_signatures, near_duplicate_reason
+
+    refs = gate_signatures([("gate-a", GATE_A)])
+    if not refs:  # minhash backend unavailable: the rule is skipped, as in nn-gpt
+        return
+    assert near_duplicate_reason(GATE_A, refs) is not None
+    assert near_duplicate_reason(GATE_A, []) is None
+
+
+def test_lemur_gate_codes_strips_conditions(tmp_path, monkeypatch):
+    import pandas as pd
+    from ab.nn import api as lemur
+
+    header = gl.conditions_header({"format": 1})
+    frame = pd.DataFrame([{"nn": "gate-x", "nn_code": header + GATE_A},
+                          {"nn": "gate-x", "nn_code": header + GATE_A}])
+
+    def fake(**kwargs):
+        return frame
+    fake.cache_clear = lambda: None
+    monkeypatch.setattr(lemur, "data", fake)
+    codes = gl.lemur_gate_codes()
+    assert codes == [("gate-x", gl.strip_conditions_header(header + GATE_A))]

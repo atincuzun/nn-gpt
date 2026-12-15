@@ -569,11 +569,11 @@ def _q3_loop(stage: str, name: str, *, smoke: bool = False, sft: bool = True,
         cycle += ["--gate-catalog-candidates", "2", "--gate-seed-list", "5", "9"]
     else:
         cycle += ["--gate-catalog-candidates", "0"]
-    # gate_measurement is "<run dir>|<gate id>|<time>": the trailing "|" keeps one
-    # run from also matching another whose name it prefixes (loop_off_s1 vs _s12)
-    sources = [f"{stage}/bank", f"{stage}/noise_r", f"{stage}/{name}|"]
+    # The LoRA learns from every gate in LEMUR, as nn-gpt learns from all of LEMUR:
+    # the only filters are Gate_improve.json's nn_prefixes ("gate-") and equal
+    # measurement conditions (nn-gpt's keep_same). No run-name filter.
     return [*cycle, *(["--gate-outer-sft", "--gate-sft-at-start"] if sft else []),
-            "--gate-pairs-source", "lemur", "--gate-lemur-sources", *sources,
+            "--gate-pairs-source", "lemur",
             "--gate-author", "native", "--gate-prompt-key", "reference_best",
             "--gate-max-new-tokens", "2048", "--gate-persist", persist,
             "--gate-store", str(OUT / stage / name / "gate_store")]

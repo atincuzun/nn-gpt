@@ -320,6 +320,48 @@ def _validate_gate_source(
                 )
 
 
+def near_duplicate_reason(source: str, references: list) -> str | None:
+    """nn-gpt's near-duplicate rule (Tune._too_similar) for a gate.
+
+    ``references`` holds (name, signature) pairs from ab.gpt.util.data.minhash_clusters;
+    a gate whose estimated Jaccard with one of them reaches nn-gpt's
+    NEAR_DUPLICATE_JACCARD (env NNGPT_NEAR_DUPLICATE_JACCARD, default 0.95) is a
+    restatement and is not measured.
+    """
+    if not references:
+        return None
+    try:
+        from ab.gpt.util.data.minhash_clusters import estimate_jaccard, signature
+        from ab.gpt.util.tune.Tune import NEAR_DUPLICATE_JACCARD
+    except Exception:
+        return None
+    if NEAR_DUPLICATE_JACCARD >= 1.0:
+        return None
+    sig = signature(source)
+    if sig is None:
+        return None
+    for name, other in references:
+        jaccard = estimate_jaccard(sig, other)
+        if jaccard >= NEAR_DUPLICATE_JACCARD:
+            return (f"a restatement of {name} (estimated Jaccard {jaccard:.3f} >= "
+                    f"{NEAR_DUPLICATE_JACCARD:.2f})")
+    return None
+
+
+def gate_signatures(named_codes: list[tuple[str, str]]) -> list:
+    """(name, MinHash signature) for near_duplicate_reason; unreadable code is skipped."""
+    try:
+        from ab.gpt.util.data.minhash_clusters import signature
+    except Exception:
+        return []
+    out = []
+    for name, code in named_codes:
+        sig = signature(code)
+        if sig is not None:
+            out.append((name, sig))
+    return out
+
+
 def _generate_gate(
     chat_bot: Any, shapes: list[tuple[int, int]], attempts: int,
     max_new_tokens: int, artifact_dir: Path, *,
@@ -328,6 +370,7 @@ def _generate_gate(
     goal_accuracy: float | None = None,
     dataset: str | None = None,
     seen_hashes: set[str] | None = None,
+    near_references: list | None = None,
     max_attempts_per_duplicate: int = 3,
     inherit_reference: bool = False,
     write_artifacts: bool = True,
@@ -396,7 +439,13 @@ def _generate_gate(
                 if is_duplicate_gate(source, seen):
                     errors.append("structurally identical to an earlier gate candidate")
                     continue
+                near = near_duplicate_reason(source, near_references or [])
+                if near is not None:
+                    errors.append(near)
+                    continue
                 seen.add(structural_hash(source))
+                if near_references is not None:  # accepted gates count for the rest of the round
+                    near_references.extend(gate_signatures([(f"candidate {len(harvested)}", source)]))
                 harvested.append(source)
                 new_this_attempt += 1
         if harvested and new_this_attempt == 0:

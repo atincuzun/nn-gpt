@@ -336,6 +336,21 @@ def pairing_key(ctx) -> tuple[str, str]:
     return PAIRING_FIELDS[paths], value
 
 
+def _lemur_sources(ctx):
+    """No run filter: the LoRA learns from every gate in LEMUR, as nn-gpt learns from
+    all of LEMUR; Gate_improve.json's nn_prefixes and equal conditions are the only
+    filters. A --gate-lemur-sources given by an older command is ignored (once noted)."""
+    given = getattr(ctx.args, "gate_lemur_sources", None)
+    if given and not getattr(ctx, "_lemur_sources_noted", False):
+        print(f"[GATE LEMUR] --gate-lemur-sources {given} is ignored: pairs come from every gate "
+              "in LEMUR (prompt-config nn_prefixes, equal conditions)", flush=True)
+        try:
+            ctx._lemur_sources_noted = True
+        except Exception:
+            pass
+    return None
+
+
 def _from_allowed_source(prm: dict, sources) -> bool:
     if not sources:
         return True
@@ -401,6 +416,35 @@ def _versions() -> dict:
     except Exception:  # noqa: BLE001
         versions["gpu"] = None
     return versions
+
+
+def lemur_gate_codes(prefixes: tuple[str, ...] = (GATE_NN_PREFIX,)) -> list[tuple[str, str]]:
+    """(name, code) of every gate network in LEMUR, conditions header stripped.
+
+    nn-gpt rejects a generated CV model whose architecture is already known
+    (Tune: LEMUR identity, known uids, near-duplicates) before it costs any
+    training; the gate loop does the same against every gate in LEMUR, whatever
+    run or conditions produced it. ``lemur.data`` is cached per process, so the
+    cache is cleared first: gates other runs saved since this process started
+    count too.
+    """
+    from ab.nn import api as lemur
+
+    try:
+        lemur.data.cache_clear()
+        frame = lemur.data(only_best_accuracy=True, task=GATE_TASK, nn_prefixes=tuple(prefixes))
+    except Exception as exc:  # a missing database must not stop the search
+        print(f"[GATE LEMUR] could not read the gates in LEMUR ({type(exc).__name__}: {exc})", flush=True)
+        return []
+    if frame is None or len(frame) == 0:
+        return []
+    out, seen = [], set()
+    for _, row in frame.iterrows():
+        name, code = row.get("nn"), row.get("nn_code")
+        if isinstance(name, str) and isinstance(code, str) and name not in seen:
+            seen.add(name)
+            out.append((name, strip_conditions_header(code)))
+    return out
 
 
 def _slug(record: dict) -> str:
@@ -552,7 +596,7 @@ def lemur_gate_pairs(ctx) -> list[dict]:
     from .gate_store import structural_hash
 
     field, key = pairing_key(ctx)
-    sources = getattr(ctx.args, "gate_lemur_sources", None)
+    sources = _lemur_sources(ctx)
     data = lemur_gate_rows(ctx)
     pairs: list[dict] = []
     if data is None or len(data) == 0 or "nn_2" not in data.columns:
@@ -598,7 +642,7 @@ def lemur_best_gate(ctx) -> dict | None:
 
     entry = _prompt_entry(ctx.args)
     field, key = pairing_key(ctx)
-    sources = getattr(ctx.args, "gate_lemur_sources", None)
+    sources = _lemur_sources(ctx)
     data = lemur.data(only_best_accuracy=False, task=entry.get("task"), dataset=entry.get("dataset"),
                       epoch=entry.get("epoch"),
                       nn_prefixes=tuple(entry.get("nn_prefixes") or (GATE_NN_PREFIX,)))

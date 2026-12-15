@@ -61,6 +61,23 @@ def _prepare_gate_candidate(ctx: RunContext, candidate_index: int, *,
         )
         ctx.proposal_prompt = f"[external gate source] {args.gate_source}"
     elif source is None:
+        # As nn-gpt does for CV models: an architecture LEMUR already holds is a
+        # duplicate (exact structure) or a restatement (near-duplicate) and is not
+        # measured again, whichever run or conditions produced it.
+        near_references = None
+        if getattr(args, "gate_pairs_source", "store") == "lemur":
+            from .gate_lemur import lemur_gate_codes
+            from .gate_source import gate_signatures
+            from .gate_store import structural_hash
+
+            known = lemur_gate_codes()
+            for _, code in known:
+                try:
+                    seen_hashes.add(structural_hash(code))
+                except SyntaxError:
+                    pass
+            near_references = gate_signatures(known)
+            print(f"[GATE SEARCH] duplicate check knows {len(known)} gate(s) in LEMUR", flush=True)
         sources = _generate_gate(
             proposal_chat or ctx.chat_bot, ctx.shapes, args.gate_generation_attempts,
             args.gate_max_new_tokens, ctx.candidate_root,
@@ -69,6 +86,7 @@ def _prepare_gate_candidate(ctx: RunContext, candidate_index: int, *,
             goal_accuracy=goal_accuracy,
             dataset=dataset,
             seen_hashes=seen_hashes,
+            near_references=near_references,
             inherit_reference=getattr(args, "gate_carry_forward", None) is not None,
             variant_key=getattr(args, "gate_prompt_key", "reference_best"),
             variant_split=getattr(args, "gate_prompt_split", "test"),
