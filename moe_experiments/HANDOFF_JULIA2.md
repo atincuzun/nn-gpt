@@ -285,6 +285,11 @@ For gates:
   - gatex took these quick failures for broken GPUs and retired slots. Job 6612886 ended; job 6612888 lost GPU 1.
   - **Fix:** with the outer search, `--gate-source` is now measured as the seed gate, and `--gate-seed-list` accepts a gate file path. q4t uses `--gate-seed-list <file>`.
   - An extra worker runs on GPU 1 of job 6612888 (`logs/gatex/extra-6612888-slot1.out`). Replacement job: 6613068.
+- **GPU memory during CV-model generation:**
+  - With batches of 25 prompts (up to 14,482 input tokens), generation runs out of GPU memory 3–5 times per run. At the failure, 31.7 GiB is allocated and 6.1 GiB is reserved but fragmented.
+  - `Chatbot.chat_batch` (`ab/gpt/util/llm/Chatbot.py:715–724`) then generates that batch one prompt at a time. No CV model is lost, but it is slower, and the code warns that these were generated differently.
+  - q3 (batch 20) did the same in 20 of 101 logs.
+  - q5 uses batch 20 plus `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` (commit e22e8f128). Neither is a measurement condition.
 - **Results:** `srun -p cpu_standard -n1 -c1 --mem=2G -t 00:05:00 python3 ../scripts/q4t_results.py`.
 - **Question to answer:** does any setting put any gate above the untrained router? Is `own` better than `cur`?
 
