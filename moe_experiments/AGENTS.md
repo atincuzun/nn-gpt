@@ -133,17 +133,33 @@ Spread between gates divided by spread within one gate's repeats: 1.04. **One me
 - 98 gates in the main comparable group;
 - 1,719 of the LLM's own working CV models (`gx-q3-cv-*`).
 
-**q4t, gate-training settings test** (100 CV models; first repeats only, still running):
+**q4t, gate-training settings test** (finished 16 Dec 05:48; 100 CV models, 2 repeats per cell, same CV prompts):
 
-| gate | learning rate 1e-4 (as in q3) | learning rate 1e-5 |
-|---|---|---|
-| original router | 0.125 | 0.138 |
-| hand-written 09 | 0.093 | 0.130 |
-| hand-written 38 | 0.055 | 0.116 |
+| gate | untrained | lr 1e-4 (as in q3) | lr 1e-5 | trained on own CV models |
+|---|---|---|---|---|
+| original router | 0.128 | 0.111 | 0.139 | 0.127 |
+| hand-written 09 | – | 0.101 | 0.139 | 0.094 |
+| hand-written 38 | – | 0.095 | 0.123 | 0.123 |
+| LLM-designed 2eb83ce4 | – | 0.094 | 0.128 | 0.125 |
+| LLM-designed 6412e1a7 | – | 0.064 | 0.158 | 0.136 |
+| LLM-designed a9906e12 | – | 0.050 | 0.133 | 0.034 |
+| mean over gates | | 0.086 | 0.137 | 0.107 |
 
-- **First sign:** the inner-loop training hurts gates, and a 10× smaller learning rate hurts much less.
-- Still missing: the second repeats, the LLM-designed gates, the untrained router, and the `own` setting.
-- **Note:** `own` results launched before 23:26 on 15 Dec used the wrong training data and are excluded. See §7.
+- lr 1e-5 beats lr 1e-4 for all 6 gates (+0.051 on average): the old gate training held the gates back.
+- `own` runs started before 23:26 on 15 Dec used the wrong training data and are excluded (§7).
+
+**q4c, confirmation** (finished 16 Dec 13:08; rule fixed before the results; 7 paired repeats per gate, same CV prompts and seeds per repeat):
+
+| | mean of 7 | paired difference to the untrained router | 95 % interval | repeats higher |
+|---|---|---|---|---|
+| LLM-designed 6412 at lr 1e-5 | 0.150 | +0.019 | −0.001 to +0.039 | 6 of 7 |
+| original router at lr 1e-5 | 0.145 | +0.013 | −0.005 to +0.031 | 4 of 7 |
+| original router, untrained | 0.131 | – | – | – |
+
+- **Not confirmed** by the fixed rule: the interval for 6412 vs the untrained router reaches −0.001.
+- 6412 vs the router at lr 1e-5: +0.006 (−0.010 to +0.022). The LLM's design adds no measurable gain over the original router trained the same way; the gain over the untrained router comes mostly from training at lr 1e-5.
+- The sd of the paired differences (about 0.022) means 7 pairs can resolve only effects above about 0.02; an effect of 0.019 needs about 11–12 pairs for 80 % power.
+- Table: `Documents/q4c_confirmation_2026-12-16.md`; script `moe_experiments/q3_scripts/q4c_analysis.py`.
 
 **Interpretation, and what is still open:**
 1. **Established:**
@@ -151,7 +167,7 @@ Spread between gates divided by spread within one gate's repeats: 1.04. **One me
    - Score differences between gates are at the level of measurement scatter.
    - Gates mainly change the share of CV models that run.
 2. **Why no gate has beaten the router yet:** gates are trained by next-token loss on other networks' code, not on the outcome that is scored. Training also moves routing away from what the experts were trained under. This is a property of the procedure, not proof that better gates do not exist. A richer gate can represent the router exactly, and the task (PyTorch code) is narrow.
-3. **Open:** does gate training aimed at the score (§6) make even the plain router beat the untrained router? If yes, the search has a real target.
+3. **Open:** with lr 1e-5, trained gates sit about 0.013–0.019 above the untrained router, not yet confirmed. Does an adequately powered replication (about 12 pairs) confirm it, and does gate training aimed at the score (§6) give a larger gain?
 
 ## 5. Experiments: stages and status
 
@@ -159,7 +175,8 @@ Spread between gates divided by spread within one gate's repeats: 1.04. **One me
 |---|---|---|
 | q3 | 50 hand-written gates, router step check, 5× repeats, L0–L5 (2 runs each) | done |
 | q3b | 1 GPU vs 2 GPUs: 1,422 s vs 799 s for the same 4 gates (1.78×) | done |
-| q4t | 6 gates × 3 gate-training settings (`cur`, `lowlr`, `own`) × 2 repeats + untrained router; 100 CV models | running (6/38 done at 00:04); `ownfix` rerun job 6613088 pending |
+| q4t | 6 gates × 3 gate-training settings (`cur`, `lowlr`, `own`) × 2 repeats + untrained router; 100 CV models | done (16 Dec 05:48) |
+| q4c | confirmation: 6412 at lr 1e-5, untrained router, router at lr 1e-5; 5 more repeats each (7 with q4t) | done (16 Dec 13:08): not confirmed (+0.019, interval −0.001 to +0.039) |
 | q5s | test version of q5 (L1, L2, L4; tiny sizes; real LEMUR, no saving) | 18/19 done; to be checked against `HANDOFF_JULIA2.md` §9.2 |
 | q5 | **L0–L5 with more data:** 10 cycles × 200 designs per condition, 100 CV models per gate; each cycle split into 10 parts on separate GPUs; 653 runs, about 3,000 GPU-hours, about 2 weeks on 10 GPUs | ready, **not submitted**; submit command in `HANDOFF_JULIA2.md` §9.3 |
 

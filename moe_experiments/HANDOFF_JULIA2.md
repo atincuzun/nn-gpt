@@ -294,6 +294,16 @@ For gates:
 - **Results:** `srun -p cpu_standard -n1 -c1 --mem=2G -t 00:05:00 python3 ../scripts/q4t_results.py`.
 - **Question to answer:** does any setting put any gate above the untrained router? Is `own` better than `cur`?
 
+### 9.1b q4c, confirmation of the q4t leader (done 16 Dec 13:08)
+- **Measured:** 6412 at lr 1e-5, the untrained router and the router at lr 1e-5; 5 more repeats each (seeds `Q4C_SEEDS` in gatex.py), on q4t's CV prompts with q4t's settings. With q4t's two, that is 7 paired repeats per gate.
+- **Rule fixed before the results:** confirmed if the 95 % interval of 6412 minus the untrained router lies above 0.
+- **Means:** 6412 0.150, router at lr 1e-5 0.145, untrained router 0.131.
+- **6412 minus the untrained router:** +0.019, interval −0.001 to +0.039, 6 of 7 higher. **Not confirmed.**
+- **6412 minus the router at lr 1e-5:** +0.006, interval −0.010 to +0.022.
+- **The router at lr 1e-5 minus the untrained router:** +0.013, interval −0.005 to +0.031.
+- **Power:** the paired differences have an sd of about 0.022. An effect of 0.02 needs about 11–12 pairs for 80 % power.
+- **Analysis:** `python3 moe_experiments/q3_scripts/q4c_analysis.py`; table in `Documents/q4c_confirmation_2026-12-16.md`.
+
 ### 9.2 q5s, the test version of q5, queued
 - **Job:** 6612980, estimated start 00:39, 16 Dec, 8 h limit.
 - **Size:** conditions L1, L2, L4; 2 cycles × 2 parts × 2 designs; 4 CV models per gate; LoRA 4 steps; 1 re-measurement. Each part's first design is hand-written gate 09, so the end steps have a scored design to import.
