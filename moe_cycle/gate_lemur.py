@@ -274,6 +274,13 @@ def measurement_conditions(ctx) -> dict:
             "save_rule": "nn-dataset good(): score > 1.2 x MINIMUM_ACCURACY of the CV dataset",
         },
     }
+    # Keep the existing bank fingerprint for unrestricted runs, but distinguish
+    # restricted runs from older ones whose runtime defaults erased the filter.
+    from .context import _prompt_training_prefixes
+
+    prefixes = _prompt_training_prefixes(args)
+    if prefixes:
+        conditions["router_training"]["data"]["nn_prefixes"] = list(prefixes)
     return conditions
 
 

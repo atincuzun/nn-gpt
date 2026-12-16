@@ -160,10 +160,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--sft-nn-prefixes",
         nargs="+",
-        default=list(GATE_CYCLE_NN_PREFIXES),
-        help="LEMUR model prefixes used for paired gate-training examples. "
-        "Defaults to the full LEMUR family census (GATE_CYCLE_NN_PREFIXES). "
-        "The current --nn-name-prefix is added automatically.",
+        help="Override the training prompt's LEMUR prefixes. Without this flag, "
+        "a nonempty prompt filter is used as-is. The unrestricted default and "
+        "explicit CLI lists also include the current --nn-name-prefix.",
     )
     parser.add_argument(
         "--generation-nn-prefixes",

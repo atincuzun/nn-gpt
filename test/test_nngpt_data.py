@@ -169,6 +169,31 @@ def test_pinned_prompt_dict_overrides_only_a_copy() -> None:
     assert prompt_dict["gate"]["nn_prefixes"] == ["old"]
 
 
+def test_own_training_restricts_only_training_and_changes_lemur_conditions():
+    from ab.gpt.util.Const import conf_train_dir
+    from moe_cycle.cli import GATE_CYCLE_NN_PREFIXES
+    from moe_cycle.gate_lemur import measurement_conditions
+
+    common = ["--nn-name-prefix", "gx-q4t-test"]
+    own = [*common, "--train-prompt-config", "NN_gen_own.json"]
+    args = parse_args(own)
+    control = parse_args(common)
+    assert _nas_prefixes(args) == ("gx-q3-cv-",)
+    assert _nas_prefixes(control) == (*GATE_CYCLE_NN_PREFIXES, "gx-q4t-test")
+    assert _generation_prefixes(args) == _generation_prefixes(control)
+    assert _nas_prefixes(parse_args([*own, "--sft-nn-prefixes", "ga-"])) == ("ga-", "gx-q4t-test")
+    with _runtime_prompt_config(conf_train_dir / args.train_prompt_config,
+                                dataset_name=args.dataset, nn_prefixes=_nas_prefixes(args)) as path:
+        assert json.loads(path.read_text())["improvement_classification_codeonly"]["nn_prefixes"] == ["gx-q3-cv-"]
+
+    def data(options):
+        ctx = SimpleNamespace(args=options, base_version="base", llm_version="base")
+        return measurement_conditions(ctx)["router_training"]["data"]
+
+    assert data(args)["nn_prefixes"] == ["gx-q3-cv-"]
+    assert "nn_prefixes" not in data(control)
+
+
 def test_generated_prefix_is_added_once() -> None:
     args = SimpleNamespace(
         sft_nn_prefixes=["ga-", "GenFractalNet", "moe-gate-cycle"],

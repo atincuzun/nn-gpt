@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import json
 from argparse import Namespace
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -119,9 +120,27 @@ def _release_cuda_memory() -> None:
         torch.cuda.empty_cache()
 
 
+def _prompt_training_prefixes(args: Namespace) -> tuple[str, ...]:
+    """A restricted training corpus must not pick up this run's new models."""
+    if getattr(args, "sft_nn_prefixes", None) is not None or not getattr(args, "train_prompt_config", None):
+        return ()
+    from ab.gpt.util.Const import conf_train_dir
+
+    config = json.loads((conf_train_dir / args.train_prompt_config).read_text(encoding="utf-8"))
+    filters = {tuple(entry.get("nn_prefixes") or ()) for entry in config.values() if isinstance(entry, dict)}
+    if len(filters) > 1:
+        raise ValueError("Training prompts have different nn_prefixes; set --sft-nn-prefixes explicitly")
+    return next(iter(filters), ())
+
+
 def _nas_prefixes(args: Namespace) -> tuple[str, ...]:
-    """Return stable LEMUR prefixes including this cycle's generated models."""
-    values = [*args.sft_nn_prefixes, args.nn_name_prefix]
+    from .cli import GATE_CYCLE_NN_PREFIXES
+
+    configured = _prompt_training_prefixes(args)
+    if configured:
+        return configured
+    families = GATE_CYCLE_NN_PREFIXES if args.sft_nn_prefixes is None else args.sft_nn_prefixes
+    values = [*families, args.nn_name_prefix]
     return tuple(dict.fromkeys(value for value in values if value))
 
 
