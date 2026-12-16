@@ -56,6 +56,10 @@ for a, b in (("llm_6412_lowlr", "router_untrained"), ("llm_6412_lowlr", "router_
     mean, sd = st.mean(d), st.stdev(d)
     half = T95[len(d) - 1] * sd / len(d) ** 0.5
     wins = sum(x > 0 for x in d)
-    verdict = ("CONFIRMED above 0" if mean - half > 0 else "below 0" if mean + half < 0 else "not decided (interval contains 0)")
+    if len(d) < 7:
+        verdict = "interim only: the decision is made at the fixed 7 pairs"
+    else:
+        verdict = ("CONFIRMED above 0" if mean - half > 0 else "below 0" if mean + half < 0
+                   else "not confirmed (interval contains 0)")
     print(f"{GATES[a]} - {GATES[b]}: mean difference {mean:+.3f}, 95 % interval [{mean - half:+.3f}, {mean + half:+.3f}], "
           f"{wins} of {len(d)} repeats higher, pairs {len(d)} -> {verdict}")
