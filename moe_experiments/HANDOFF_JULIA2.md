@@ -134,7 +134,7 @@ Setting of all q3 measurements, unless stated otherwise:
 | 150 | 0.140, 0.129, 0.123 | 12, 12, 11 | 0.131 | 0.007 |
 | 600 | 0.096, 0.093, 0.068 | 9, 8, 6 | 0.086 | 0.013 |
 
-**Training the original router makes it worse.** This is the main reason no gate beats the router (section 7).
+Over all 8 measurements at 150 steps (these 3 plus the 5 repeats in 5.3, which were also trained 150 steps) the router scores 0.143, the same as untrained. **600 steps make the router worse; 150 steps leave it unchanged.** New gates start as an exact copy of the router, and at 150 steps of 1e-4 they end below that starting point (5.4). *(Corrected 16 Dec: an earlier version said that training makes the router worse in general.)*
 
 ### 5.3 The same gate measured 5 times (q3 `noise_r{0..4}_p{0..5}`; new seeds and new LEMUR prompts each time)
 
@@ -154,9 +154,10 @@ Setting of all q3 measurements, unless stated otherwise:
 
 | gates | measurements | mean score | share of CV models that work | accuracy of working CV models |
 |---|---|---|---|---|
-| original router, untrained | 5 | 0.150 | 33 % | 45.4 % |
-| original router, trained 150/600 steps | 9 | 0.119 | 26 % | 45.5 % |
-| hand-written | 79 | 0.098 | 22 % | 44.2 % |
+| original router, untrained | 3 | 0.141 | 30 % | 46.8 % |
+| original router, 150 steps at 1e-4 | 8 | 0.143 | 32 % | 45.2 % |
+| original router, 600 steps at 1e-4 | 3 | 0.086 | 19 % | 44.9 % |
+| hand-written, first measurement (GPU-fault runs excluded) | 50 | 0.114 | 26 % | 44.2 % |
 | LLM-designed (outer loops) | 99 | 0.083 | 19 % | 44.5 % |
 
 **The gate changes how many CV models work, not how accurate the working ones are** (about 45 % with every gate).
@@ -248,7 +249,7 @@ For gates:
   - Every replacement, and every bit of router training, lowers the share of working CV models.
 - **Explanation given to the user:**
   - Gates are trained with next-token loss on other LEMUR networks' code, not on whether the LLM's own CV models run and score well.
-  - Training also moves routing away from what the experts were trained under. Even the plain router gets worse with training (5.2).
+  - Training also moves routing away from what the experts were trained under. New gate designs trained at 1e-4 end below their starting point (an exact router copy); the router itself only gets worse with long training (600 steps, 5.2).
   - So the current inner loop cannot show a better gate, even though a richer gate can represent the router exactly and better routing for this narrow task should exist.
 - **The user's position:** better gates must exist, and the goal is gates that are consistently better than the router.
 - **Proposed design** (conceptual only; nothing implemented):

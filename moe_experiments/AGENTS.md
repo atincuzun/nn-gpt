@@ -93,7 +93,7 @@ Setting unless stated: 40 CV models per gate measurement, 1 CV epoch, gate train
 | 150 | 0.131 |
 | 600 | 0.086 |
 
-**Training makes even the original router worse.**
+Over all 8 measurements at 150 steps (including the 5 repeats below) the router scores 0.143, the same as untrained. **Training the router for 600 steps makes it worse; 150 steps leaves it unchanged.**
 
 **Same gate measured 5 times:**
 - original router: 0.150 ± 0.028;
@@ -105,12 +105,13 @@ Spread between gates divided by spread within one gate's repeats: 1.04. **One me
 
 | gates | n | score | CV models that work | accuracy of working CV models |
 |---|---|---|---|---|
-| original router, untrained | 5 | 0.150 | 33 % | 45.4 % |
-| original router, trained | 9 | 0.119 | 26 % | 45.5 % |
-| hand-written | 79 | 0.098 | 22 % | 44.2 % |
+| original router, untrained | 3 | 0.141 | 30 % | 46.8 % |
+| original router, 150 steps at 1e-4 | 8 | 0.143 | 32 % | 45.2 % |
+| original router, 600 steps at 1e-4 | 3 | 0.086 | 19 % | 44.9 % |
+| hand-written, first measurement (GPU-fault runs excluded) | 50 | 0.114 | 26 % | 44.2 % |
 | LLM-designed | 99 | 0.083 | 19 % | 44.5 % |
 
-**Gates change how many CV models work, not how accurate the working ones are.**
+**Gates change how many CV models work, not how accurate the working ones are.** *(Corrected 16 Dec: the 5 repeat measurements of the router were trained 150 steps; an earlier version of this table listed them as untrained.)*
 
 **Outer loops L0–L5** (2 runs × 3 cycles × 18 designs each):
 
@@ -146,7 +147,7 @@ Spread between gates divided by spread within one gate's repeats: 1.04. **One me
 
 **Interpretation, and what is still open:**
 1. **Established:**
-   - The current inner loop damages every gate, the original router included.
+   - Every new gate starts as an exact copy of the router (about 0.14 untrained in q3). After 150 steps at learning rate 1e-4, the new designs score lower on average (hand-written 0.114, LLM-designed 0.083): this training moves the new architectures below their starting point. The router itself is unchanged at 150 steps and worse at 600.
    - Score differences between gates are at the level of measurement scatter.
    - Gates mainly change the share of CV models that run.
 2. **Why no gate has beaten the router yet:** gates are trained by next-token loss on other networks' code, not on the outcome that is scored. Training also moves routing away from what the experts were trained under. This is a property of the procedure, not proof that better gates do not exist. A richer gate can represent the router exactly, and the task (PyTorch code) is narrow.
