@@ -584,6 +584,8 @@ NOISE_SEEDS = (("noise_r0", 42, 5234), ("noise_r1", 1042, 6234), ("noise_r2", 20
                ("noise_r3", 3042, 8234), ("noise_r4", 4042, 9234))
 #: (seed, gate-eval seed) of the repeats of the original-router step check
 ROUTER_SEEDS = ((42, 5234), (1042, 6234), (2042, 7234))
+#: (seed, gate-eval seed) of the q4c confirmation repeats 3..7 (q4t used ROUTER_SEEDS[:2])
+Q4C_SEEDS = ((2042, 7234), (3042, 8234), (4042, 9234), (5042, 10234), (6042, 11234))
 #: (seed, gate-eval seed) of the two runs of every outer-loop arm
 LOOP_SEEDS = ((42, 5234), (5042, 10234))
 #: the bank is scored in two shards so a two-GPU job scores both halves at once
@@ -791,6 +793,23 @@ def q3_plan(L: list[str]) -> list[Arm]:
                                               "--gate-catalog-candidates", "1", *extra,
                                               "--gate-store", str(OUT / "q4t" / run_name / "gate_store")],
                             f"training-settings test: {run_name}", False, draw="q4t/prompts"))
+    # q4c: confirmation of the q4t leader. Fixed before any q4c result: LLM-designed 6412 at
+    # lr 1e-5, the untrained original router and the router at lr 1e-5, 5 more repeats each
+    # (7 with q4t's two), on q4t's CV prompts (same draw), settings identical to q4t. The test
+    # is the paired difference 6412 - untrained router per repeat (same seeds); confirmed if
+    # its 95 % interval lies above 0.
+    contenders = {"llm_6412_lowlr": ["--gate-seed-list", str(gate_files / "llm_6412.py"),
+                                     "--gate-learning-rate", "1e-5"],
+                  "router_untrained": ["--gate-seed-list", "baseline", "--gate-train-steps", "0"],
+                  "router_lowlr": ["--gate-seed-list", "baseline", "--gate-learning-rate", "1e-5"]}
+    for rep, (seed, eval_seed) in enumerate(Q4C_SEEDS, start=2):
+        for name, extra in contenders.items():
+            run_name = f"{name}_r{rep}"
+            arms.append(arm("q4c", run_name, [*_q3_scoring(L, "off"), *size,
+                                              "--seed", str(seed), "--gate-eval-seed", str(eval_seed),
+                                              "--gate-candidates", "1", "--gate-catalog-candidates", "1",
+                                              *extra, "--gate-store", str(OUT / "q4c" / run_name / "gate_store")],
+                            f"confirmation: {run_name}", False, draw="q4t/prompts"))
     arms += q5_arms(L, arm)
     # q5s: the same stage at test size on the real LEMUR without saving to it (4 CV models
     # per gate pool with every other count): checks adapter hand-over, kept-gate import,
