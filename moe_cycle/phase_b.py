@@ -61,7 +61,7 @@ def wrap_proposer_with_lora(session: Any, args: Any, merge_from: Path | None = N
     ``session.proposer_tuner`` for the SFT batches.
     """
     import torch
-    from ab.gpt.util.llm.LoRA import LoRA as ProposerTuner, create_peft_config, find_all_linear_names
+    from ab.gpt.util.llm.LoRA import LoRA as ProposerTuner, find_all_linear_names
     from trl import SFTConfig
 
     model = session.model
@@ -71,35 +71,40 @@ def wrap_proposer_with_lora(session: Any, args: Any, merge_from: Path | None = N
         print(f"[GATE SEARCH] outer-loop SFT: merging persisted proposer adapter {merge_from}")
         model = PeftModel.from_pretrained(model, merge_from, is_trainable=True).merge_and_unload()
 
-    # Same target discovery as Tune.py's default, minus the routing head:
-    # "gate" is excluded for the same reason LoRA.py excludes "lm_head", and
-    # "module" is the ChatBot's dtype-safety wrapper around lm_head.
-    targets = sorted(set(find_all_linear_names(model)) - {"gate", "module"})
+    # nn-gpt's Tune target modules (attention + MLP projections), in LFM2's names
+    # (--gate-sft-target-modules); names the model does not have are dropped.
+    present = set(find_all_linear_names(model))
+    wanted = list(getattr(args, "gate_sft_target_modules", None) or sorted(present - {"gate", "module"}))
+    targets = [name for name in wanted if name.split(".")[-1] in present]
     if not targets:
-        raise RuntimeError("No adapter-able linear modules found for the proposer")
-    print(f"[GATE SEARCH] outer-loop SFT: {len(targets)} adapter target names (routers excluded)")
+        raise RuntimeError(f"None of the proposer LoRA target modules {wanted} exist in the model")
+    print(f"[GATE SEARCH] outer-loop SFT: LoRA targets {targets} (routers excluded)")
     # Plain LoRA, not the DoRA of create_peft_config: DoRA on LFM2's short-conv
     # in_proj makes every logit NaN at attach time (reproduced; plain LoRA on
     # the same modules is exact), which crashed the moex s4/sft arms.
     from peft import LoraConfig
 
-    template = create_peft_config(targets)
-    rank = int(getattr(args, "gate_sft_rank", template.r))
+    rank = int(getattr(args, "gate_sft_rank", 32))
     peft_config = LoraConfig(
         r=rank,
-        lora_alpha=2 * rank,
+        lora_alpha=float(getattr(args, "gate_sft_alpha", 32.0)),
         target_modules=targets,
-        lora_dropout=template.lora_dropout,
+        lora_dropout=float(getattr(args, "gate_sft_dropout", 0.05)),
         bias="none",
         task_type="CAUSAL_LM",
         use_dora=False,
     )
+    steps = getattr(args, "gate_sft_steps", None)
     training_args = SFTConfig(
         output_dir="proposer_sft_tmp",
-        max_steps=args.gate_sft_steps,
+        **({"max_steps": int(steps)} if steps else {"num_train_epochs": float(getattr(args, "gate_sft_epochs", 3.0))}),
         learning_rate=args.gate_sft_lr,
         per_device_train_batch_size=1,
-        gradient_accumulation_steps=4,
+        gradient_accumulation_steps=int(getattr(args, "gate_sft_grad_accum", 8)),
+        warmup_steps=int(getattr(args, "gate_sft_warmup_steps", 5)),
+        lr_scheduler_type=getattr(args, "gate_sft_scheduler", "cosine"),
+        optim=getattr(args, "gate_sft_optim", "paged_adamw_8bit"),
+        max_grad_norm=float(getattr(args, "gate_sft_max_grad_norm", 1.0)),
         gradient_checkpointing=True,
         bf16=True,
         use_cpu=model.device.type == "cpu" and not torch.cuda.is_available(),
@@ -353,6 +358,9 @@ def train_proposer(
         parameter.requires_grad_(True)
 
     if args.gate_sft_mode == "dpo":
+        import math
+
+        dpo_steps = args.gate_sft_steps or max(1, math.ceil(float(getattr(args, "gate_sft_epochs", 3.0)) * len(batches)))
         optimizer = torch.optim.AdamW(lora_parameters, lr=args.gate_sft_lr)
         model.train()
         model.config.use_cache = False
@@ -364,7 +372,7 @@ def train_proposer(
         beta = 0.1
         losses: list[float] = []
         preferences_correct = 0
-        for step in range(1, args.gate_sft_steps + 1):
+        for step in range(1, dpo_steps + 1):
             batch = batches[(step - 1) % len(batches)]
             optimizer.zero_grad(set_to_none=True)
             with torch.no_grad(), model.disable_adapter():
@@ -390,18 +398,18 @@ def train_proposer(
             loss.backward()
             torch.nn.utils.clip_grad_norm_(lora_parameters, 1.0)
             optimizer.step()
-            if step % 5 == 0 or step == args.gate_sft_steps:
+            if step % 5 == 0 or step == dpo_steps:
                 recent = sum(losses[-5:]) / len(losses[-5:])
                 print(
-                    f"[GATE SEARCH] outer-loop SFT (dpo) step {step}/{args.gate_sft_steps} "
+                    f"[GATE SEARCH] outer-loop SFT (dpo) step {step}/{dpo_steps} "
                     f"loss={recent:.6f} pair_accuracy={preferences_correct / step:.3f}"
                 )
         summary = {
             "mode": "dpo",
-            "steps": args.gate_sft_steps,
+            "steps": dpo_steps,
             "pairs": len(batches),
             "mean_loss": sum(losses) / len(losses),
-            "pair_accuracy": preferences_correct / args.gate_sft_steps,
+            "pair_accuracy": preferences_correct / dpo_steps,
         }
     else:
         tuner = getattr(session, "proposer_tuner", None)
@@ -431,7 +439,7 @@ def train_proposer(
         )
         summary = {
             "mode": "sft",
-            "steps": args.gate_sft_steps,
+            "steps": args.gate_sft_steps or f"{getattr(args, 'gate_sft_epochs', 3.0)} epochs",
             "pairs": len(rows),
             "trainer": "ab.gpt.util.llm.LoRA.LoRA.train (plain Trainer on pre-tokenized rows)",
         }

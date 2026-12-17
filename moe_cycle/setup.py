@@ -65,7 +65,7 @@ def _validate_args(args: Namespace) -> None:
         )
     if getattr(args, "gate_outer_sft", False):
         for name in ("gate_sft_every", "gate_sft_steps", "gate_sft_rank", "gate_min_pairs"):
-            if getattr(args, name) < 1:
+            if getattr(args, name, None) is not None and getattr(args, name) < 1:
                 raise ValueError(f"--{name.replace('_', '-')} must be at least 1")
     if args.repetition_penalty != 1.0:
         print("[WARN] --repetition-penalty is ignored by the upstream ChatBot")

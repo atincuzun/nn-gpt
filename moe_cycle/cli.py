@@ -327,13 +327,31 @@ def build_parser() -> argparse.ArgumentParser:
         "proposer version it was measured under."
     )
     parser.add_argument("--gate-sft-every", type=int, default=10)
-    parser.add_argument("--gate-sft-steps", type=int, default=30)
-    parser.add_argument("--gate-sft-lr", type=float, default=1e-4)
+    # Designer (proposer) LoRA training: nn-gpt's standard Tune defaults
+    # (ab/gpt/act/tune/Tune.py:23-54): r 32, alpha 32, dropout 0.05, lr 1e-6,
+    # 3 epochs, cosine schedule, batch 1 x 8 accumulation, 5 warmup steps,
+    # paged_adamw_8bit, gradient clipping 1.0, plain LoRA (no DoRA). Its
+    # Llama-style target names map onto LFM2 as attention q/k/v/out
+    # (self_attn.*) and the dense MLP w1/w2/w3; experts are fused parameters.
+    parser.add_argument("--gate-sft-steps", type=int, default=None,
+                        help="Optimizer steps per proposer training; default: "
+                        "--gate-sft-epochs passes over the pairs, as nn-gpt trains")
+    parser.add_argument("--gate-sft-epochs", type=float, default=3.0)
+    parser.add_argument("--gate-sft-lr", type=float, default=1e-6)
+    parser.add_argument("--gate-sft-alpha", type=float, default=32.0)
+    parser.add_argument("--gate-sft-dropout", type=float, default=0.05)
+    parser.add_argument("--gate-sft-grad-accum", type=int, default=8)
+    parser.add_argument("--gate-sft-warmup-steps", type=int, default=5)
+    parser.add_argument("--gate-sft-scheduler", default="cosine")
+    parser.add_argument("--gate-sft-optim", default="paged_adamw_8bit")
+    parser.add_argument("--gate-sft-max-grad-norm", type=float, default=1.0)
+    parser.add_argument("--gate-sft-target-modules", nargs="+",
+                        default=["q_proj", "k_proj", "v_proj", "self_attn.out_proj", "w1", "w2", "w3"])
     parser.add_argument("--gate-sft-mode", choices=("sft", "dpo"), default="sft",
                         help="Phase B loss: sft imitates the higher-scoring gate "
                         "code (default); dpo additionally contrasts it against "
                         "the lower-scoring gate of each pair")
-    parser.add_argument("--gate-sft-rank", type=int, default=16)
+    parser.add_argument("--gate-sft-rank", type=int, default=32)
     parser.add_argument(
         "--gate-min-pairs",
         type=int,

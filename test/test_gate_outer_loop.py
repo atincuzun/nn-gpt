@@ -639,9 +639,14 @@ def _validate_namespace(**overrides):
     return SimpleNamespace(**defaults)
 
 
-def test_validate_args_rejects_gate_source_with_outer_search():
-    with pytest.raises(ValueError, match="generates gates itself"):
-        _validate_args(_validate_namespace(gate_source=Path("gate.py")))
+def test_validate_args_measures_gate_source_as_seed_in_outer_search():
+    # Since 860e89c69: a given gate file is the run's seed gate in the outer search.
+    args = _validate_namespace(gate_source=Path("gate.py"), gate_seed_list=None, gate_catalog_candidates=0)
+    _validate_args(args)
+    assert args.gate_source is None
+    assert args.gate_seed_list == ["gate.py"] and args.gate_catalog_candidates == 1
+    with pytest.raises(ValueError, match="seed gate"):
+        _validate_args(_validate_namespace(gate_source=Path("gate.py"), gate_seed_list=["baseline"]))
 
 
 def test_validate_args_allows_outer_search_without_gate_source():
