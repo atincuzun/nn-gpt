@@ -229,7 +229,9 @@ def measurement_conditions(ctx) -> dict:
         "router_training": {
             "inner_epochs": getattr(args, "epochs", None),
             "steps": getattr(args, "gate_train_steps", None),
-            "learning_rate": getattr(args, "gate_learning_rate", None),
+            # No learning rate here: like a CV model's lr in nn-dataset, the gate's
+            # lr and momentum are its own hyperparameters, stored as the stat row's
+            # prm (gate_hparams.py), not a condition of the measurement.
             "progressive_unfreeze_descending": getattr(args, "progressive_unfreeze_descending", None),
             "measure_after_training": bool(getattr(args, "measure_after_training", False)),
             "data": {
@@ -353,7 +355,11 @@ def _excluded_paths(ctx) -> list:
 #: stat rows of that model. Rows are matched on their stored full conditions
 #: (prm ``gate_conditions``) without these, so gates assessed with 40 and with 100
 #: CV models pair with each other and appear in each other's prompts.
-POOLED = (("cv_assessment", "attempts"),)
+#: The gate learning rate is the gate's own hyperparameter (prm), not a condition
+#: (gate_hparams.py); rows saved before that change still carry it in their stored
+#: conditions, so matching leaves it out: the runs of one gate at different learning
+#: rates are runs of one gate, as nn-dataset keeps a CV model's runs with different prm.
+POOLED = (("cv_assessment", "attempts"), ("router_training", "learning_rate"))
 
 
 def row_matcher(ctx):
@@ -522,6 +528,9 @@ def save_scored_gate(ctx, record: dict) -> dict:
         return {"status": "not_saved_no_cv_model_above_floor", "accuracy": accuracy,
                 "best_cv_accuracy": best_cv}
 
+    from .gate_hparams import default_hparams
+
+    hparams = getattr(ctx, "gate_hparams", None) or default_hparams(ctx.args)
     conditions = measurement_conditions(ctx)
     fp = conditions_fingerprint(conditions)
     code = conditions_header(conditions) + strip_conditions_header(record["gate_code"]).rstrip() + "\n"
@@ -540,7 +549,9 @@ def save_scored_gate(ctx, record: dict) -> dict:
         "duration": duration,
         "transform": fixed.get("transform") or "moe-gate",
         "batch": fixed.get("batch"),
-        "lr": getattr(ctx.args, "gate_learning_rate", None),
+        # the gate's training hyperparameters, as a CV model's prm (gate_hparams.py)
+        "lr": hparams["lr"],
+        "momentum": hparams["momentum"],
         **pairing_fingerprints(conditions),
         "gate_conditions": json.dumps(conditions, sort_keys=True, default=str),
         "gate_score_objective": score.get("objective"),
@@ -628,6 +639,7 @@ def lemur_gate_pairs(ctx) -> list[dict]:
     returned without the conditions header. Output matches
     ``gate_pairs.build_gate_pairs`` so ``gate_sft_examples`` formats it.
     """
+    from .gate_hparams import hparams_from_prm
     from .gate_store import structural_hash
 
     matches = row_matcher(ctx)
@@ -662,6 +674,9 @@ def lemur_gate_pairs(ctx) -> list[dict]:
             "higher_source": higher,
             "lower_accuracy": lower_acc,
             "higher_accuracy": higher_acc,
+            # each side's training hyperparameters (prm), as train/NN_gen.json pairs them
+            "lower_hparams": hparams_from_prm(prm),
+            "higher_hparams": hparams_from_prm(prm_2),
             "accuracy_gap": higher_acc - lower_acc,
             "task": row.get("task"),
             "dataset": row.get("dataset"),
@@ -687,8 +702,11 @@ def lemur_best_gate(ctx) -> dict | None:
         if not matches(prm) or not _from_allowed_source(prm, sources):
             continue
         if best is None or float(row["accuracy"]) > best["accuracy"]:
+            from .gate_hparams import hparams_from_prm
+
             best = {"name": row["nn"], "accuracy": float(row["accuracy"]),
-                    "code": strip_conditions_header(row["nn_code"])}
+                    "code": strip_conditions_header(row["nn_code"]),
+                    "hparams": hparams_from_prm(prm)}
     return best
 
 
@@ -700,8 +718,18 @@ def lemur_reference_gates(ctx) -> list[dict]:
     ...)`` with the prompt config's task/dataset/epoch/nn_prefixes (each network at its best
     stat row), then ``data.groupby(by="nn").sample(n=1).sample(frac=1)``: one row per gate,
     shuffled. The gate-specific filter is equal measurement conditions (``row_matcher``).
+
+    Each gate is represented by its best stat row, as ``only_best_accuracy=True``
+    represents each network in nn-gpt, with that row's training hyperparameters
+    (``hparams``, from its prm). Runs of one gate code stored under different
+    names (names of rows saved before the hyperparameter change include the learning
+    rate and the CV-model count) count as one gate, so a gate is not judged by a
+    run with an unfavourable learning rate when a better run of it exists.
     """
     from ab.nn import api as lemur
+
+    from .gate_hparams import hparams_from_prm
+    from .gate_store import lemur_id
 
     entry = _prompt_entry(ctx.args)
     matches = row_matcher(ctx)
@@ -716,9 +744,14 @@ def lemur_reference_gates(ctx) -> list[dict]:
     data = data[keep]
     if data.empty:
         return []
+    code_ids = [lemur_id(strip_conditions_header(code)) for code in data["nn_code"]]
+    data = (data.assign(_gate_code_id=code_ids)
+            .sort_values("accuracy", ascending=False, kind="stable")
+            .drop_duplicates("_gate_code_id"))
     drawn = data.groupby(by="nn").sample(n=1).sample(frac=1)
     return [{"name": row["nn"], "accuracy": float(row["accuracy"]),
-             "code": strip_conditions_header(row["nn_code"])} for _, row in drawn.iterrows()]
+             "code": strip_conditions_header(row["nn_code"]),
+             "hparams": hparams_from_prm(_prm(row["prm"]))} for _, row in drawn.iterrows()]
 
 
 #: per run (id of its context): the current cycle's draw of reference gates

@@ -326,6 +326,20 @@ def build_parser() -> argparse.ArgumentParser:
         "stays active (unmerged) for the rest of the run; each gate record stores the "
         "proposer version it was measured under."
     )
+    parser.add_argument(
+        "--gate-hparams", choices=("llm", "fixed"), default="llm",
+        help="Gate training hyperparameters, as nn-gpt handles a CV model's prm: 'llm' (default) "
+        "= the LLM writes <hp>{\"lr\": ..., \"momentum\": ...}</hp> with every gate design, the "
+        "gate is trained with them, they are stored as the LEMUR row's prm and shown with the "
+        "reference gate in prompts and LoRA pairs; gates without an LLM answer (original router, "
+        "hand-written gates, gate files) use --gate-learning-rate / --gate-momentum. 'fixed' = "
+        "every gate uses the run's defaults (behaviour before).",
+    )
+    parser.add_argument(
+        "--gate-momentum", type=float, default=0.9,
+        help="Default gate momentum = AdamW's first beta (0.9 = AdamW's default, what every "
+        "gate trained before --gate-hparams was trained with)",
+    )
     parser.add_argument("--gate-sft-every", type=int, default=10)
     # Designer (proposer) LoRA training: nn-gpt's standard Tune defaults
     # (ab/gpt/act/tune/Tune.py:23-54): r 32, alpha 32, dropout 0.05, lr 1e-6,

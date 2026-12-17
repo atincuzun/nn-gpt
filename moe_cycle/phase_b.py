@@ -261,11 +261,12 @@ class PairBatch:
 
 def _tokenise_pair(
     pair: dict[str, Any], tokenizer: Any, shapes: Any, *, include_lower: bool = True,
-    inherit_reference: bool = False,
+    inherit_reference: bool = False, with_hparams: bool = False,
 ) -> PairBatch:
     from .gate_prompt import gate_sft_examples
 
-    example = gate_sft_examples([pair], shapes, inherit_reference=inherit_reference)[0]
+    example = gate_sft_examples([pair], shapes, inherit_reference=inherit_reference,
+                                with_hparams=with_hparams)[0]
     messages = example["messages"]
     prompt_text = tokenizer.apply_chat_template(
         messages[:-1], tokenize=False, add_generation_prompt=True,
@@ -296,11 +297,13 @@ def _tokenise_pair(
 def build_pair_batches(
     pairs: list[dict[str, Any]], tokenizer: Any, shapes: Any, *,
     include_lower: bool = True, inherit_reference: bool = False,
+    with_hparams: bool = False,
 ) -> list[PairBatch]:
     return [
         _tokenise_pair(
             pair, tokenizer, shapes,
             include_lower=include_lower, inherit_reference=inherit_reference,
+            with_hparams=with_hparams,
         )
         for pair in pairs
     ]
@@ -342,9 +345,13 @@ def train_proposer(
 
     model = session.model
     inherit_reference = getattr(args, "gate_carry_forward", None) is not None
+    from .gate_hparams import hparams_mode
+
     batches = build_pair_batches(
         pairs, tokenizer, shapes, include_lower=(args.gate_sft_mode == "dpo"),
         inherit_reference=inherit_reference,
+        # as train/NN_gen.json: reference prm in the prompt, <hp>{addon_prm}</hp> in the target
+        with_hparams=hparams_mode(args) == "llm",
     )
     if not batches:
         raise RuntimeError("Outer-loop SFT received no tokenisable gate pairs")

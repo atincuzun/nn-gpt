@@ -68,6 +68,8 @@ def build_gate_pairs(
         key = tuple(gate.get(field) for field in required_match)
         groups.setdefault(key, []).append(gate)
 
+    from .gate_hparams import hparams_from_record
+
     pairs: list[dict] = []
     for key, gates in groups.items():
         gates = sorted(gates, key=lambda g: g["score"]["accuracy"])
@@ -90,6 +92,8 @@ def build_gate_pairs(
                     "higher_source": higher["gate_code"],
                     "lower_accuracy": lower["score"]["accuracy"],
                     "higher_accuracy": higher["score"]["accuracy"],
+                    "lower_hparams": hparams_from_record(lower),
+                    "higher_hparams": hparams_from_record(higher),
                     "accuracy_gap": gap,
                     **{field: value for field, value in zip(required_match, key)},
                 })

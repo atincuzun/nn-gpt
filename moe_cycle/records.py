@@ -100,8 +100,12 @@ def _write_gate_record(ctx: RunContext, *, finalize: bool = True) -> dict:
             "reference_gate_id": getattr(ctx, "reference_gate_id", None),
             "reference_accuracy": getattr(ctx, "reference_accuracy", None),
             "goal_accuracy": getattr(ctx, "goal_accuracy", None),
+            "reference_hparams": getattr(ctx, "reference_hparams", None),
             "attempts": len(getattr(ctx, "proposal_attempts", [])),
         },
+        # the gate's training hyperparameters (its prm, gate_hparams.py)
+        "gate_hparams": getattr(ctx, "gate_hparams", None),
+        "gate_hparams_mode": getattr(ctx.args, "gate_hparams", "llm"),
         "protocol": protocol_metadata(ctx.args),
         # gate_pairs.build_gate_pairs groups comparable records on exactly
         # these three keys; without them no Phase B pairs can ever form.
@@ -173,8 +177,12 @@ def _record_failed_candidate(ctx: RunContext, gate_id: int, exc: Exception) -> N
             "reference_gate_id": getattr(ctx, "reference_gate_id", None),
             "reference_accuracy": getattr(ctx, "reference_accuracy", None),
             "goal_accuracy": getattr(ctx, "goal_accuracy", None),
+            "reference_hparams": getattr(ctx, "reference_hparams", None),
             "attempts": len(getattr(ctx, "proposal_attempts", [])),
         },
+        # the gate's training hyperparameters (its prm, gate_hparams.py)
+        "gate_hparams": getattr(ctx, "gate_hparams", None),
+        "gate_hparams_mode": getattr(ctx.args, "gate_hparams", "llm"),
         "protocol": protocol_metadata(ctx.args),
         "score": {
             "objective": "mean_of_epoch_means_v1",

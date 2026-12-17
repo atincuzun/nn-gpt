@@ -74,6 +74,8 @@ def gate_proposal_prompt(
     inherit_reference: bool = False,
     variant_key: str = DEFAULT_GATE_PROMPT_KEY,
     variant_split: str = "test",
+    reference_hparams: dict | None = None,
+    request_hparams: bool = False,
 ) -> str:
     """Single-reference gate proposal prompt, LEMUR-CV pairing style.
 
@@ -84,7 +86,14 @@ def gate_proposal_prompt(
     ``variant_key`` selects the framing from the prompt-config folder, so the
     single-reference and good/bad-pair framings can be compared under one
     protocol.
+
+    ``reference_hparams`` / ``request_hparams`` (``--gate-hparams llm``): as
+    nn-gpt's NN_gen prompts, the reference is shown with its training
+    hyperparameters (``<hp>{prm}</hp>``) and the answer must start with the new
+    gate's own ``<hp>{...}</hp>`` (gate_hparams.py).
     """
+    from .gate_hparams import format_hparams
+
     variant = load_gate_prompt_variant(variant_key, variant_split)
     dataset_text = f" on the '{dataset}' image-classification task" if dataset else ""
     if goal_accuracy is not None:
@@ -113,6 +122,9 @@ def gate_proposal_prompt(
         else:
             reference_sentence = variant["reference_without_accuracy"]
             closing = variant["closing_new"]
+        if reference_hparams:
+            reference_sentence += " " + variant["reference_hparams"].format(
+                hparams=format_hparams(reference_hparams))
         reference_block = (
             (variant["header_current"] if inherit_reference else variant["header_baseline"])
             + "\n"
@@ -169,6 +181,8 @@ def gate_proposal_prompt(
 
 * Expose exactly:
   `self.base = nn.Linear(model_dim, num_experts, bias=False)`""")
+    if request_hparams:
+        parts.append(variant["contract_hparams"])
     if inherit_reference:
         parts.append("""
 * The host copies the reference gate's trained weights into your modules by parameter name: every name you keep, including `self.base`, receives the reference's trained value.
@@ -202,7 +216,7 @@ def gate_proposal_prompt(
         parts.append("")
         parts.append(reference_block.rstrip())
     parts.append("")
-    parts.append(closing)
+    parts.append(closing + "\n\n" + variant["respond_hparams_gate" if request_hparams else "respond_gate"])
     return "\n".join(parts)
 
 
@@ -266,7 +280,8 @@ def is_duplicate_gate(source: str, seen_hashes: set[str]) -> bool:
 
 
 def gate_sft_examples(pairs: list[dict], shapes, *,
-                      inherit_reference: bool = False) -> list[dict]:
+                      inherit_reference: bool = False,
+                      with_hparams: bool = False) -> list[dict]:
     """Outer-loop SFT supervision, LEMUR-CV pairing style (NN_gen.json mirror).
 
     Each pair becomes one training row exactly like the CV improvement rows:
@@ -274,7 +289,13 @@ def gate_sft_examples(pairs: list[dict], shapes, *,
     measured accuracy and states the higher gate's accuracy as the goal
     ("increase ... to at least X"), and the assistant message is the higher
     gate's code. No history, no tables — one pair is one example.
+
+    ``with_hparams`` (``--gate-hparams llm``), as nn-gpt's train/NN_gen.json:
+    the prompt shows the lower gate's training hyperparameters and the
+    assistant message is ``<hp>{higher gate's prm}</hp>`` followed by its code.
     """
+    from .gate_hparams import format_hparams
+
     examples = []
     for pair in pairs:
         prompt = gate_proposal_prompt(
@@ -284,7 +305,10 @@ def gate_sft_examples(pairs: list[dict], shapes, *,
             goal_accuracy=pair.get("higher_accuracy"),
             dataset=pair.get("dataset"),
             inherit_reference=inherit_reference,
+            reference_hparams=pair.get("lower_hparams") if with_hparams else None,
+            request_hparams=with_hparams,
         )
+        higher_hp = pair.get("higher_hparams") if with_hparams else None
         examples.append({
             "pair_id": pair["pair_id"],
             "messages": [
@@ -292,7 +316,8 @@ def gate_sft_examples(pairs: list[dict], shapes, *,
                 {"role": "user", "content": prompt},
                 {
                     "role": "assistant",
-                    "content": "<gate>\n" + pair["higher_source"].strip() + "\n</gate>",
+                    "content": (f"<hp>{format_hparams(higher_hp)}</hp>\n" if higher_hp else "")
+                    + "<gate>\n" + pair["higher_source"].strip() + "\n</gate>",
                 },
             ],
         })

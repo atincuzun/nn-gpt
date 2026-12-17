@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import shutil
 from argparse import Namespace
 from datetime import datetime, timezone
@@ -53,9 +54,12 @@ def _propose_gate(ctx: RunContext, gate_id: int, seen_hashes: set[str],
     from .gate_prompt import BASELINE_GATE_CODE
     from .gate_store import best_gate
 
+    from .gate_hparams import hparams_from_record
+
     reference_source = ""
     reference_accuracy = None
     goal_accuracy = None
+    reference_hparams = None
     ctx.reference_gate_id = None
     # With LEMUR as the data source the reference comes from the database too,
     # except when the successor inherits a local gate's trained weights
@@ -77,6 +81,7 @@ def _propose_gate(ctx: RunContext, gate_id: int, seen_hashes: set[str],
             reference_source = pair["lower_source"]
             reference_accuracy = pair["lower_accuracy"]
             goal_accuracy = pair["higher_accuracy"]
+            reference_hparams = pair.get("lower_hparams")
             ctx.reference_gate_id = pair["lower_gate_id"]
     elif persisted_reference:
         # --gate-persist stack: the new gate inherits the persisted gate, so the
@@ -89,6 +94,11 @@ def _propose_gate(ctx: RunContext, gate_id: int, seen_hashes: set[str],
 
             reference_source = (gate_dir(ctx.gate_root, state["gate_id"]) / "gate.py").read_text(encoding="utf-8")
             ctx.reference_gate_id = state["gate_id"]
+            try:
+                kept = json.loads((gate_dir(ctx.gate_root, state["gate_id"]) / "record.json").read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                kept = None
+            reference_hparams = hparams_from_record(kept)
         else:
             reference_source = baseline_gate_source()
         if isinstance(state.get("mean"), float):
@@ -112,10 +122,12 @@ def _propose_gate(ctx: RunContext, gate_id: int, seen_hashes: set[str],
                 fallback_score = (fallback.get("score") or {}).get("accuracy")
                 if isinstance(fallback_score, float):
                     reference_accuracy = fallback_score
+                reference_hparams = hparams_from_record(fallback)
         if reference is not None:
             reference_source = reference["code"]
             ctx.reference_gate_id = reference["name"]
             reference_accuracy = reference["accuracy"]
+            reference_hparams = reference.get("hparams")
     else:
         reference = best_gate(ctx.gate_root)
         if reference is not None:
@@ -125,12 +137,14 @@ def _propose_gate(ctx: RunContext, gate_id: int, seen_hashes: set[str],
             if isinstance(score, float):
                 reference_accuracy = score
                 goal_accuracy = score
+            reference_hparams = hparams_from_record(reference)
     if not reference_source and gate_id > 0:
         # No eligible prior gate yet: fall back to the baseline contract so the
         # model still has an explicit reference to diverge from.
         reference_source = BASELINE_GATE_CODE
     ctx.reference_accuracy = reference_accuracy
     ctx.goal_accuracy = goal_accuracy
+    ctx.reference_hparams = reference_hparams
 
     _prepare_gate_candidate(
         ctx,
@@ -141,6 +155,7 @@ def _propose_gate(ctx: RunContext, gate_id: int, seen_hashes: set[str],
         dataset=ctx.args.dataset,
         seen_hashes=seen_hashes,
         source=source,
+        reference_hparams=reference_hparams,
     )
     print(
         f"[GATE SEARCH] proposed gate {gate_id:03d} "
@@ -205,6 +220,8 @@ def _run_candidate_once(
     ctx.reference_gate_id = None
     ctx.reference_accuracy = None
     ctx.goal_accuracy = None
+    ctx.gate_hparams = None
+    ctx.reference_hparams = None
     ctx.gate_epoch_metrics = []
     ctx.seeded = False
     ctx.seed_name = None

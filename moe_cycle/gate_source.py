@@ -378,6 +378,9 @@ def _generate_gate(
     prompt_override: str | None = None,
     variant_key: str = "reference_best",
     variant_split: str = "test",
+    reference_hparams: dict | None = None,
+    request_hparams: bool = False,
+    hparams_out: dict | None = None,
 ) -> list[str]:
     """Ask the LLM for replacement gate sources; HARVEST every valid distinct one.
 
@@ -393,7 +396,15 @@ def _generate_gate(
 
     Its base weight is copied from the native router, so the replaced model
     stays bit-identical at step zero before training begins.
+
+    ``request_hparams`` (``--gate-hparams llm``): the answer must carry the
+    gate's training hyperparameters as ``<hp>{...}</hp>`` with exactly the keys of
+    its ``supported_hyperparameters()`` (nn-gpt's <hp> rule); an answer without
+    usable ones is retried like an invalid gate. ``hparams_out`` receives
+    ``{source: hparams}`` for every harvested gate.
     """
+    from .gate_hparams import declared_hparams, parse_hparams, validate_hparams
+
     prompt = prompt_override if prompt_override is not None else gate_proposal_prompt(
         shapes,
         reference_source=reference_source,
@@ -403,6 +414,8 @@ def _generate_gate(
         inherit_reference=inherit_reference,
         variant_key=variant_key,
         variant_split=variant_split,
+        reference_hparams=reference_hparams,
+        request_hparams=request_hparams,
     )
     seen = seen_hashes if seen_hashes is not None else set()
     if prompt_out is not None:
@@ -425,6 +438,12 @@ def _generate_gate(
             (artifact_dir / f"generation_attempt_{attempt}.txt").write_text(raw, encoding="utf-8")
         errors: list[str] = []
         new_this_attempt = 0
+        answer_hp, answer_hp_error = None, None
+        if request_hparams:
+            try:
+                answer_hp = parse_hparams(raw)
+            except ValueError as exc:
+                answer_hp_error = str(exc)
         # A single generation can yield several parseable strings; every valid
         # distinct one is harvested, not just the first.
         for candidate in _gate_candidates(raw):
@@ -433,6 +452,10 @@ def _generate_gate(
                     source = _normalize_gate_class(source)
                     source = _ensure_lemur_interface(source)
                     _validate_gate_source(source, shapes)
+                    if request_hparams:
+                        if answer_hp_error:
+                            raise ValueError(answer_hp_error)
+                        gate_hp = validate_hparams(answer_hp, declared_hparams(source))
                 except Exception as exc:
                     errors.append(str(exc))
                     continue
@@ -447,6 +470,8 @@ def _generate_gate(
                 if near_references is not None:  # accepted gates count for the rest of the round
                     near_references.extend(gate_signatures([(f"candidate {len(harvested)}", source)]))
                 harvested.append(source)
+                if request_hparams and hparams_out is not None:
+                    hparams_out[source] = gate_hp
                 new_this_attempt += 1
         if harvested and new_this_attempt == 0:
             break  # productive streak drained; stop polishing

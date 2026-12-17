@@ -17,7 +17,12 @@
     "",
     "Placeholders: {goal_accuracy} {reference_accuracy} {dataset_text}.",
     "The shared interface contract stays in moe_cycle/gate_prompt.py; only the",
-    "framing that differs between the variants lives here."
+    "framing that differs between the variants lives here.",
+    "",
+    "Training hyperparameters (--gate-hparams llm, moe_cycle/gate_hparams.py), as nn-gpt's",
+    "NN_gen prompts handle a CV model's prm: reference_hparams shows the reference gate's",
+    "<hp>{prm}</hp>, contract_hparams and respond_hparams_gate ask for the new gate's own",
+    "<hp>{...}</hp> before its code; respond_gate is the answer format without them."
   ],
   "reference_best": {
     "goal_with_accuracy": "Your task is to write a router gate that increases the mean CV accuracy (failed CV models counted as 0) of the neural networks generated through it to at least {goal_accuracy}{dataset_text}.",
@@ -26,10 +31,14 @@
     "reference_without_accuracy": "Use the following reference gate as the baseline for architectural inspiration. Improve it by making fundamental changes to the gate design.",
     "reference_inherit_with_accuracy": "The following reference gate is your current router architecture; it achieved a mean CV accuracy (failed CV models counted as 0) of {reference_accuracy} under identical evaluation conditions. Its trained weights are copied into your new code by parameter name. Improve it by extending it.",
     "reference_inherit_without_accuracy": "The following reference gate is your current router architecture. Its trained weights are copied into your new code by parameter name. Improve it by extending it.",
-    "closing_new": "Develop your own architecture rather than copying the reference. Your design must go beyond the reference's mechanism, not restate it.\n\nRespond with only the complete Python module between `<gate>` and `</gate>`.",
-    "closing_inherit": "Keep the reference's module and parameter names for every part you reuse; put all new ideas in new submodules.\n\nRespond with only the complete Python module between `<gate>` and `</gate>`.",
+    "closing_new": "Develop your own architecture rather than copying the reference. Your design must go beyond the reference's mechanism, not restate it.",
+    "closing_inherit": "Keep the reference's module and parameter names for every part you reuse; put all new ideas in new submodules.",
     "header_baseline": "Baseline gate code:",
-    "header_current": "Current gate code:"
+    "header_current": "Current gate code:",
+    "respond_gate": "Respond with only the complete Python module between `<gate>` and `</gate>`.",
+    "respond_hparams_gate": "Respond with the training hyperparameters of your gate as a JSON object between `<hp>` and `</hp>` (exactly the keys returned by your `supported_hyperparameters()`), followed by the complete Python module between `<gate>` and `</gate>`.",
+    "reference_hparams": "It was trained with these training hyperparameters: <hp>{hparams}</hp>.",
+    "contract_hparams": "\n* Define a module-level function `supported_hyperparameters()` returning the set of training hyperparameters of your gate, {\"lr\", \"momentum\"}: the host trains the gate's parameters with AdamW, using lr as its learning rate and momentum as its first beta."
   },
   "pair": {
     "goal_with_accuracy": "Your task is to write a router gate that increases the mean CV accuracy (failed CV models counted as 0) of the neural networks generated through it to at least {goal_accuracy}{dataset_text}.",
@@ -38,9 +47,13 @@
     "reference_without_accuracy": "Use the following lower-scoring gate as the baseline for architectural inspiration. Improve on the baseline by making fundamental changes to the gate design.",
     "reference_inherit_with_accuracy": "The following reference gate is your current router architecture; it achieved a mean CV accuracy (failed CV models counted as 0) of {reference_accuracy} under identical evaluation conditions. Its trained weights are copied into your new code by parameter name. Improve it by extending it.",
     "reference_inherit_without_accuracy": "The following reference gate is your current router architecture. Its trained weights are copied into your new code by parameter name. Improve it by extending it.",
-    "closing_new": "Develop your own architecture rather than copying the reference. The search already contains a stronger gate; do not restate either the baseline or that design. Your design must go beyond the reference's mechanism.\n\nRespond with only the complete Python module between `<gate>` and `</gate>`.",
-    "closing_inherit": "Keep the reference's module and parameter names for every part you reuse; put all new ideas in new submodules.\n\nRespond with only the complete Python module between `<gate>` and `</gate>`.",
+    "closing_new": "Develop your own architecture rather than copying the reference. The search already contains a stronger gate; do not restate either the baseline or that design. Your design must go beyond the reference's mechanism.",
+    "closing_inherit": "Keep the reference's module and parameter names for every part you reuse; put all new ideas in new submodules.",
     "header_baseline": "Baseline gate code:",
-    "header_current": "Current gate code:"
+    "header_current": "Current gate code:",
+    "respond_gate": "Respond with only the complete Python module between `<gate>` and `</gate>`.",
+    "respond_hparams_gate": "Respond with the training hyperparameters of your gate as a JSON object between `<hp>` and `</hp>` (exactly the keys returned by your `supported_hyperparameters()`), followed by the complete Python module between `<gate>` and `</gate>`.",
+    "reference_hparams": "It was trained with these training hyperparameters: <hp>{hparams}</hp>.",
+    "contract_hparams": "\n* Define a module-level function `supported_hyperparameters()` returning the set of training hyperparameters of your gate, {\"lr\", \"momentum\"}: the host trains the gate's parameters with AdamW, using lr as its learning rate and momentum as its first beta."
   }
 }

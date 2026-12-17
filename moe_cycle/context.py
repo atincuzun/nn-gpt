@@ -58,6 +58,13 @@ class RunContext:
     start_gate_identity: str | None = None
     rematch_for: int | None = None
     gate_pool: list = field(default_factory=list)
+    #: training hyperparameters (prm) of the gate being measured: the LLM's <hp> for
+    #: its designs (--gate-hparams llm), the run's defaults otherwise (gate_hparams.py)
+    gate_hparams: dict | None = None
+    #: <hp> of pooled sources (harvested in an earlier proposal round), by source text
+    gate_pool_hparams: dict = field(default_factory=dict)
+    #: hyperparameters of the reference gate shown in the proposal prompt
+    reference_hparams: dict | None = None
     seeded: bool = False
     seed_name: str | None = None
     gate_kind: str = "llm"

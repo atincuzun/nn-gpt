@@ -37,14 +37,22 @@ def _prepare_gate_candidate(ctx: RunContext, candidate_index: int, *,
                             dataset: str | None = None,
                             proposal_chat: Any = None,
                             seen_hashes: set[str] | None = None,
-                            source: str | None = None) -> None:
+                            source: str | None = None,
+                            reference_hparams: dict | None = None) -> None:
     """Prepare one gate architecture while the native router is active.
 
     ``source`` comes from the proposal pool (harvested in an earlier round);
     without it a proposal round runs, the first harvested gate is used here
     and the remainder join the pool for later candidates.
+
+    Sets ``ctx.gate_hparams``: the LLM's <hp> for a proposal under
+    ``--gate-hparams llm``, the run's defaults otherwise (gate_hparams.py).
     """
+    from .gate_hparams import default_hparams, hparams_mode
+
     args = ctx.args
+    request_hparams = hparams_mode(args) == "llm"
+    ctx.gate_hparams = default_hparams(args)
     ctx.candidate_index = candidate_index
     ctx.candidate_root = gate_dir(ctx.gate_root, candidate_index)
     ctx.gate_dir = ctx.candidate_root
@@ -78,6 +86,7 @@ def _prepare_gate_candidate(ctx: RunContext, candidate_index: int, *,
                     pass
             near_references = gate_signatures(known)
             print(f"[GATE SEARCH] duplicate check knows {len(known)} gate(s) in LEMUR", flush=True)
+        proposed_hparams: dict = {}
         sources = _generate_gate(
             proposal_chat or ctx.chat_bot, ctx.shapes, args.gate_generation_attempts,
             args.gate_max_new_tokens, ctx.candidate_root,
@@ -92,8 +101,15 @@ def _prepare_gate_candidate(ctx: RunContext, candidate_index: int, *,
             variant_split=getattr(args, "gate_prompt_split", "test"),
             write_artifacts=True,
             prompt_out=ctx.proposal_attempts,
+            reference_hparams=reference_hparams if request_hparams else None,
+            request_hparams=request_hparams,
+            hparams_out=proposed_hparams,
         )
         source = sources[0]
+        if request_hparams:
+            ctx.gate_hparams = proposed_hparams[source]
+            for extra in sources[1:]:
+                ctx.gate_pool_hparams[extra] = proposed_hparams.get(extra)
         ctx.proposal_prompt = (
             ctx.proposal_attempts[-1] if ctx.proposal_attempts else None
         )
@@ -105,6 +121,9 @@ def _prepare_gate_candidate(ctx: RunContext, candidate_index: int, *,
             )
     else:
         ctx.proposal_prompt = "[pooled valid gate from an earlier proposal round]"
+        pooled_hp = ctx.gate_pool_hparams.pop(source, None)
+        if request_hparams and pooled_hp:
+            ctx.gate_hparams = pooled_hp
     final_root = create_gate_entry(ctx.gate_root, candidate_index, source, kind="llm")
     if final_root != ctx.candidate_root:
         final_root.mkdir(parents=True, exist_ok=True)
@@ -342,7 +361,10 @@ def _prepare_catalog_candidate(ctx: RunContext, gate_id: int, *, name: str | Non
     ctx.candidate_index = gate_id
     if source is None:
         source, name = catalog_gate_source(gate_id), catalog_gate_name(gate_id)
+    from .gate_hparams import default_hparams
     from .gate_persist import BASELINE_NAME
+
+    ctx.gate_hparams = default_hparams(getattr(ctx, "args", None))  # no LLM answer: the run's defaults
 
     # The baseline gate is the original router architecture on purpose: the
     # "must add capacity" rule for new designs does not apply to it.
@@ -369,6 +391,18 @@ def _prepare_catalog_candidate(ctx: RunContext, gate_id: int, *, name: str | Non
     )
 
 
+def _recorded_hparams(ctx: RunContext, source_gate_id: int) -> dict:
+    """A re-measured gate is trained with the hyperparameters of its first measurement."""
+    from .gate_hparams import default_hparams, hparams_from_record
+
+    path = gate_dir(ctx.gate_root, source_gate_id) / "record.json"
+    try:
+        record = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        record = None
+    return hparams_from_record(record) or default_hparams(ctx.args)
+
+
 def _prepare_confirm_candidate(ctx: RunContext, gate_id: int, source_gate_id: int,
                                repeat: int | None) -> None:
     """Re-install a measured gate's code verbatim for a confirmation re-measure."""
@@ -381,6 +415,7 @@ def _prepare_confirm_candidate(ctx: RunContext, gate_id: int, source_gate_id: in
     ctx.gate_source = source
     ctx.seed_name = None
     ctx.gate_kind = "confirm"
+    ctx.gate_hparams = _recorded_hparams(ctx, source_gate_id)
     ctx.reference_gate_id = source_gate_id
     ctx.previous_feedback_summary = _initial_feedback_summary(source)
     ctx.used_prompts.clear()
@@ -406,6 +441,7 @@ def _prepare_rematch_candidate(ctx: RunContext, gate_id: int, source_gate_id: in
     ctx.gate_source = source
     ctx.seed_name = None
     ctx.gate_kind = "rematch"
+    ctx.gate_hparams = _recorded_hparams(ctx, source_gate_id)
     ctx.reference_gate_id = source_gate_id
     ctx.previous_feedback_summary = _initial_feedback_summary(source)
     ctx.used_prompts.clear()

@@ -977,9 +977,14 @@ def q5_arms(L: list[str], arm, *, stage: str = "q5", conditions: tuple = (), cyc
         if conditions and cond not in conditions:
             continue
         kept = persist != "none"
+        # Gate training hyperparameters as nn-gpt handles a CV model's prm (gate_hparams.py):
+        # LLM designs carry their own <hp> (lr, momentum); gates without an LLM answer (the
+        # original router as kept gate, imported/seed gates) use lr 1e-5, the best setting
+        # for every gate in q4t (lr 1e-4 held new gates back: 0.086 vs 0.137 on average).
         common = ["--seed", "42", "--gate-eval-seed", "5234", *L, "--gate-outer-search",
                   "--measure-after-training", "--epochs", "1", "--gate-reuse-policy", "evaluate",
-                  "--gate-learning-rate", "1e-4", "--gate-score-objective", "yield",
+                  "--gate-hparams", "llm", "--gate-learning-rate", "1e-5",
+                  "--gate-score-objective", "yield",
                   *(["--gate-lemur-save"] if save else []), "--gate-scoring-adapters", mode, *size,
                   "--gate-generation-attempts", "8", "--gate-confirm-repeats", "2",
                   "--gate-catalog-candidates", "0", *(["--gate-outer-sft"] if sft else []),

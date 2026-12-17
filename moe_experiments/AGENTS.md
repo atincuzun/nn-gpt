@@ -79,7 +79,19 @@ It extends the author's earlier paper, **"Closed-Loop LLM Discovery of Non-Stand
 
 **Measurement conditions.** A gate's score belongs to the setting it was measured in: LLM, scorer version, gate init, gate-training settings and data, CV prompt procedure, sampling, CV training. These are stored with every LEMUR row (prm `gate_conditions`, plus fingerprints). Pairs and prompt references only use rows with equal conditions.
 - The number of CV models per measurement is **not** a condition (`POOLED` in `gate_lemur.py`).
-- Changing gate-training settings (steps, learning rate, data) creates new conditions. Existing gates then no longer pair with new ones.
+- Changing gate-training steps or data creates new conditions. Existing gates then no longer pair with new ones.
+- The gate learning rate is **not** a condition (since 17 Dec): it is the gate's own hyperparameter (see below). Older rows still carry it in their stored conditions; matching leaves it out (`POOLED`).
+
+**Gate training hyperparameters (since 17 Dec, `moe_cycle/gate_hparams.py`, default `--gate-hparams llm`).** They are handled as nn-gpt handles a CV model's `prm`:
+- **Part of the gate, not of the experiment.** A gate has `lr` (AdamW learning rate of the gate parameters) and `momentum` (AdamW's first beta; 0.9 = AdamW's default, which every gate before this change was trained with).
+- **The LLM proposes them.** It answers `<hp>{"lr": ..., "momentum": ...}</hp>` before `<gate>...</gate>`, with exactly the keys of the gate's `supported_hyperparameters()`, which is nn-gpt's obligatory-keys rule. An answer without usable `<hp>` is retried like an invalid gate.
+- **They are applied and stored.** The gate is trained with them, and they are stored as the LEMUR stat row's `prm` (`lr`, `momentum`) and in the gate record (`gate_hparams`).
+- **Prompts and pairs carry them.** The design prompt shows the reference gate with `<hp>{prm}</hp>` (as `test/NN_gen.json`). LoRA examples show the lower gate's `<hp>` and teach `<hp>{higher gate's prm}</hp>` plus its code (as `train/NN_gen.json`).
+- **Each gate counts with its best run** (as `lemur.data(only_best_accuracy=True)`), merged over all stored runs of the same code.
+- **Re-measurements** (keep step, rematch) use the hyperparameters of the gate's first measurement.
+- **Gates without an LLM answer** (original router, hand-written gates, gate files) use `--gate-learning-rate` / `--gate-momentum`.
+- **`--gate-hparams fixed`** gives the behaviour before this change: one learning rate for every gate, and no `<hp>` in prompts.
+
 
 ## 4. What the data says so far
 

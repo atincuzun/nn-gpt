@@ -325,9 +325,10 @@ def test_reference_gates_are_drawn_at_random_as_nngpt_draws_seeds(tmp_path, monk
     same = _stored(gl.measurement_conditions(ctx))
     other = _stored(gl.measurement_conditions(_ctx(tmp_path, gate_train_steps=600)))
     header = gl.conditions_header(gl.measurement_conditions(ctx))
+    # distinct code per gate: runs of one code count as one gate (test_gate_hparams.py)
     frame = pd.DataFrame(
-        [{"nn": f"gate-{i}", "nn_code": header + GATE_A, "accuracy": 0.1 + i / 100, "prm": same}
-         for i in range(8)]
+        [{"nn": f"gate-{i}", "nn_code": header + GATE_A + f"# variant {i}\n", "accuracy": 0.1 + i / 100,
+          "prm": same} for i in range(8)]
         + [{"nn": "gate-other", "nn_code": GATE_B, "accuracy": 0.9, "prm": other}])
     seen = []
     _fake_lemur(monkeypatch, frame, seen)
@@ -340,14 +341,15 @@ def test_reference_gates_are_drawn_at_random_as_nngpt_draws_seeds(tmp_path, monk
     assert len(orders) > 1                                       # random order, not best first
     assert seen[0]["only_best_accuracy"] is True                 # each gate at its best stat row, as Tune.nn_gen
     assert seen[0]["nn_prefixes"] == ("gate-",)
-    assert drawn[0]["code"] == GATE_A                             # conditions header stripped
+    assert drawn[0]["code"].startswith(GATE_A.rstrip()[:40])      # conditions header stripped
+    assert gl.HEADER_BEGIN not in drawn[0]["code"]
 
 
 def test_next_reference_gate_uses_each_drawn_gate_once_per_cycle(tmp_path, monkeypatch):
     ctx = _ctx(tmp_path)
     same = _stored(gl.measurement_conditions(ctx))
-    frame = pd.DataFrame([{"nn": f"gate-{i}", "nn_code": GATE_A, "accuracy": 0.2, "prm": same}
-                          for i in range(3)])
+    frame = pd.DataFrame([{"nn": f"gate-{i}", "nn_code": GATE_A + f"# variant {i}\n", "accuracy": 0.2,
+                           "prm": same} for i in range(3)])
     seen = []
     _fake_lemur(monkeypatch, frame, seen)
     ctx.outer_cycle = 0

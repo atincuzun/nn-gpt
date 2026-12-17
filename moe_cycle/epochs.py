@@ -340,6 +340,14 @@ def _train_gates_epoch(ctx: RunContext, epoch: int, training_prefixes) -> dict:
         print(f"epoch={epoch} gate_step={step:04d} total_loss={loss:.6f}")
 
     oom_recovered = False
+    # The gate's own training hyperparameters (its prm; gate_hparams.py): the LLM's
+    # <hp> for its designs under --gate-hparams llm, the run's defaults otherwise.
+    from .gate_hparams import default_hparams, gate_optimizer
+
+    hparams = getattr(ctx, "gate_hparams", None) or default_hparams(args)
+    ctx.gate_hparams = hparams
+    print(f"[epoch={epoch}] gate training hyperparameters (prm): lr={hparams['lr']:g} "
+          f"momentum={hparams['momentum']:g} (AdamW first beta)", flush=True)
     try:
         result, _ = train_gates(
             session.model,
@@ -347,7 +355,8 @@ def _train_gates_epoch(ctx: RunContext, epoch: int, training_prefixes) -> dict:
             train_loader,
             steps=min(args.gate_train_steps,
                       (experience_info or {}).get("max_steps") or args.gate_train_steps),
-            learning_rate=args.gate_learning_rate,
+            learning_rate=hparams["lr"],
+            optimizer=gate_optimizer(session.installs, hparams),
             validation_loader=None,
             validation_steps=None,
             auxiliary_loss_fn=None,

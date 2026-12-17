@@ -235,6 +235,40 @@ A run then does only its start and end steps: the first router measurement, re-m
 ### 6.5 Tests
 `test/test_gate_lemur.py` has 4 new tests (17 pass): the random draw, one gate per prompt, a new draw per cycle, and 40 vs 100 CV models matching.
 
+### 6.6 Gate hyperparameters as `prm`, as nn-gpt does it (17 Dec)
+**Why.**
+- In nn-gpt a CV model's training hyperparameters are part of the model:
+  - the generation prompt shows `<hp>{prm}</hp>` (`test/NN_gen.json`);
+  - the LLM writes its own `<hp>`;
+  - the stat row stores them as `prm`;
+  - training pairs teach `<hp>{addon_prm}</hp>` (`train/NN_gen.json`);
+  - each network is represented by its best stat row (`only_best_accuracy=True`, `Read.py:122`).
+- The gate loop instead fixed one learning rate per experiment and made it a measurement condition. So:
+  - a gate measured at 1e-4 and the same gate at 1e-5 were never compared;
+  - prompts showed no hyperparameters;
+  - the L3–L5 keep step judged every new design at lr 1e-4.
+- LLM gate 6412 was designed in **both** L3 runs and rejected both times at lr 1e-4: run 1 scored 0.120, re-measured 0.058 and 0.075; run 2 scored 0.189, re-measured 0.010 and 0.100. At lr 1e-5 it scores 0.150 (7 measurements).
+
+**What changed** (default `--gate-hparams llm`; `fixed` restores the behaviour before):
+
+| part | file | change |
+|---|---|---|
+| rules | `moe_cycle/gate_hparams.py` (new) | `lr` = AdamW learning rate, `momentum` = AdamW first beta (default 0.9); `<hp>` must hold exactly the gate's `supported_hyperparameters()`; lr in (0, 1], momentum in [0, 1) |
+| prompt | `gate_prompt.py`, `Gate_proposal.json` (test and train) | reference shown with `<hp>{...}</hp>`; contract asks for `supported_hyperparameters()`; answer = `<hp>` then `<gate>`; fixed mode text unchanged |
+| parsing | `gate_source._generate_gate` | reads and validates each answer's `<hp>`; returns them per harvested gate; missing or unusable `<hp>` is retried |
+| training | `epochs.py` | AdamW with the gate's own lr and momentum (`gate_optimizer`), logged per epoch |
+| re-measurement | `candidates.py` | confirm and rematch reuse the first measurement's hyperparameters; pooled gates keep their answer's |
+| LEMUR | `gate_lemur.py` | `prm` stores `lr`, `momentum`; lr removed from the conditions (`POOLED` for older rows); reference draws use each gate's best run, merged over its code; LoRA pairs carry `lower_hparams` / `higher_hparams` |
+| LoRA | `gate_prompt.gate_sft_examples`, `phase_b.py` | target `<hp>{higher prm}</hp>` + code |
+| q5 | `moe_experiments/gatex.py` | `--gate-hparams llm`; default lr 1e-5 for gates without an LLM answer |
+
+**Checked on the real LEMUR with q5's arguments:**
+- 99 gates can be drawn: one row per gate code, its best run.
+- All 122 LoRA pairs carry both sides' hyperparameters.
+- As in nn-gpt, the best single run represents a gate. For 6412 that is the 0.189 run (lr 1e-4, 40 CV models). Best-run selection rewards lucky measurements; the keep step's re-measurement (L3–L5) is the guard against that.
+
+**Tests:** `test/test_gate_hparams.py` (11 new). 150 pass; the 6 known failures in `test_gate_outer_loop.py` are unchanged.
+
 ## 7. Interpretation so far (for the user's paper, arXiv 2601.08517)
 
 The paper (channel widths, CIFAR-100) measured improvement against the LLM's own starting designs:
