@@ -858,8 +858,12 @@ def q3_plan(L: list[str]) -> list[Arm]:
                                               "--gate-store", str(OUT / "q6p" / run_name / "gate_store")],
                             f"start pool ({choice['setting']}): {entry}", False, draw="q4t/prompts"))
             pool_runs.append(f"q6p/{run_name}")
-        arms += q5_arms(L, arm, conditions=("L0", "L1", "L3"),
-                        extra=[*choice["gate_args"], *choice["lora_args"]], after=tuple(pool_runs))
+        # q5 only after q6_go.py found a real spread between the pool gates (rule fixed
+        # before the q6p results: estimated sd of the true gate scores >= 0.01); with all
+        # gates scoring alike q5 could not show architectural improvement.
+        if choice.get("q5_go"):
+            arms += q5_arms(L, arm, conditions=("L0", "L1", "L3"),
+                            extra=[*choice["gate_args"], *choice["lora_args"]], after=tuple(pool_runs))
     # q5t (18 Dec 2026): the outer loop at test size before q5, with the designer LoRA at
     # nn-gpt's iterative-pipeline defaults (lr 1e-5, 5 epochs; cli.py). 40 designs each for
     # L0 (no LoRA) and L1; q5ta = L1 with LoRA on every linear layer of LFM2 instead of the

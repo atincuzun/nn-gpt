@@ -1,8 +1,7 @@
 #!/bin/bash
-# After q6t/q5t/q5ta: apply the rules fixed before their results (q6_decide.py), then submit
-# the start-pool measurement q6p and q5 (L0, L1, L3) as 8 lanes of 2-GPU jobs, each lane a
-# chain of 1-day jobs (a new one starts when the previous ends; the shared claim queue
-# resumes interrupted runs). Submit with --dependency=afterany:<the q6t jobs>.
+# After q6t/q5t/q5ta: apply the rules fixed before their results (q6_decide.py), submit the
+# start-pool measurement q6p as 8 two-GPU jobs, and after them q6_go.sbatch, which applies
+# the spread rule and submits q5 only on 'go'. Submit with --dependency=afterany:<q6t jobs>.
 #SBATCH --job-name=gx-q6-chain
 #SBATCH --partition=cpu_standard
 #SBATCH --cpus-per-task=2
@@ -20,18 +19,14 @@ else
   python moe_experiments/q3_scripts/q6_decide.py
 fi
 echo "planned q6p runs: $(python moe_experiments/gatex.py --plan --stages q6p | grep -c '^q6p/')"
-echo "planned q5 steps: $(python moe_experiments/gatex.py --plan --stages q5 | grep -c '^q5/')"
-# the new jobs must not inherit this CPU job's SLURM settings
 for v in $(env | grep -o '^SLURM_[A-Z_]*'); do unset "$v"; done
-export STAGE=q6p,q5
+export STAGE=q6p
 OPTS="--export=ALL --partition=standard,gpu_computervision,gpu_computervision_long --qos=computervision \
       --time=1-00:00:00 --exclude=jnfat06,jn[001-020],jn[101-120]"
+jobs=""
 for lane in 1 2 3 4 5 6 7 8; do
-  prev=$(sbatch --parsable $OPTS --job-name=gx-q5-$lane moe_experiments/q3_scripts/slurm_step.sbatch)
-  echo "lane $lane: $prev"
-  for k in 2 3 4 5 6 7; do
-    prev=$(sbatch --parsable $OPTS --dependency=afterany:$prev --job-name=gx-q5-$lane \
-           moe_experiments/q3_scripts/slurm_step.sbatch)
-  done
+  id=$(sbatch --parsable $OPTS --job-name=gx-q6p-$lane moe_experiments/q3_scripts/slurm_step.sbatch)
+  jobs="$jobs:$id"; echo "q6p job $lane: $id"
 done
+sbatch --dependency=afterany$jobs moe_experiments/q3_scripts/q6_go.sbatch
 squeue -u "$USER" -o "%.10i %.12j %.8T %R" | head -30
