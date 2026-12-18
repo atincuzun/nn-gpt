@@ -155,13 +155,22 @@ def test_lemur_pairs_keep_only_same_conditions(tmp_path, monkeypatch):
 
 
 def test_pair_query_is_nngenprompt_wide_query(tmp_path, monkeypatch):
-    seen = {}
+    calls = []
     import ab.nn.api as api
 
-    monkeypatch.setattr(api, "data", lambda **kw: seen.update(kw) or pd.DataFrame())
-    gl.lemur_gate_rows(_ctx(tmp_path, nn_train_epochs=2))
+    ctx = _ctx(tmp_path, nn_train_epochs=2)
+    rows = pd.DataFrame([
+        {"nn": "gate-b", "prm": json.dumps(_stored(gl.measurement_conditions(ctx)))},
+        {"nn": "gate-a", "prm": json.dumps(_stored(gl.measurement_conditions(ctx)))},
+        {"nn": "gate-old", "prm": json.dumps(_stored(gl.measurement_conditions(
+            _ctx(tmp_path, nn_train_epochs=2, gate_train_steps=600))))}])
+    monkeypatch.setattr(api, "data", lambda **kw: calls.append(kw) or (rows if "sql" not in kw else pd.DataFrame()))
+    gl.lemur_gate_rows(ctx)
+    seen = calls[-1]
     assert seen["task"] == "moe-gate" and seen["dataset"] == "cifar-10" and seen["epoch"] == 2
     assert seen["nn_prefixes"] == ("gate-",)
+    # the join only sees gates measured under the current conditions (both sides)
+    assert seen["nn"] == ("gate-a", "gate-b")
     sql = seen["sql"]
     assert sql.num_joint_nns == 2 and sql.enhance_nn is True
     assert set(sql.same_columns) == {"epoch", "metric", "dataset", "task"}

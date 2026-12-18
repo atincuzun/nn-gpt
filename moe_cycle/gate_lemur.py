@@ -608,20 +608,37 @@ def lemur_gate_rows(ctx) -> Any:
     Same call as ``NNGenPrompt._run_wide``: ``lemur.data`` with the
     ``JoinConf`` that ``NNGenPrompt._build_sql_conf`` builds from the entry's
     num_joint_nns / keep_same / no_repeat / improve.
+
+    The join is restricted to the gates measured under the current conditions
+    (``row_matcher``), with nn-dataset's own ``nn`` filter of ``lemur.data``,
+    which ``Read.data`` applies to the rows before the join, so to both sides
+    (Read.py: the filtered rows form the temporary table that ``join_nn_query``
+    joins). nn-gpt gets comparable pairs from keep_same, because its conditions
+    are table columns; gate conditions are prm values, which JoinConf cannot
+    match. Without this filter every row's random better partner came from all
+    gate rows in LEMUR, and once rows of other conditions outnumbered the
+    current ones nearly every pair was dropped afterwards (18 Dec 2026: 2 pairs
+    from 15 comparable fp32 gates next to 234 older rows).
     """
     from ab.nn import api as lemur
 
     from ab.gpt.util.prompt.NNGenPrompt import NNGenPrompt
 
     entry = _prompt_entry(ctx.args)
-    return lemur.data(
-        only_best_accuracy=False,
-        task=entry.get("task"),
-        dataset=entry.get("dataset"),
-        epoch=entry.get("epoch"),
-        nn_prefixes=tuple(entry.get("nn_prefixes") or (GATE_NN_PREFIX,)),
-        sql=NNGenPrompt._build_sql_conf(entry, "wide"),
-    )
+    query = dict(only_best_accuracy=False, task=entry.get("task"), dataset=entry.get("dataset"),
+                 epoch=entry.get("epoch"),
+                 nn_prefixes=tuple(entry.get("nn_prefixes") or (GATE_NN_PREFIX,)))
+    rows = lemur.data(**query)
+    if rows is None or len(rows) == 0 or "nn" not in rows.columns:
+        return rows
+    matches = row_matcher(ctx)
+    sources = _lemur_sources(ctx)
+    names = tuple(sorted({row["nn"] for _, row in rows.iterrows()
+                          if matches(_prm(row.get("prm")))
+                          and _from_allowed_source(_prm(row.get("prm")), sources)}))
+    if not names:
+        return rows.iloc[0:0]
+    return lemur.data(**query, nn=names, sql=NNGenPrompt._build_sql_conf(entry, "wide"))
 
 
 def _prm(value) -> dict:
