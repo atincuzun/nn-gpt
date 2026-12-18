@@ -851,6 +851,29 @@ def q3_plan(L: list[str]) -> list[Arm]:
                                               "--gate-master-weights", "fp32",
                                               "--gate-store", str(OUT / "q6c" / run_name / "gate_store")],
                             f"confirmation at fp32 lr 1e-5: {run_name}", False, draw="q4t/prompts"))
+    # q6r (19 Dec 2026): independent replication for LLM gate 6412 at the chosen gate training
+    # (fp32 master weights, lr 1e-5, NN_gen). q6c (7 pairs) gave 6412 - untrained router
+    # +0.010 (95 % interval -0.005 to +0.026) and 6412 - router trained the same way +0.010
+    # (-0.004 to +0.024), not confirmed; the sd of the paired differences (~0.017) needs
+    # about 27 pairs for 80 % power at +0.010. 28 new repeats with new seeds on a new CV-prompt
+    # draw (q6r/prompts), the three gates paired per repeat; no earlier data enters the test.
+    # Rule fixed before any q6r result: primary test 6412 - untrained router, confirmed if
+    # the 95 % interval of the mean paired difference lies above 0; only if it is, secondary
+    # test 6412 - router trained the same way, same criterion (fixed-sequence, alpha 0.05).
+    Q6R_REPEATS = 28
+    q6r_gates = {"llm_6412": [*test_gates["llm_6412"], "--gate-learning-rate", "1e-5"],
+                 "router_untrained": ["--gate-seed-list", "baseline", "--gate-train-steps", "0"],
+                 "router": ["--gate-seed-list", "baseline", "--gate-learning-rate", "1e-5"]}
+    for rep in range(Q6R_REPEATS):
+        seed, eval_seed = 20_000 + 1_000 * rep, 70_000 + 1_000 * rep
+        for gate, extra in q6r_gates.items():
+            run_name = f"{gate}_r{rep:02d}"
+            arms.append(arm("q6r", run_name, [*_q3_scoring(L, "off"), *size,
+                                              "--seed", str(seed), "--gate-eval-seed", str(eval_seed),
+                                              "--gate-candidates", "1", "--gate-catalog-candidates", "1",
+                                              *extra, "--gate-master-weights", "fp32",
+                                              "--gate-store", str(OUT / "q6r" / run_name / "gate_store")],
+                            f"replication: {run_name}", False, draw="q6r/prompts"))
     # q6p and q5 (18 Dec 2026) use the gate training and the designer LoRA chosen by the
     # rules fixed before the q6t and q5t results (moe_experiments/q3_scripts/q6_decide.py,
     # which writes out/gatex/q6_choice.json); without that file neither stage is planned.
