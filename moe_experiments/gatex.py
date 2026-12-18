@@ -833,7 +833,33 @@ def q3_plan(L: list[str]) -> list[Arm]:
                                                   *test_gates[gate], *extra, "--gate-master-weights", "fp32",
                                                   "--gate-store", str(OUT / "q6t" / run_name / "gate_store")],
                                 f"fp32 gate-training test: {run_name}", False, draw="q4t/prompts"))
-    arms += q5_arms(L, arm)
+    # q6p and q5 (18 Dec 2026) use the gate training and the designer LoRA chosen by the
+    # rules fixed before the q6t and q5t results (moe_experiments/q3_scripts/q6_decide.py,
+    # which writes out/gatex/q6_choice.json); without that file neither stage is planned.
+    # q6p: the q5 start pool measured under that gate training, once per gate on q4t's CV
+    # prompts with the seeds of q4t r0 (pairs with the untrained router r0): the 50
+    # hand-written gates and the 20 best LLM-designed gates in LEMUR (export_pool_gates.py),
+    # without hand-written 09 and LLM 6412, which q6t measured. Saved to LEMUR.
+    # q5: conditions L0 (control), L1 and L3, 10 cycles x 200 designs, after the pool.
+    choice = q6_choice()
+    if choice is not None:
+        seed, eval_seed = ROUTER_SEEDS[0]
+        entries = ([(f"hw{name[:2]}", name) for name, _ in GATE_CATALOG if name != "09-grouped-experts"]
+                   + [(path.stem[:12], str(path)) for path in sorted((OUT / "q6p_gates").glob("llm_*.py"))
+                      if not path.stem.startswith("llm_6412")])
+        pool_runs = []
+        for short, entry in entries:
+            run_name = f"{short}_{choice['setting']}"
+            arms.append(arm("q6p", run_name, [*_q3_scoring(L, "off"), *size,
+                                              "--seed", str(seed), "--gate-eval-seed", str(eval_seed),
+                                              "--gate-candidates", "1", "--gate-catalog-candidates", "1",
+                                              "--gate-seed-list", entry, *choice["gate_args"],
+                                              "--gate-master-weights", "fp32",
+                                              "--gate-store", str(OUT / "q6p" / run_name / "gate_store")],
+                            f"start pool ({choice['setting']}): {entry}", False, draw="q4t/prompts"))
+            pool_runs.append(f"q6p/{run_name}")
+        arms += q5_arms(L, arm, conditions=("L0", "L1", "L3"),
+                        extra=[*choice["gate_args"], *choice["lora_args"]], after=tuple(pool_runs))
     # q5t (18 Dec 2026): the outer loop at test size before q5, with the designer LoRA at
     # nn-gpt's iterative-pipeline defaults (lr 1e-5, 5 epochs; cli.py). 40 designs each for
     # L0 (no LoRA) and L1; q5ta = L1 with LoRA on every linear layer of LFM2 instead of the
@@ -894,6 +920,16 @@ Q5_SIZE = ["--test-nn", "100", "--generation-batch", "20", "--gate-train-steps",
 Q5_ENV = {"PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True"}
 #: --gate-sft-every larger than any part: a part never trains the LoRA itself
 Q5_NO_BOUNDARY = "1000000"
+
+
+Q6_CHOICE = OUT / "q6_choice.json"
+
+
+def q6_choice() -> dict | None:
+    """Gate training and designer LoRA for q6p/q5, written by q6_decide.py (None before)."""
+    if not Q6_CHOICE.is_file():
+        return None
+    return json.loads(Q6_CHOICE.read_text(encoding="utf-8"))
 
 
 def _q5_store(name: str, stage: str = "q5") -> Path:
@@ -1007,7 +1043,9 @@ def _q5_end_args(store: Path, source: Path, persist: bool, parts: list[Path]):
 
 def q5_arms(L: list[str], arm, *, stage: str = "q5", conditions: tuple = (), cycles: int = Q5_CYCLES,
             parts: int = Q5_PARTS, designs: int = Q5_DESIGNS, size: list = Q5_SIZE,
-            extra: list = (), part_extra: list = (), save: bool = True) -> list[Arm]:
+            extra: list = (), part_extra: list = (), save: bool = True,
+            after: tuple = ()) -> list[Arm]:
+    """The q5 steps; ``after``: arms that must be complete before any condition starts."""
     steps, parts_list = [], []
     store = lambda name: _q5_store(name, stage)  # noqa: E731
     for index, (cond, mode, sft, persist, note) in enumerate(Q5_CONDITIONS):
@@ -1037,9 +1075,9 @@ def q5_arms(L: list[str], arm, *, stage: str = "q5", conditions: tuple = (), cyc
                                           "--gate-store", str(store(init))],
                              f"{stage} {cond} ({note}): first LoRA training"
                              + ("; original router measured 3 times as the kept gate" if kept else ""),
-                             False, draw=f"{stage}/prompts"))
+                             False, draw=f"{stage}/prompts", after=list(after)))
             source = store(init)
-        start_after = [f"{stage}/{cond}_init"] if sft else []
+        start_after = [f"{stage}/{cond}_init"] if sft else list(after)
         for cycle in range(cycles):
             names = [f"{cond}_c{cycle:02d}_p{part:02d}" for part in range(parts)]
             for part, name in enumerate(names):
