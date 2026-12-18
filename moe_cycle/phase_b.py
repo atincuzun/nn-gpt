@@ -99,6 +99,7 @@ def wrap_proposer_with_lora(session: Any, args: Any, merge_from: Path | None = N
         output_dir="proposer_sft_tmp",
         **({"max_steps": int(steps)} if steps else {"num_train_epochs": float(getattr(args, "gate_sft_epochs", 3.0))}),
         learning_rate=args.gate_sft_lr,
+        weight_decay=float(getattr(args, "gate_sft_weight_decay", 0.01)),
         per_device_train_batch_size=1,
         gradient_accumulation_steps=int(getattr(args, "gate_sft_grad_accum", 8)),
         warmup_steps=int(getattr(args, "gate_sft_warmup_steps", 5)),

@@ -350,21 +350,28 @@ def build_parser() -> argparse.ArgumentParser:
         "in q4t/q4c only about 13%% of the router weights changed at all at lr 1e-5.",
     )
     parser.add_argument("--gate-sft-every", type=int, default=10)
-    # Designer (proposer) LoRA training: nn-gpt's standard Tune defaults
-    # (ab/gpt/act/tune/Tune.py:23-54): r 32, alpha 32, dropout 0.05, lr 1e-6,
-    # 3 epochs, cosine schedule, batch 1 x 8 accumulation, 5 warmup steps,
-    # paged_adamw_8bit, gradient clipping 1.0, plain LoRA (no DoRA). Its
-    # Llama-style target names map onto LFM2 as attention q/k/v/out
-    # (self_attn.*) and the dense MLP w1/w2/w3; experts are fused parameters.
+    # Designer (proposer) LoRA training. The designer is fine-tuned once per outer
+    # cycle, i.e. multi-cycle iterative fine-tuning, for which nn-gpt has its own
+    # defaults: get_pipeline_defaults() (ab/gpt/act/tune/Tune.py:120-151), applied by
+    # the iterative closed loop (ab/gpt/act/tune/iterative/finetune.py:508-524,
+    # use_optimized_training=True and num_train_epochs=5 by default): lr 1e-5,
+    # weight decay 0.01, 20 warmup steps, 5 epochs, gradient clipping 1.0, the
+    # Tune target modules. The rest are Tune's standard values (Tune.py:23-54):
+    # r 32, alpha 32, dropout 0.05, cosine schedule, batch 1 x 8 accumulation,
+    # paged_adamw_8bit, plain LoRA (no DoRA). Tune's Llama-style target names map
+    # onto LFM2 as attention q/k/v/out (self_attn.*) and the dense MLP w1/w2/w3;
+    # experts are fused parameters. (Until 18 Dec 2026: Tune's single-run values,
+    # lr 1e-6, 3 epochs, 5 warmup steps, no weight decay.)
     parser.add_argument("--gate-sft-steps", type=int, default=None,
                         help="Optimizer steps per proposer training; default: "
                         "--gate-sft-epochs passes over the pairs, as nn-gpt trains")
-    parser.add_argument("--gate-sft-epochs", type=float, default=3.0)
-    parser.add_argument("--gate-sft-lr", type=float, default=1e-6)
+    parser.add_argument("--gate-sft-epochs", type=float, default=5.0)
+    parser.add_argument("--gate-sft-lr", type=float, default=1e-5)
+    parser.add_argument("--gate-sft-weight-decay", type=float, default=0.01)
     parser.add_argument("--gate-sft-alpha", type=float, default=32.0)
     parser.add_argument("--gate-sft-dropout", type=float, default=0.05)
     parser.add_argument("--gate-sft-grad-accum", type=int, default=8)
-    parser.add_argument("--gate-sft-warmup-steps", type=int, default=5)
+    parser.add_argument("--gate-sft-warmup-steps", type=int, default=20)
     parser.add_argument("--gate-sft-scheduler", default="cosine")
     parser.add_argument("--gate-sft-optim", default="paged_adamw_8bit")
     parser.add_argument("--gate-sft-max-grad-norm", type=float, default=1.0)
