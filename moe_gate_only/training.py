@@ -37,6 +37,50 @@ def create_gate_optimizer(
     )
 
 
+class MasterWeightAdamW(torch.optim.AdamW):
+    """AdamW that updates float32 master copies of low-precision parameters.
+
+    The replacement gate takes the dtype of the router it replaces (bf16 in a
+    bf16 model, ``install._new_gate_for_site``). bf16 keeps 8 significant bits,
+    so adding an update smaller than about 1/512 of a weight's magnitude to the
+    bf16 weight leaves it unchanged. AdamW's step is about ``lr`` per weight, so
+    at lr 1e-5 a weight above about 0.005 never moves (LFM2 router weights: rms
+    0.037). This optimizer keeps a float32 copy of every non-float32 parameter,
+    applies AdamW to the copies (gradients cast to float32), and after every
+    step sets the model's parameters to the copies rounded to their own dtype:
+    the usual mixed-precision scheme, and what peft does for LoRA weights on a
+    bf16 or quantized model (``autocast_adapter_dtype=True`` keeps adapter
+    weights in float32). The forward pass, the step-0 identity with the
+    original router and the saved checkpoints keep the parameters' own dtype.
+    """
+
+    def __init__(self, params, **kwargs):
+        self._model_params = list(params)
+        self._masters = [p if p.dtype == torch.float32 else p.detach().clone().float()
+                         for p in self._model_params]
+        super().__init__(self._masters, **kwargs)
+
+    def zero_grad(self, set_to_none: bool = True) -> None:
+        for parameter in self._model_params:
+            if parameter.grad is not None:
+                if set_to_none:
+                    parameter.grad = None
+                else:
+                    parameter.grad.zero_()
+        super().zero_grad(set_to_none=set_to_none)
+
+    @torch.no_grad()
+    def step(self, closure=None):
+        for parameter, master in zip(self._model_params, self._masters):
+            if master is not parameter:
+                master.grad = None if parameter.grad is None else parameter.grad.float()
+        loss = super().step(closure)
+        for parameter, master in zip(self._model_params, self._masters):
+            if master is not parameter:
+                parameter.copy_(master)
+        return loss
+
+
 def model_input_device(model: nn.Module) -> torch.device:
     try:
         embeddings = model.get_input_embeddings()

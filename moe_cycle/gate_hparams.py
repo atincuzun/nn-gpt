@@ -149,15 +149,24 @@ def format_hparams(hp: dict | None) -> str:
     return json.dumps({key: hp[key] for key in GATE_HP_KEYS if key in hp})
 
 
-def gate_optimizer(installs, hp: dict, *, weight_decay: float = 0.01):
-    """AdamW over the replacement-gate parameters with the gate's own lr and momentum."""
+def gate_optimizer(installs, hp: dict, *, weight_decay: float = 0.01,
+                   master_weights: bool = True):
+    """AdamW over the replacement-gate parameters with the gate's own lr and momentum.
+
+    ``master_weights`` (``--gate-master-weights fp32``, the default): AdamW updates
+    float32 master copies of the gate's bf16 parameters (``MasterWeightAdamW``),
+    so updates smaller than bf16's resolution accumulate instead of being rounded
+    away. ``False`` = AdamW directly on the bf16 parameters (every gate measured
+    before 18 Dec 2026).
+    """
     import torch
 
-    from moe_gate_only.training import gate_parameters
+    from moe_gate_only.training import MasterWeightAdamW, gate_parameters
 
     parameters = gate_parameters(installs)
     if not parameters:
         raise ValueError("No trainable replacement-gate parameters were found")
-    return torch.optim.AdamW(parameters, lr=float(hp["lr"]),
-                             betas=(float(hp.get("momentum", DEFAULT_MOMENTUM)), 0.999),
-                             weight_decay=weight_decay)
+    optimizer_class = MasterWeightAdamW if master_weights else torch.optim.AdamW
+    return optimizer_class(parameters, lr=float(hp["lr"]),
+                           betas=(float(hp.get("momentum", DEFAULT_MOMENTUM)), 0.999),
+                           weight_decay=weight_decay)

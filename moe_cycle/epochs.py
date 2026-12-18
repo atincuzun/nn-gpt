@@ -348,6 +348,12 @@ def _train_gates_epoch(ctx: RunContext, epoch: int, training_prefixes) -> dict:
     ctx.gate_hparams = hparams
     print(f"[epoch={epoch}] gate training hyperparameters (prm): lr={hparams['lr']:g} "
           f"momentum={hparams['momentum']:g} (AdamW first beta)", flush=True)
+    master_weights = getattr(args, "gate_master_weights", "fp32") == "fp32"
+    from moe_gate_only.training import gate_parameters as _gate_parameters
+
+    _dtypes = sorted({str(p.dtype).replace("torch.", "") for p in _gate_parameters(session.installs)})
+    print(f"[epoch={epoch}] gate parameters in {', '.join(_dtypes)}; optimizer float32 master "
+          f"weights: {'yes' if master_weights else 'no'}", flush=True)
     try:
         result, _ = train_gates(
             session.model,
@@ -356,7 +362,7 @@ def _train_gates_epoch(ctx: RunContext, epoch: int, training_prefixes) -> dict:
             steps=min(args.gate_train_steps,
                       (experience_info or {}).get("max_steps") or args.gate_train_steps),
             learning_rate=hparams["lr"],
-            optimizer=gate_optimizer(session.installs, hparams),
+            optimizer=gate_optimizer(session.installs, hparams, master_weights=master_weights),
             validation_loader=None,
             validation_steps=None,
             auxiliary_loss_fn=None,

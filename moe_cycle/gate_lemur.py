@@ -283,6 +283,11 @@ def measurement_conditions(ctx) -> dict:
     prefixes = _prompt_training_prefixes(args)
     if prefixes:
         conditions["router_training"]["data"]["nn_prefixes"] = list(prefixes)
+    # Float32 master weights (--gate-master-weights fp32) train a gate differently from
+    # AdamW on its bf16 parameters, which every row before 18 Dec 2026 used: a condition.
+    # Left out for 'none', so such runs keep the fingerprint of the earlier rows.
+    if getattr(args, "gate_master_weights", "none") == "fp32":
+        conditions["router_training"]["master_weights"] = "fp32"
     return conditions
 
 

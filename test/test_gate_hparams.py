@@ -215,4 +215,49 @@ def test_gate_optimizer_uses_the_gates_lr_and_momentum(monkeypatch):
     optimizer = gh.gate_optimizer([], {"lr": 2e-5, "momentum": 0.8})
     group = optimizer.param_groups[0]
     assert isinstance(optimizer, torch.optim.AdamW)
+    assert isinstance(optimizer, training.MasterWeightAdamW)
     assert group["lr"] == 2e-5 and group["betas"] == (0.8, 0.999)
+    plain = gh.gate_optimizer([], {"lr": 2e-5, "momentum": 0.8}, master_weights=False)
+    assert type(plain) is torch.optim.AdamW
+
+
+def _train_bf16_router(optimizer_class, steps=150, lr=1e-5):
+    """A bf16 linear router with LFM2's weight scale (rms 0.037), trained `steps` AdamW steps."""
+    import torch
+
+    generator = torch.Generator().manual_seed(0)
+    start = (torch.randn(32, 256, generator=generator) * 0.037).to(torch.bfloat16)
+    inputs = torch.randn(64, 256, generator=generator).to(torch.bfloat16)
+    layer = torch.nn.Linear(256, 32, bias=False).to(torch.bfloat16)
+    with torch.no_grad():
+        layer.weight.copy_(start)
+    optimizer = optimizer_class(layer.parameters(), lr=lr, weight_decay=0.01)
+    for _ in range(steps):
+        optimizer.zero_grad(set_to_none=True)
+        layer(inputs).float().pow(2).mean().backward()
+        optimizer.step()
+    return start, layer, optimizer
+
+
+def test_master_weights_keep_the_updates_that_bf16_rounds_away():
+    import torch
+
+    from moe_gate_only.training import MasterWeightAdamW
+
+    start, plain, _ = _train_bf16_router(torch.optim.AdamW)
+    plain_changed = float((plain.weight != start).float().mean())
+    start, master, optimizer = _train_bf16_router(MasterWeightAdamW)
+    master_changed = float((master.weight != start).float().mean())
+    assert plain_changed < 0.35          # most bf16 weights never move at lr 1e-5
+    assert master_changed > 0.9          # the float32 copies accumulate the updates
+    assert master.weight.dtype == torch.bfloat16   # the model keeps its dtype
+    assert torch.equal(master.weight, optimizer._masters[0].to(torch.bfloat16))
+
+
+def test_master_weights_are_a_condition_only_when_used(tmp_path):
+    before = gl.measurement_conditions(_ctx(tmp_path))            # args without the option
+    none = gl.measurement_conditions(_ctx(tmp_path, gate_master_weights="none"))
+    fp32 = gl.measurement_conditions(_ctx(tmp_path, gate_master_weights="fp32"))
+    assert before == none and "master_weights" not in none["router_training"]
+    assert fp32["router_training"]["master_weights"] == "fp32"
+    assert not gl.row_matcher(_ctx(tmp_path, gate_master_weights="fp32"))(_stored(before))

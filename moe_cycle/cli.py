@@ -340,6 +340,15 @@ def build_parser() -> argparse.ArgumentParser:
         help="Default gate momentum = AdamW's first beta (0.9 = AdamW's default, what every "
         "gate trained before --gate-hparams was trained with)",
     )
+    parser.add_argument(
+        "--gate-master-weights", choices=("fp32", "none"), default="fp32",
+        help="'fp32' (default): the gate optimizer keeps float32 master copies of the gate's "
+        "parameters, which the model holds in the router's dtype (bf16), and sets the gate to "
+        "the rounded copies after every step (mixed-precision training; peft keeps LoRA weights "
+        "in float32 the same way). 'none' = AdamW directly on the bf16 parameters (every gate "
+        "before 18 Dec 2026): bf16 keeps 8 significant bits, so most updates are rounded away; "
+        "in q4t/q4c only about 13%% of the router weights changed at all at lr 1e-5.",
+    )
     parser.add_argument("--gate-sft-every", type=int, default=10)
     # Designer (proposer) LoRA training: nn-gpt's standard Tune defaults
     # (ab/gpt/act/tune/Tune.py:23-54): r 32, alpha 32, dropout 0.05, lr 1e-6,

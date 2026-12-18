@@ -23,7 +23,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from moe_cycle.cli import build_parser  # noqa: E402
-from moe_cycle.gate_lemur import apply_score_objective, conditions_fingerprint, measurement_conditions  # noqa: E402
+from moe_cycle.gate_lemur import (POOLED, apply_score_objective, conditions_fingerprint,  # noqa: E402
+                                   fingerprint_excluding, measurement_conditions)
 from moe_cycle.gate_persist import configure_args  # noqa: E402
 from moe_cycle.phase_b import llm_version  # noqa: E402
 from moe_experiments.dispatch import experiment_env  # noqa: E402
@@ -39,6 +40,10 @@ apply_score_objective(args)
 ctx = SimpleNamespace(args=args, base_version=llm_version(SimpleNamespace(peft_config=None), args),
                       llm_version="base", start_gate_identity=None)
 conditions = measurement_conditions(ctx)
+# This check is about the machine and model setup (paths, LLM version, environment).
+# The q3 bank was trained without float32 master weights, which are a newer gate-training
+# default and a condition of their own (gate_lemur.measurement_conditions): leave it out.
+conditions["router_training"].pop("master_weights", None)
 mine = conditions_fingerprint(conditions)
 print("this setup:", mine)
 
@@ -54,6 +59,14 @@ if not stored:
     sys.exit(0)
 if mine in stored:
     print("MATCH: new measurements here pair with the stored bank")
+    sys.exit(0)
+# Compare as the pairing code does (gate_lemur.row_matcher): conditions that only pool
+# measurements (POOLED: the number of CV models, and the gate learning rate, which is the
+# gate's own hyperparameter since f828702e3) are left out on both sides.
+pooled = {fingerprint_excluding(theirs, list(POOLED)) for theirs in stored.values()}
+if fingerprint_excluding(conditions, list(POOLED)) in pooled:
+    print("MATCH, leaving out the pooled conditions", [".".join(path) for path in POOLED],
+          ": new measurements here pair with the stored bank")
     sys.exit(0)
 for fp, theirs in stored.items():
     diff = {k: (theirs.get(k), conditions.get(k)) for k in set(theirs) | set(conditions) if theirs.get(k) != conditions.get(k)}
