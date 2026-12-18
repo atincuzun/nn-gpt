@@ -833,6 +833,24 @@ def q3_plan(L: list[str]) -> list[Arm]:
                                                   *test_gates[gate], *extra, "--gate-master-weights", "fp32",
                                                   "--gate-store", str(OUT / "q6t" / run_name / "gate_store")],
                                 f"fp32 gate-training test: {run_name}", False, draw="q4t/prompts"))
+    # q6c (18 Dec 2026): confirmation at the setting q6t chose (fp32 master weights, lr 1e-5,
+    # NN_gen). In q6t's 3 repeats the new designs scored above the router trained the same
+    # way (6412 +0.019, 3 of 3; hand-written 09 +0.018, 2 of 3). 4 more repeats each with the
+    # seeds of q4c r3..r6, for which untrained-router runs exist, so with q6t r0..r2 there are
+    # 7 paired repeats per gate. Rule fixed before any q6c result: a design is confirmed
+    # better than the router trained the same way if the 95 % interval of the paired
+    # difference (design - router at this setting) lies above 0, Holm-corrected for the 2
+    # designs; the difference to the untrained router is reported alongside.
+    for rep, (seed, eval_seed) in enumerate(Q4C_SEEDS[1:], start=3):
+        for gate in ("router", "llm_6412", "hw09"):
+            run_name = f"{gate}_m5_r{rep}"
+            arms.append(arm("q6c", run_name, [*_q3_scoring(L, "off"), *size,
+                                              "--seed", str(seed), "--gate-eval-seed", str(eval_seed),
+                                              "--gate-candidates", "1", "--gate-catalog-candidates", "1",
+                                              *test_gates[gate], "--gate-learning-rate", "1e-5",
+                                              "--gate-master-weights", "fp32",
+                                              "--gate-store", str(OUT / "q6c" / run_name / "gate_store")],
+                            f"confirmation at fp32 lr 1e-5: {run_name}", False, draw="q4t/prompts"))
     # q6p and q5 (18 Dec 2026) use the gate training and the designer LoRA chosen by the
     # rules fixed before the q6t and q5t results (moe_experiments/q3_scripts/q6_decide.py,
     # which writes out/gatex/q6_choice.json); without that file neither stage is planned.
