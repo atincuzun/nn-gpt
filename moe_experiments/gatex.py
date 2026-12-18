@@ -810,7 +810,44 @@ def q3_plan(L: list[str]) -> list[Arm]:
                                               "--gate-candidates", "1", "--gate-catalog-candidates", "1",
                                               *extra, "--gate-store", str(OUT / "q4c" / run_name / "gate_store")],
                             f"confirmation: {run_name}", False, draw="q4t/prompts"))
+    # q6t (18 Dec 2026): gate training with float32 master weights (--gate-master-weights
+    # fp32). Every earlier gate was trained by AdamW directly on its bf16 parameters, which
+    # rounds most updates away: in q4t/q4c only ~13 % of the router weights changed at all at
+    # lr 1e-5 (relative change 0.0024), ~77 % at lr 1e-4, unevenly by weight size. The q4t/q4c
+    # measurement repeated with the fix: 3 gates x 4 settings x 3 repeats, 100 CV models, on
+    # q4t's CV prompts with the seeds of q4t r0/r1 and q4c r2, so every run pairs with an
+    # untrained-router run of the same seeds (q4t/router_untrained_r0, r1, q4c/..._r2).
+    # Fixed before the results: the setting with the highest mean paired difference to the
+    # untrained router over its 9 runs is the gate training of the next stages.
+    q6_settings = {"m5": ["--gate-learning-rate", "1e-5"],
+                   "m4": ["--gate-learning-rate", "1e-4"],
+                   "m5own": ["--gate-learning-rate", "1e-5", "--train-prompt-config", "NN_gen_own.json"],
+                   "m4own": ["--gate-learning-rate", "1e-4", "--train-prompt-config", "NN_gen_own.json"]}
+    for rep, (seed, eval_seed) in enumerate(ROUTER_SEEDS):
+        for gate in ("router", "llm_6412", "hw09"):
+            for setting, extra in q6_settings.items():
+                run_name = f"{gate}_{setting}_r{rep}"
+                arms.append(arm("q6t", run_name, [*_q3_scoring(L, "off"), *size,
+                                                  "--seed", str(seed), "--gate-eval-seed", str(eval_seed),
+                                                  "--gate-candidates", "1", "--gate-catalog-candidates", "1",
+                                                  *test_gates[gate], *extra, "--gate-master-weights", "fp32",
+                                                  "--gate-store", str(OUT / "q6t" / run_name / "gate_store")],
+                                f"fp32 gate-training test: {run_name}", False, draw="q4t/prompts"))
     arms += q5_arms(L, arm)
+    # q5t (18 Dec 2026): the outer loop at test size before q5, with the designer LoRA at
+    # nn-gpt's iterative-pipeline defaults (lr 1e-5, 5 epochs; cli.py). 40 designs each for
+    # L0 (no LoRA) and L1; q5ta = L1 with LoRA on every linear layer of LFM2 instead of the
+    # Tune names. Checks that the LLM writes valid <hp> with its gates and that the LoRA
+    # raises the share of working designs (q3: 0 of 108 without LoRA). Gate training as in
+    # the stored bank (bf16, --gate-master-weights none) so that the existing LEMUR gates
+    # are the prompt references and LoRA pairs; 4 CV models per gate, nothing saved.
+    q5t_size = ["--test-nn", "4", "--generation-batch", "4", "--gate-train-steps", "150"]
+    arms += q5_arms(L, arm, stage="q5t", conditions=("L0", "L1"), cycles=1, parts=2, designs=20,
+                    size=q5t_size, extra=["--gate-master-weights", "none"], save=False)
+    arms += q5_arms(L, arm, stage="q5ta", conditions=("L1",), cycles=1, parts=2, designs=20,
+                    size=q5t_size, save=False,
+                    extra=["--gate-master-weights", "none", "--gate-sft-target-modules",
+                           "q_proj", "k_proj", "v_proj", "out_proj", "in_proj", "w1", "w2", "w3"])
     # q5s: the same stage at test size on the real LEMUR without saving to it (4 CV models
     # per gate pool with every other count): checks adapter hand-over, kept-gate import,
     # re-measurement and LoRA continuation across steps before q5 runs at full size.
