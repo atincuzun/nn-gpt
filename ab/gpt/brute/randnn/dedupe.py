@@ -1,408 +1,442 @@
-"""Architecture-hash deduplication for RandNN candidates.
+"""Architecture deduplication backed by nn-dataset's ArchUID and ArchDedup.
 
-A generated architecture is identified by the canonical structure of its graph:
-input contract, output size and the ordered operation nodes.  Seed, attempt
-metadata and graph provenance (``Graph.hash()``) are deliberately excluded so
-the same architecture cannot be regenerated under a different seed.
+Architecture identity and duplicate verdicts are not implemented here.  They
+come from the nn-dataset checkout (``ab.nn.util.ArchUID.arch_uid`` and
+``ab.nn.util.ArchDedup.ArchIndex``):
 
-The registry is a directory on shared storage containing:
+* ``ArchIndex`` indexes LEMUR's ``nn`` table and answers whether an
+  architecture is in the dataset or was already produced by the current run;
+* ``arch_uid`` computes the structural certificate from rendered model source;
+* generated folders are added to the same ``ArchIndex.dataset`` mapping by
+  calling ``arch_uid`` on their ``net.py`` files, so a candidate colliding with
+  either a LEMUR row or an earlier generated network is rejected by
+  ``ArchIndex.check``.
 
-* ``hashes.json`` - hashes imported from existing generation roots and the
-  LEMUR database,
-* ``claims/<prefix>/<hash>`` - atomically created files claiming new
-  architectures,
-* small JSON caches for scanned roots and the LEMUR database.
-
-Workers call :meth:`ArchitectureRegistry.claim`; the O_EXCL file creation makes
-the claim race-safe across concurrent workers and cluster nodes.
+The only local machinery is persistence and cross-process coordination for the
+sharded cluster generator: the combined ``ArchIndex`` is cached as
+``arch_index.json`` (the same JSON layout as ``ab.nn.util.ArchDedup``) and a
+claimed ``arch_uid`` is stored under ``.arch_uid_claims`` with O_EXCL so two
+workers cannot both accept the same architecture.
 """
 
 from __future__ import annotations
 
 import argparse
-import ast
-import hashlib
+import concurrent.futures
 import json
 import os
 import re
-import sqlite3
+import sys
 import time
 from pathlib import Path
 from typing import Any, Iterable
 
-from .graph import SCHEMA
-
-REGISTRY_VERSION = 1
-DEFAULT_REGISTRY_NAME = ".randnn_dedupe"
 REPO_ROOT = Path(__file__).resolve().parents[4]
 DEFAULT_LEMUR_DB = REPO_ROOT / "db" / "ab.nn.db"
-_HEX64 = re.compile(r"^[0-9a-f]{64}$")
-_CODE_ARCH_RE = re.compile(r"ARCHITECTURE_SHA256\s*=\s*[\"']([0-9a-fA-F]{64})[\"']")
-_SKIP_DIRS = {".git", "__pycache__", ".randnn_dedupe", ".mypy_cache", ".pytest_cache"}
+DEFAULT_INDEX_NAME = "arch_index.json"
+DEFAULT_CLAIMS_NAME = ".arch_uid_claims"
+_SKIP_DIRS = {
+    ".git",
+    "__pycache__",
+    ".mypy_cache",
+    ".pytest_cache",
+    ".randnn_dedupe",
+    DEFAULT_CLAIMS_NAME,
+}
+_UID_RE = re.compile(r"^[0-9a-f]{32}$")
 
 
-def _canonical_json(value: Any) -> str:
-    return json.dumps(value, sort_keys=True, separators=(",", ":"))
+def _nn_dataset_root() -> Path | None:
+    candidates: list[Path] = []
+    override = os.environ.get("NN_DATASET_ROOT")
+    if override:
+        candidates.append(Path(override).expanduser())
+    candidates.append(REPO_ROOT.parent / "nn-dataset")
+    for candidate in candidates:
+        try:
+            if (candidate / "ab" / "nn" / "util" / "ArchDedup.py").is_file():
+                return candidate.resolve()
+        except OSError:
+            continue
+    return None
 
 
-def architecture_dict_from_graph_dict(data: dict[str, Any]) -> dict[str, Any]:
-    """Return the structural part of a graph JSON payload."""
-    return {
-        "schema": data.get("schema", SCHEMA),
-        "input": data["input"],
-        "output_size": int(data["output_size"]),
-        "nodes": data["nodes"],
-    }
+def _import_nn_dataset() -> tuple[Any, Any, Any, Any]:
+    """Import ArchDedup/ArchUID from the local nn-dataset checkout.
 
-
-def architecture_hash_from_dict(data: dict[str, Any]) -> str:
-    payload = architecture_dict_from_graph_dict(data)
-    return hashlib.sha256(_canonical_json(payload).encode()).hexdigest()
-
-
-def normalize_hash(value: str) -> str:
-    value = value.strip().lower()
-    if not _HEX64.match(value):
-        raise ValueError(f"not a 64-character sha256 hex digest: {value!r}")
-    return value
-
-
-def _hashes_from_graph_json_text(text: str) -> set[str]:
-    out: set[str] = set()
-    try:
-        data = json.loads(text)
-        if isinstance(data, dict) and {"input", "output_size", "nodes"} <= data.keys():
-            out.add(architecture_hash_from_dict(data))
-    except Exception:
-        pass
-    return out
-
-
-def architecture_hashes_from_code(code: str) -> set[str]:
-    """Extract architecture hashes embedded in generated/LEMUR network source.
-
-    Supports both the explicit ``ARCHITECTURE_SHA256`` constant emitted by
-    ``render_net`` and the embedded ``GRAPH_JSON`` JSON string.  LEMUR rows
-    written by older generators without either field cannot be structurally
-    compared by graph hash and are skipped.
+    Both repositories expose a regular top-level ``ab`` package.  nn-gpt's
+    ``ab/__init__.py`` extends ``__path__``; insert the local nn-dataset/ab
+    entry ahead of any older installed ``ab.nn`` so these names resolve to the
+    current checkout rather than the stale copy in site-packages.
     """
-    out: set[str] = set()
-    for match in _CODE_ARCH_RE.finditer(code or ""):
-        out.add(match.group(1).lower())
+    root = _nn_dataset_root()
+    if root is not None:
+        import ab
+
+        target = str((root / "ab").resolve())
+        paths = [str(Path(p).resolve()) for p in ab.__path__]
+        if target in paths:
+            index = paths.index(target)
+            if index > 1:
+                ab.__path__.pop(index)
+                ab.__path__.insert(1, target)
+        else:
+            ab.__path__.insert(1, target)
+
+    from ab.nn.util.ArchDedup import ArchIndex, Verdict
+    from ab.nn.util.ArchUID import arch_uid, is_model_code
+
+    if root is not None:
+        module_file = Path(sys.modules["ab.nn.util.ArchDedup"].__file__).resolve()
+        if root not in module_file.parents:
+            raise ImportError(
+                f"ArchDedup imported from {module_file}, expected under {root}; "
+                "remove any stale pre-imported ab.nn modules"
+            )
+    return ArchIndex, Verdict, arch_uid, is_model_code
+
+
+ArchIndex, Verdict, arch_uid, is_model_code = _import_nn_dataset()
+
+
+def _uid_for_file(item: tuple[str, str]) -> tuple[str | None, str, str | None]:
+    path_text, label = item
     try:
-        tree = ast.parse(code)
-    except Exception:
-        tree = None
-    if tree is not None:
-        for node in getattr(tree, "body", []):
-            if not isinstance(node, ast.Assign):
-                continue
-            for target in node.targets:
-                if isinstance(target, ast.Name) and target.id in {"GRAPH_JSON", "ARCH_JSON", "ARCHITECTURE_JSON"}:
-                    try:
-                        value = ast.literal_eval(node.value)
-                    except Exception:
-                        continue
-                    if isinstance(value, str):
-                        out |= _hashes_from_graph_json_text(value)
-                    elif isinstance(value, dict):
-                        try:
-                            out.add(architecture_hash_from_dict(value))
-                        except Exception:
-                            pass
-    return out
+        source = Path(path_text).read_text(encoding="utf-8", errors="ignore")
+        if len(source) < 50:
+            return None, label, "too_short"
+        if Path(path_text).name != "net.py" and not is_model_code(source):
+            return None, label, "not_model_code"
+        return arch_uid(source), label, None
+    except Exception as exc:  # noqa: BLE001 - report unreadable candidates
+        return None, label, type(exc).__name__
 
 
-def _add_net_code_hashes(net_path: Path, hashes: set[str]) -> None:
-    try:
-        code = net_path.read_text(encoding="utf-8", errors="ignore")
-    except Exception:
-        return
-    hashes |= architecture_hashes_from_code(code)
-
-
-def scan_generation_root(root: Path) -> set[str]:
-    """Scan one generation/output folder for architecture hashes."""
-    hashes: set[str] = set()
+def _discover_sources(root: Path) -> list[tuple[str, str]]:
     root = Path(root)
     if not root.exists():
-        return hashes
+        return []
+    items: list[tuple[str, str]] = []
     for dirpath, dirnames, filenames in os.walk(root):
-        # Never descend into VCS/cache or in-flight temporary candidate folders.
-        dirnames[:] = [
-            d for d in dirnames
-            if d not in _SKIP_DIRS and not d.startswith(".tmp-")
-        ]
-        dpath = Path(dirpath)
-        names = set(filenames)
-        graph_path = dpath / "graph.json" if "graph.json" in names else None
-        if graph_path is not None:
-            try:
-                hashes |= _hashes_from_graph_json_text(graph_path.read_text(encoding="utf-8"))
-            except Exception:
-                pass
-        elif "net.py" in names:
-            _add_net_code_hashes(dpath / "net.py", hashes)
-        if "result.json" in names:
-            try:
-                rec = json.loads((dpath / "result.json").read_text(encoding="utf-8"))
-                if isinstance(rec, dict) and isinstance(rec.get("architecture_hash"), str):
-                    try:
-                        hashes.add(normalize_hash(rec["architecture_hash"]))
-                    except ValueError:
-                        pass
-            except Exception:
-                pass
-    return hashes
-
-
-def scan_lemur_db(db_path: Path) -> set[str]:
-    """Collect architecture hashes from LEMUR ``nn`` rows that carry graph metadata."""
-    hashes: set[str] = set()
-    db_path = Path(db_path)
-    if not db_path.exists():
-        return hashes
-    try:
-        con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=30)
-    except sqlite3.Error:
-        return hashes
-    try:
-        cur = con.cursor()
-        # Restrict to rows that can possibly contain a RandNN graph payload.
-        query = (
-            "SELECT name, code FROM nn "
-            "WHERE code LIKE '%ARCHITECTURE_SHA256%' "
-            "OR code LIKE '%GRAPH_JSON%' "
-            "OR code LIKE '%nngpt.randnn/1%'"
+        dirnames[:] = sorted(
+            name for name in dirnames
+            if name not in _SKIP_DIRS and not name.startswith(".tmp-")
         )
-        for _name, code in cur.execute(query):
-            if isinstance(code, str):
-                hashes |= architecture_hashes_from_code(code)
-    except sqlite3.Error:
-        pass
-    finally:
-        try:
-            con.close()
-        except Exception:
-            pass
-    return hashes
-
-
-class ArchitectureRegistry:
-    """Shared, race-safe architecture-hash registry."""
-
-    def __init__(self, directory: Path) -> None:
-        self.directory = Path(directory)
-        self.hashes_path = self.directory / "hashes.json"
-        self.claims_dir = self.directory / "claims"
-        self.root_cache_path = self.directory / "root_cache.json"
-        self.lemur_cache_path = self.directory / "lemur_cache.json"
-        self._legacy: set[str] | None = None
-
-    # -- loading ---------------------------------------------------------
-    def _load_json(self, path: Path, default: Any) -> Any:
-        try:
-            if path.exists():
-                return json.loads(path.read_text(encoding="utf-8"))
-        except Exception:
-            pass
-        return default
-
-    def _write_json_atomic(self, path: Path, data: Any) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name(f".{path.name}.tmp-{os.getpid()}-{time.time_ns()}")
-        tmp.write_text(json.dumps(data, indent=2, sort_keys=True), encoding="utf-8")
-        os.replace(tmp, path)
-
-    def legacy_hashes(self) -> set[str]:
-        if self._legacy is None:
-            data = self._load_json(self.hashes_path, {"hashes": []})
-            raw = data.get("hashes", []) if isinstance(data, dict) else []
-            self._legacy = {h for h in raw if isinstance(h, str) and _HEX64.match(h)}
-        return self._legacy
-
-    def _acquire_lock(self, timeout: float = 600.0) -> Path:
-        self.directory.mkdir(parents=True, exist_ok=True)
-        lock = self.directory / ".prepare.lock"
-        deadline = time.time() + timeout
-        while True:
+        directory = Path(dirpath)
+        for filename in sorted(filenames):
+            if not filename.endswith(".py") or filename == "__init__.py":
+                continue
+            path = directory / filename
             try:
-                os.mkdir(lock)
-                return lock
-            except FileExistsError:
-                # Break a lock left behind by a killed process.
-                try:
-                    age = time.time() - lock.stat().st_mtime
-                    if age > 300:
-                        os.rmdir(lock)
-                        continue
-                except OSError:
-                    pass
-                if time.time() >= deadline:
-                    raise TimeoutError(f"timed out waiting for dedupe lock {lock}")
-                time.sleep(0.25)
+                label = str(path.relative_to(root))
+            except ValueError:
+                label = str(path)
+            items.append((str(path), label))
+    return items
 
+
+def scan_model_root(root: Path, *, jobs: int = 1) -> tuple[dict[str, str], dict[str, Any]]:
+    """Map ``arch_uid -> relative path`` for model files under ``root``."""
+    root = Path(root)
+    items = _discover_sources(root)
+    stats: dict[str, Any] = {
+        "path": str(root),
+        "files": len(items),
+        "models": 0,
+        "unique_architectures": 0,
+        "duplicate_architectures": 0,
+        "skipped": 0,
+    }
+    if not items:
+        return {}, stats
+
+    results: list[tuple[str | None, str, str | None]]
+    if jobs > 1 and len(items) >= 64:
+        with concurrent.futures.ProcessPoolExecutor(max_workers=int(jobs)) as pool:
+            results = list(pool.map(_uid_for_file, items, chunksize=max(1, len(items) // (int(jobs) * 8))))
+    else:
+        results = [_uid_for_file(item) for item in items]
+
+    uid_map: dict[str, str] = {}
+    duplicates = 0
+    for uid, label, error in results:
+        if uid is None:
+            stats["skipped"] += 1
+            continue
+        if not _UID_RE.match(uid):
+            stats["skipped"] += 1
+            continue
+        stats["models"] += 1
+        if uid in uid_map:
+            duplicates += 1
+            continue
+        uid_map[uid] = label
+    stats["unique_architectures"] = len(uid_map)
+    stats["duplicate_architectures"] = duplicates
+    return uid_map, stats
+
+
+def _resolve_roots(roots: Iterable[Path]) -> list[Path]:
+    resolved: list[Path] = []
+    for root in roots:
+        path = Path(root)
+        try:
+            key = path.resolve()
+        except OSError:
+            key = path.absolute()
+        if key not in resolved:
+            resolved.append(key)
+    return resolved
+
+
+def prepare_arch_index(
+    index_path: Path,
+    *,
+    roots: Iterable[Path] = (),
+    lemur_db: Path | None = DEFAULT_LEMUR_DB,
+    refresh: bool = False,
+    jobs: int = 1,
+    verbose: bool = False,
+) -> tuple[Any, dict[str, Any]]:
+    """Load or build an ``ArchIndex`` from LEMUR and generated model folders."""
+    index_path = Path(index_path)
+    roots = _resolve_roots(roots)
+    db_path = Path(lemur_db).resolve() if lemur_db is not None and Path(lemur_db).exists() else None
+    expected_roots = [str(root) for root in roots]
+
+    if index_path.exists() and not refresh:
+        try:
+            cached = json.loads(index_path.read_text(encoding="utf-8"))
+            sources = cached.get("sources", {}) if isinstance(cached, dict) else {}
+            cached_roots = list((sources.get("roots") or {}).keys())
+            cached_db = (sources.get("lemur_db") or {}).get("path")
+            expected_db = str(db_path) if db_path is not None else None
+            if (
+                isinstance(cached.get("dataset"), dict)
+                and cached_roots == expected_roots
+                and cached_db == expected_db
+            ):
+                idx = ArchIndex.load(index_path)
+                return idx, {
+                    "index": str(index_path),
+                    "cached": True,
+                    "dataset_architectures": len(idx.dataset),
+                    "lemur_db": sources.get("lemur_db"),
+                    "roots": sources.get("roots", {}),
+                }
+        except Exception:
+            pass
+
+    summary: dict[str, Any] = {
+        "index": str(index_path),
+        "cached": False,
+        "roots": {},
+        "lemur_db": {"path": str(db_path) if db_path is not None else None, "dataset_architectures": 0},
+    }
+
+    if db_path is not None:
+        idx = ArchIndex.build(db_path=db_path, out=index_path, verbose=verbose)
+        summary["lemur_db"] = {
+            "path": str(db_path),
+            "dataset_architectures": len(idx.dataset),
+        }
+    else:
+        idx = ArchIndex()
+        idx.built_at = time.time()
+
+    for root in roots:
+        uid_map, stats = scan_model_root(root, jobs=jobs)
+        added = 0
+        existing = 0
+        for uid, label in uid_map.items():
+            if uid in idx.dataset:
+                existing += 1
+            else:
+                idx.dataset[uid] = label
+                added += 1
+        stats.update({"added": added, "already_present": existing})
+        summary["roots"][str(root)] = stats
+
+    index_path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "built_at": idx.built_at,
+        "dataset": idx.dataset,
+        "sources": {
+            "lemur_db": summary["lemur_db"],
+            "roots": summary["roots"],
+            "generator": "ab.gpt.brute.randnn.dedupe using ab.nn.util.ArchUID/ArchDedup",
+        },
+    }
+    tmp = index_path.with_name(f".{index_path.name}.tmp-{os.getpid()}-{time.time_ns()}")
+    tmp.write_text(json.dumps(payload, indent=1, sort_keys=True), encoding="utf-8")
+    os.replace(tmp, index_path)
+    summary["dataset_architectures"] = len(idx.dataset)
+    return idx, summary
+
+
+class NNDatasetDeduper:
+    """Thin adapter over ``ab.nn.util.ArchDedup.ArchIndex``."""
+
+    def __init__(self, index: Any, claims_dir: Path) -> None:
+        self.index = index
+        self.claims_dir = Path(claims_dir)
+
+    @classmethod
     def prepare(
-        self,
+        cls,
+        out_root: Path,
         *,
-        roots: Iterable[Path] = (),
-        lemur_db: Path | None = None,
-        force: bool = False,
-    ) -> dict[str, Any]:
-        """Import architecture hashes from output folders and the LEMUR DB."""
-        roots = [Path(r) for r in roots]
-        lock = self._acquire_lock()
+        index_path: Path | None = None,
+        claims_dir: Path | None = None,
+        extra_roots: Iterable[Path] = (),
+        lemur_db: Path | None = DEFAULT_LEMUR_DB,
+        refresh: bool = False,
+        jobs: int = 1,
+        verbose: bool = False,
+    ) -> tuple["NNDatasetDeduper", dict[str, Any]]:
+        out_root = Path(out_root).resolve()
+        index_path = Path(index_path).resolve() if index_path is not None else out_root / DEFAULT_INDEX_NAME
+        claims_dir = Path(claims_dir).resolve() if claims_dir is not None else out_root / DEFAULT_CLAIMS_NAME
+        roots = [out_root, *[Path(root).resolve() for root in extra_roots]]
+        idx, summary = prepare_arch_index(
+            index_path,
+            roots=roots,
+            lemur_db=lemur_db,
+            refresh=refresh,
+            jobs=jobs,
+            verbose=verbose,
+        )
+        return cls(idx, claims_dir), summary
+
+    @classmethod
+    def from_paths(cls, index_path: Path, claims_dir: Path | None = None) -> "NNDatasetDeduper":
+        index_path = Path(index_path)
+        if claims_dir is None:
+            claims_dir = index_path.parent / DEFAULT_CLAIMS_NAME
+        return cls(ArchIndex.load(index_path), claims_dir)
+
+    def _claim_path(self, uid: str) -> Path:
+        if not _UID_RE.match(uid):
+            raise ValueError(f"unexpected arch_uid: {uid!r}")
+        return self.claims_dir / uid[:2] / f"{uid}.json"
+
+    @staticmethod
+    def _claim_name(path: Path) -> str:
         try:
-            legacy = set(self.legacy_hashes())
-            root_cache = self._load_json(self.root_cache_path, {"version": REGISTRY_VERSION, "roots": {}})
-            cache_roots = root_cache.get("roots", {}) if isinstance(root_cache, dict) else {}
-            root_stats: dict[str, int] = {}
-            new_cache_roots: dict[str, Any] = {}
-            for root in roots:
-                key = str(root.resolve()) if root.exists() else str(root)
-                root_hashes: set[str] = set()
-                mtime = None
-                if root.exists():
-                    try:
-                        mtime = root.stat().st_mtime_ns
-                    except OSError:
-                        mtime = None
-                cached = cache_roots.get(key) if isinstance(cache_roots, dict) else None
-                if (
-                    not force
-                    and isinstance(cached, dict)
-                    and mtime is not None
-                    and cached.get("mtime_ns") == mtime
-                    and isinstance(cached.get("hashes"), list)
-                ):
-                    root_hashes = set(cached["hashes"])
-                else:
-                    root_hashes = scan_generation_root(root)
-                    if root.exists():
-                        try:
-                            mtime = root.stat().st_mtime_ns
-                        except OSError:
-                            pass
-                root_stats[key] = len(root_hashes)
-                new_cache_roots[key] = {"mtime_ns": mtime, "hashes": sorted(root_hashes)}
-                legacy |= root_hashes
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(data, dict) and isinstance(data.get("name"), str):
+                return data["name"]
+        except Exception:
+            pass
+        return path.stem
 
-            lemur_hashes: set[str] = set()
-            lemur_info: dict[str, Any] = {"path": None, "hashes": []}
-            if lemur_db is not None and Path(lemur_db).exists():
-                db = Path(lemur_db)
-                try:
-                    st = db.stat()
-                    db_key = {"path": str(db.resolve()), "size": st.st_size, "mtime_ns": st.st_mtime_ns}
-                except OSError:
-                    db_key = None
-                lemur_cache = self._load_json(self.lemur_cache_path, {})
-                if (
-                    not force
-                    and db_key is not None
-                    and isinstance(lemur_cache, dict)
-                    and lemur_cache.get("key") == db_key
-                    and isinstance(lemur_cache.get("hashes"), list)
-                ):
-                    lemur_hashes = set(lemur_cache["hashes"])
-                else:
-                    lemur_hashes = scan_lemur_db(db)
-                    if db_key is not None:
-                        try:
-                            self._write_json_atomic(self.lemur_cache_path, {"key": db_key, "hashes": sorted(lemur_hashes)})
-                        except Exception:
-                            pass
-                legacy |= lemur_hashes
-                lemur_info = {"path": str(db), "hashes": len(lemur_hashes)}
+    def _claimed_verdict(self, uid: str, head_uid: str | None = None) -> Any:
+        claim = self._claim_path(uid)
+        if not claim.exists():
+            return None
+        return Verdict(uid, "run", self._claim_name(claim), head_uid)
 
-            self._write_json_atomic(self.hashes_path, {"version": REGISTRY_VERSION, "hashes": sorted(legacy)})
-            self._write_json_atomic(self.root_cache_path, {"version": REGISTRY_VERSION, "roots": new_cache_roots})
-            self._legacy = legacy
-            return {
-                "registry": str(self.directory),
-                "legacy_hashes": len(legacy),
-                "roots": root_stats,
-                "lemur_db": lemur_info,
-            }
-        finally:
-            try:
-                os.rmdir(lock)
-            except OSError:
-                pass
+    def check_source(self, source: str) -> Any:
+        verdict = self.index.check(source)
+        if verdict.duplicate or not verdict.uid:
+            return verdict
+        claimed = self._claimed_verdict(verdict.uid, verdict.head_uid)
+        return claimed if claimed is not None else verdict
 
-    # -- lookup / claims -------------------------------------------------
-    def contains(self, arch_hash: str) -> tuple[bool, str]:
-        h = normalize_hash(arch_hash)
-        if h in self.legacy_hashes():
-            return True, "legacy"
-        if (self.claims_dir / h[:2] / h).exists():
-            return True, "claimed"
-        return False, ""
-
-    def claim(self, arch_hash: str, metadata: dict[str, Any] | None = None) -> tuple[bool, str]:
-        """Atomically claim an architecture hash; False if already seen."""
-        h = normalize_hash(arch_hash)
-        if h in self.legacy_hashes():
-            return False, "legacy"
-        path = self.claims_dir / h[:2] / h
+    def claim_source(
+        self,
+        source: str,
+        name: str,
+        metadata: dict[str, Any] | None = None,
+    ) -> Any:
+        verdict = self.check_source(source)
+        if verdict.duplicate or verdict.status == "unparseable" or not verdict.uid:
+            return verdict
+        path = self._claim_path(verdict.uid)
+        path.parent.mkdir(parents=True, exist_ok=True)
         try:
-            path.parent.mkdir(parents=True, exist_ok=True)
             fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
         except FileExistsError:
-            return False, "claimed"
+            return self._claimed_verdict(verdict.uid, verdict.head_uid)
         try:
-            with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                json.dump(metadata or {}, fh, sort_keys=True)
+            record = {"name": name, "claimed_at": time.time()}
+            if metadata:
+                record.update(metadata)
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                json.dump(record, handle, sort_keys=True)
         except Exception:
             pass
-        return True, "claimed"
+        self.index.accept(verdict, name)
+        return verdict
 
     def stats(self) -> dict[str, Any]:
         claims = 0
         if self.claims_dir.exists():
             for _root, _dirs, files in os.walk(self.claims_dir):
-                claims += len(files)
+                claims += sum(1 for name in files if name.endswith(".json"))
         return {
-            "registry": str(self.directory),
-            "legacy_hashes": len(self.legacy_hashes()),
-            "claimed_hashes": claims,
+            "index_dataset_architectures": len(self.index.dataset),
+            "index_run_architectures": len(self.index.run),
+            "claims": claims,
+            "claims_dir": str(self.claims_dir),
         }
 
 
-def prepare_registry(
+def prepare_deduper(
     out_root: Path,
     *,
-    registry_dir: Path | None = None,
+    index_path: Path | None = None,
     extra_roots: Iterable[Path] = (),
     lemur_db: Path | None = DEFAULT_LEMUR_DB,
-    force: bool = False,
-) -> tuple[ArchitectureRegistry, dict[str, Any]]:
-    reg = ArchitectureRegistry(Path(registry_dir) if registry_dir is not None else Path(out_root) / DEFAULT_REGISTRY_NAME)
-    summary = reg.prepare(roots=[Path(out_root), *[Path(p) for p in extra_roots]], lemur_db=lemur_db, force=force)
-    return reg, summary
+    refresh: bool = False,
+    jobs: int = 1,
+) -> tuple[NNDatasetDeduper, dict[str, Any]]:
+    deduper, summary = NNDatasetDeduper.prepare(
+        out_root,
+        index_path=index_path,
+        extra_roots=extra_roots,
+        lemur_db=lemur_db,
+        refresh=refresh,
+        jobs=jobs,
+    )
+    summary["stats"] = deduper.stats()
+    return deduper, summary
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Prepare or inspect the RandNN architecture-hash registry.")
-    parser.add_argument("--out", type=Path, required=True, help="output root containing candidates (and registry by default)")
-    parser.add_argument("--registry", type=Path, default=None, help="registry directory (default: <out>/.randnn_dedupe)")
-    parser.add_argument("--extra-root", type=Path, action="append", default=[], help="additional output root to index")
-    parser.add_argument("--lemur-db", type=Path, default=DEFAULT_LEMUR_DB, help="LEMUR sqlite database to index")
-    parser.add_argument("--no-lemur-db", action="store_true", help="do not inspect the LEMUR database")
-    parser.add_argument("--force", action="store_true", help="ignore root/DB caches and rescan")
-    parser.add_argument("--check", type=str, default=None, help="check one architecture hash and exit")
-    args = parser.parse_args(argv)
-    reg = ArchitectureRegistry(args.registry if args.registry is not None else args.out / DEFAULT_REGISTRY_NAME)
-    if args.check:
-        found, source = reg.contains(args.check)
-        print(json.dumps({"hash": args.check, "found": found, "source": source}, indent=2))
-        return 0
-    summary = reg.prepare(
-        roots=[args.out, *args.extra_root],
-        lemur_db=None if args.no_lemur_db else args.lemur_db,
-        force=args.force,
+    parser = argparse.ArgumentParser(
+        description="Prepare or inspect an ArchIndex for RandNN using nn-dataset ArchUID/ArchDedup."
     )
-    summary["stats"] = reg.stats()
+    parser.add_argument("--out", type=Path, required=True, help="generation output root")
+    parser.add_argument("--index", type=Path, default=None, help=f"ArchIndex JSON (default: <out>/{DEFAULT_INDEX_NAME})")
+    parser.add_argument("--extra-root", type=Path, action="append", default=[], help="additional existing model folder to index")
+    parser.add_argument("--lemur-db", type=Path, default=DEFAULT_LEMUR_DB, help="LEMUR sqlite database to index")
+    parser.add_argument("--no-lemur-db", action="store_true", help="do not index the LEMUR database")
+    parser.add_argument("--refresh", action="store_true", help="rebuild the cached ArchIndex")
+    parser.add_argument("--jobs", type=int, default=1, help="parallel processes for scanning model folders")
+    parser.add_argument("--check", type=Path, default=None, help="check one rendered model file and exit")
+    args = parser.parse_args(argv)
+
+    deduper, summary = prepare_deduper(
+        args.out,
+        index_path=args.index,
+        extra_roots=args.extra_root,
+        lemur_db=None if args.no_lemur_db else args.lemur_db,
+        refresh=args.refresh,
+        jobs=args.jobs,
+    )
+    if args.check:
+        source = args.check.read_text(encoding="utf-8", errors="replace")
+        verdict = deduper.check_source(source)
+        summary["check"] = {
+            "path": str(args.check),
+            "uid": verdict.uid,
+            "head_uid": verdict.head_uid,
+            "status": verdict.status,
+            "duplicate": verdict.duplicate,
+            "match": verdict.match,
+            "reason": verdict.reason,
+        }
     print(json.dumps(summary, indent=2, sort_keys=True))
     return 0
 

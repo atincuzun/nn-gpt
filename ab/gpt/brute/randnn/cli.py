@@ -18,7 +18,12 @@ from typing import Any
 import yaml
 
 from . import opscan
-from .dedupe import ArchitectureRegistry, DEFAULT_LEMUR_DB, DEFAULT_REGISTRY_NAME
+from .dedupe import (
+    DEFAULT_CLAIMS_NAME,
+    DEFAULT_INDEX_NAME,
+    DEFAULT_LEMUR_DB,
+    NNDatasetDeduper,
+)
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[4]
 CONFIG_DIR = pathlib.Path(__file__).resolve().parent / "config"
@@ -42,7 +47,9 @@ def _run_worker(
     timeout: float,
     exclude_path: pathlib.Path | None = None,
     forms_path: pathlib.Path | None = None,
-    dedupe_registry: pathlib.Path | None = None,
+    dedupe_index: pathlib.Path | None = None,
+    dedupe_claims: pathlib.Path | None = None,
+    dedupe_name: str | None = None,
 ) -> dict[str, Any]:
     marker = out_dir / "current_op.json"
     command = [
@@ -68,8 +75,12 @@ def _run_worker(
         command.extend(["--exclude-ops", str(exclude_path)])
     if forms_path is not None:
         command.extend(["--exclude-forms", str(forms_path)])
-    if dedupe_registry is not None:
-        command.extend(["--dedupe-registry", str(dedupe_registry)])
+    if dedupe_index is not None:
+        command.extend(["--dedupe-index", str(dedupe_index)])
+    if dedupe_claims is not None:
+        command.extend(["--dedupe-claims", str(dedupe_claims)])
+    if dedupe_name is not None:
+        command.extend(["--dedupe-name", dedupe_name])
 
     out_dir.mkdir(parents=True, exist_ok=True)
     try:
@@ -128,19 +139,23 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--op-exclusion-threshold", type=int, default=2)
     parser.add_argument("--keep-invalid", action="store_true")
     parser.add_argument("--dedupe", dest="dedupe", action="store_true", default=True,
-                        help="skip networks whose architecture hash was already generated or is in LEMUR (default)")
+                        help="skip architectures whose nn-dataset arch_uid already exists in LEMUR or generated folders (default)")
     parser.add_argument("--no-dedupe", dest="dedupe", action="store_false",
                         help="allow duplicate architectures")
-    parser.add_argument("--dedupe-registry", type=pathlib.Path, default=None,
-                        help=f"registry directory (default: <out>/{DEFAULT_REGISTRY_NAME})")
+    parser.add_argument("--dedupe-index", type=pathlib.Path, default=None,
+                        help=f"ArchIndex JSON (default: <out>/{DEFAULT_INDEX_NAME})")
+    parser.add_argument("--dedupe-claims", type=pathlib.Path, default=None,
+                        help=f"claimed arch_uid directory (default: <out>/{DEFAULT_CLAIMS_NAME})")
     parser.add_argument("--extra-dedupe-root", type=pathlib.Path, action="append", default=[],
-                        help="additional existing generation root to include in dedupe")
+                        help="additional existing generated/model folder to index with ArchUID")
     parser.add_argument("--lemur-db", type=pathlib.Path, default=None,
                         help="LEMUR sqlite database (default: repository db/ab.nn.db if present)")
     parser.add_argument("--no-lemur-dedupe", action="store_true",
-                        help="do not check the LEMUR database")
+                        help="do not index the LEMUR database")
     parser.add_argument("--refresh-dedupe", action="store_true",
-                        help="ignore cached root/LEMUR scans while preparing the registry")
+                        help="rebuild the cached ArchIndex instead of loading it")
+    parser.add_argument("--dedupe-jobs", type=int, default=1,
+                        help="worker processes used when scanning generation/model folders into ArchIndex")
     parser.add_argument("--max-duplicate-retries", type=int, default=50,
                         help="maximum duplicate-architecture retries per output index")
     args = parser.parse_args(argv)
@@ -163,10 +178,11 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"scan": report.to_dict(), "operations": len(specs)}, indent=2))
         return 0
 
-    dedupe_registry: pathlib.Path | None = None
+    dedupe_index: pathlib.Path | None = None
+    dedupe_claims: pathlib.Path | None = None
+    deduper: NNDatasetDeduper | None = None
     dedupe_summary: dict[str, Any] | None = None
     if args.dedupe:
-        registry_dir = args.dedupe_registry.resolve() if args.dedupe_registry else out_root / DEFAULT_REGISTRY_NAME
         if args.no_lemur_dedupe:
             lemur_db = None
         elif args.lemur_db is not None:
@@ -175,13 +191,19 @@ def main(argv: list[str] | None = None) -> int:
             lemur_db = DEFAULT_LEMUR_DB
         else:
             lemur_db = None
-        registry = ArchitectureRegistry(registry_dir)
-        dedupe_summary = registry.prepare(
-            roots=[out_root, *[p.resolve() for p in args.extra_dedupe_root]],
+        index_path = args.dedupe_index.resolve() if args.dedupe_index else out_root / DEFAULT_INDEX_NAME
+        claims_dir = args.dedupe_claims.resolve() if args.dedupe_claims else out_root / DEFAULT_CLAIMS_NAME
+        deduper, dedupe_summary = NNDatasetDeduper.prepare(
+            out_root,
+            index_path=index_path,
+            claims_dir=claims_dir,
+            extra_roots=[pathlib.Path(p).resolve() for p in args.extra_dedupe_root],
             lemur_db=lemur_db,
-            force=args.refresh_dedupe,
+            refresh=args.refresh_dedupe,
+            jobs=args.dedupe_jobs,
         )
-        dedupe_registry = registry_dir
+        dedupe_index = index_path
+        dedupe_claims = claims_dir
 
     count = int(args.count if args.count is not None else config.get("count", config.get("search", {}).get("count", 5)))
     base_seed = int(args.seed if args.seed is not None else config.get("seed", 0))
@@ -212,7 +234,9 @@ def main(argv: list[str] | None = None) -> int:
                 timeout=args.worker_timeout,
                 exclude_path=exclude_path,
                 forms_path=forms_path,
-                dedupe_registry=dedupe_registry,
+                dedupe_index=dedupe_index,
+                dedupe_claims=dedupe_claims,
+                dedupe_name=candidate_dir.name if dedupe_index is not None else None,
             )
             record["candidate_dir"] = str(candidate_dir)
             if record.get("status") == "duplicate_architecture":
@@ -249,9 +273,10 @@ def main(argv: list[str] | None = None) -> int:
                 "status": record.get("status"),
                 "reason": record.get("reason", ""),
                 "graph_sha256": record.get("graph_sha256"),
-                "architecture_hash": record.get("architecture_hash"),
-                "dedupe_claimed": record.get("dedupe_claimed"),
+                "arch_uid": record.get("arch_uid"),
+                "dedupe_accepted": record.get("dedupe_accepted"),
                 "duplicate_source": record.get("duplicate_source"),
+                "duplicate_match": record.get("duplicate_match"),
                 "duplicate_retries": duplicate_attempts,
                 "redundancy_count": record.get("redundancy_count"),
                 "redundancy_kinds": record.get("redundancy_kinds"),
@@ -266,7 +291,7 @@ def main(argv: list[str] | None = None) -> int:
     if dedupe_summary is not None:
         (out_root / "dedupe_summary.json").write_text(json.dumps({
             "prepare": dedupe_summary,
-            "stats": ArchitectureRegistry(dedupe_registry).stats() if dedupe_registry is not None else None,
+            "stats": deduper.stats() if deduper is not None else None,
         }, indent=2, sort_keys=True))
     if exclude_path is not None:
         exclude_path.write_text(json.dumps(crashed_ops, indent=2))

@@ -83,30 +83,31 @@ available in another.
 
 ## Architecture deduplication
 
-Every generated graph has two identities:
+Architecture identity and duplicate rejection come from the sibling nn-dataset
+checkout, not from a separate RandNN implementation:
 
-- `GRAPH_SHA256` / `Graph.hash()` — provenance hash over the whole graph file,
-  including seed and build metadata. It changes when the same architecture is
-  regenerated with another seed.
-- `ARCHITECTURE_SHA256` / `Graph.architecture_hash()` — structural identity over
-  the canonical `input`, `output_size` and ordered operation `nodes`, excluding
-  seed and metadata. This is the deduplication hash.
+- `ab.nn.util.ArchUID.arch_uid` computes the structural certificate from the
+  rendered `net.py` source.
+- `ab.nn.util.ArchDedup.ArchIndex` owns the duplicate verdict (`dataset`, `run`,
+  `new` or `unparseable`) and the matching model name.
 
-The renderer embeds both `ARCHITECTURE_SHA256` and `GRAPH_JSON` in `net.py`, so
-future LEMUR database publications remain structurally comparable.
+`GRAPH_SHA256` / `Graph.hash()` remains only a provenance hash over the whole
+graph file, including seed and metadata. It is not used for deduplication.
+`GRAPH_JSON` stays embedded for provenance and evaluation input introspection;
+`arch_uid` ignores changing seed/metadata constants and hashes the model code.
 
 Deduplication is enabled by default in `ab.gpt.brute.randnn.cli`:
 
-- On start, the CLI prepares a registry under `<out>/.randnn_dedupe/` by
-  importing architecture hashes from the output root, any
-  `--extra-dedupe-root`, and the LEMUR `nn` table (`db/ab.nn.db` by default).
-- Existing-generation scanning walks `graph.json` / `net.py` / `result.json`
-  files without descending into `.git`, caches or in-flight `.tmp-*` folders.
-- LEMUR scanning reads rows whose `nn.code` carries `ARCHITECTURE_SHA256` or an
-  embedded `GRAPH_JSON`; older LEMUR rows without graph metadata are skipped.
-- Each worker claims its validated architecture with an atomic `O_EXCL` file
-  under `claims/<prefix>/<hash>`, which prevents duplicate outputs across
-  concurrent workers and cluster nodes.
+- On start, the CLI builds or loads `<out>/arch_index.json` in nn-dataset's
+  `ArchIndex` JSON layout. `ArchIndex.build` indexes the LEMUR `nn` table
+  (`db/ab.nn.db` by default), then generated folders are added to the same
+  `ArchIndex.dataset` by calling `arch_uid` on each model's `net.py`.
+- The output root itself and every `--extra-dedupe-root` are indexed, so a
+  candidate matching either a LEMUR row or an existing generated folder is
+  reported by `ArchIndex.check` as `dataset`.
+- A validated candidate is accepted through `ArchIndex.accept`. Across
+  concurrent cluster workers, the accepted `arch_uid` is synchronized with an
+  atomic `O_EXCL` file under `<out>/.arch_uid_claims/`.
 - A duplicate is not counted: the worker removes its candidate files, the CLI
   deletes the temporary candidate directory, and generation retries with the
   next seed until the requested number of unique architectures is produced.
@@ -114,20 +115,23 @@ Deduplication is enabled by default in `ab.gpt.brute.randnn.cli`:
 Related flags:
 
 ```bash
---extra-dedupe-root PATH      # also check another existing generation folder
---dedupe-registry PATH        # default: <out>/.randnn_dedupe
+--extra-dedupe-root PATH      # also check another existing generation/model folder
+--dedupe-index PATH           # default: <out>/arch_index.json
+--dedupe-claims PATH          # default: <out>/.arch_uid_claims
 --lemur-db PATH               # default: repository db/ab.nn.db when present
 --no-lemur-dedupe             # skip LEMUR database indexing
---refresh-dedupe              # ignore cached root/LEMUR scans
+--refresh-dedupe              # rebuild the cached ArchIndex
+--dedupe-jobs N               # parallel model-folder scan workers while building the index
 --max-duplicate-retries 50    # duplicate retries per output index
 --no-dedupe                   # explicitly disable deduplication
 ```
 
-Prepare or inspect the registry independently:
+Prepare or inspect the combined `ArchIndex` independently (run from `nn-gpt`, or
+set `NN_DATASET_ROOT` to the nn-dataset checkout):
 
 ```bash
-.venv/bin/python -m ab.gpt.brute.randnn.dedupe --out out/randnn --force
-.venv/bin/python -m ab.gpt.brute.randnn.dedupe --out out/randnn --check <ARCHITECTURE_SHA256>
+.venv/bin/python -m ab.gpt.brute.randnn.dedupe --out out/randnn --refresh
+.venv/bin/python -m ab.gpt.brute.randnn.dedupe --out out/randnn --check candidate/net.py
 ```
 
 ## Modules
@@ -140,8 +144,8 @@ Prepare or inspect the registry independently:
 | `plan.py` | Decides how an operation is called; the probe and the renderer both consume this plan. |
 | `probe.py` | Executes a form on the probe inputs, verifies it, and caches outcomes. |
 | `builder.py` | Encoder, capacity, body and head searches, plus the end-to-end check. |
-| `graph.py` | The verified graph and its canonical JSON, provenance hash and architecture hash. |
-| `dedupe.py` | Race-safe architecture-hash registry, existing-root scan and LEMUR DB metadata scan. |
+| `graph.py` | The verified graph and its canonical JSON provenance hash. |
+| `dedupe.py` | Adapter over nn-dataset `ArchUID.arch_uid` and `ArchDedup.ArchIndex`; caches the combined LEMUR/folder index and coordinates accepted `arch_uid`s across workers. |
 | `render.py` | Emits the `Net` class, following the nn-dataset contract. |
 | `validate.py` | Imports a rendered network and checks that it runs and trains. |
 | `worker.py` | Builds one candidate in its own process. |
@@ -172,6 +176,7 @@ Tests:
 
 ```bash
 .venv/bin/python -m unittest discover -s test -p "test_randnn_generator.py"
+.venv/bin/python -m unittest discover -s test -p "test_randnn_dedupe.py"
 RANDNN_SLOW_TESTS=1 .venv/bin/python -m unittest discover -s test -p "test_randnn_generator.py"
 ```
 

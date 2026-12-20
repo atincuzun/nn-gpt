@@ -18,7 +18,7 @@ import yaml
 
 from . import opscan
 from .builder import Builder
-from .dedupe import ArchitectureRegistry
+from .dedupe import NNDatasetDeduper
 from .probe import ProbeCache
 from .render import render_net
 from .settings import Form, form_key
@@ -32,6 +32,26 @@ def _load_config(path: pathlib.Path) -> dict[str, Any]:
     return data
 
 
+def _remove_candidate_files(payload: dict[str, Any]) -> None:
+    for key in ("graph_path", "net_path"):
+        candidate_path = payload.pop(key, None)
+        if candidate_path:
+            try:
+                pathlib.Path(candidate_path).unlink()
+            except OSError:
+                pass
+
+
+def _apply_duplicate_verdict(payload: dict[str, Any], verdict: Any) -> None:
+    _remove_candidate_files(payload)
+    payload["status"] = "duplicate_architecture"
+    payload["reason"] = verdict.reason
+    payload["duplicate_source"] = verdict.status
+    payload["duplicate_match"] = verdict.match
+    if verdict.uid:
+        payload["arch_uid"] = verdict.uid
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Build one random network candidate.")
     parser.add_argument("--config", type=pathlib.Path, required=True)
@@ -42,7 +62,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--validate", action="store_true")
     parser.add_argument("--exclude-ops", type=pathlib.Path, default=None)
     parser.add_argument("--exclude-forms", type=pathlib.Path, default=None)
-    parser.add_argument("--dedupe-registry", type=pathlib.Path, default=None)
+    parser.add_argument("--dedupe-index", type=pathlib.Path, default=None)
+    parser.add_argument("--dedupe-claims", type=pathlib.Path, default=None)
+    parser.add_argument("--dedupe-name", type=str, default=None)
     args = parser.parse_args(argv)
 
     config = _load_config(args.config)
@@ -82,14 +104,15 @@ def main(argv: list[str] | None = None) -> int:
     }
 
     result_path = args.out / "result.json"
+    net_source: str | None = None
     if result.graph is not None:
         args.out.mkdir(parents=True, exist_ok=True)
         graph_path = args.out / "graph.json"
         net_path = args.out / "net.py"
         graph_path.write_text(json.dumps(result.graph.to_dict(), indent=2, sort_keys=True))
-        net_path.write_text(render_net(result.graph, specs))
+        net_source = render_net(result.graph, specs)
+        net_path.write_text(net_source)
         payload["graph_sha256"] = result.graph.hash()
-        payload["architecture_hash"] = result.graph.architecture_hash()
         payload["redundancy_count"] = int(result.graph.meta.get("redundancy_count", 0))
         payload["redundancy_kinds"] = sorted({item["kind"] for item in result.graph.meta.get("redundancies", [])})
         payload["graph_path"] = str(graph_path)
@@ -101,6 +124,16 @@ def main(argv: list[str] | None = None) -> int:
     # Written before validation so a crash while validating still leaves a record.
     result_path.write_text(json.dumps(payload, indent=2, sort_keys=True))
 
+    deduper: NNDatasetDeduper | None = None
+    if result.graph is not None and net_source is not None and args.dedupe_index is not None:
+        deduper = NNDatasetDeduper.from_paths(args.dedupe_index, args.dedupe_claims)
+        verdict = deduper.check_source(net_source)
+        payload["arch_uid"] = verdict.uid
+        if verdict.duplicate:
+            _apply_duplicate_verdict(payload, verdict)
+            result_path.write_text(json.dumps(payload, indent=2, sort_keys=True))
+            return 0
+
     if result.graph is not None and args.validate:
         payload["validation"] = validate_net(
             pathlib.Path(payload["net_path"]),
@@ -110,27 +143,19 @@ def main(argv: list[str] | None = None) -> int:
         )
         result_path.write_text(json.dumps(payload, indent=2, sort_keys=True))
 
-    if result.graph is not None and args.dedupe_registry is not None:
+    if result.graph is not None and net_source is not None and deduper is not None:
         validation_ok = bool((payload.get("validation") or {}).get("ok")) if args.validate else True
         if validation_ok:
-            registry = ArchitectureRegistry(args.dedupe_registry)
-            claimed, source = registry.claim(
-                payload["architecture_hash"],
+            verdict = deduper.claim_source(
+                net_source,
+                args.dedupe_name or args.out.name,
                 metadata={"seed": args.seed, "status": payload.get("status")},
             )
-            if not claimed:
-                for key in ("graph_path", "net_path"):
-                    candidate_path = payload.pop(key, None)
-                    if candidate_path:
-                        try:
-                            pathlib.Path(candidate_path).unlink()
-                        except OSError:
-                            pass
-                payload["status"] = "duplicate_architecture"
-                payload["reason"] = f"architecture hash {payload['architecture_hash']} already seen ({source})"
-                payload["duplicate_source"] = source
+            payload["arch_uid"] = verdict.uid
+            if verdict.duplicate or verdict.status == "unparseable":
+                _apply_duplicate_verdict(payload, verdict)
             else:
-                payload["dedupe_claimed"] = True
+                payload["dedupe_accepted"] = True
             result_path.write_text(json.dumps(payload, indent=2, sort_keys=True))
     return 0
 

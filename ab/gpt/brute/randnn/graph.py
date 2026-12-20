@@ -97,21 +97,6 @@ class Graph:
     def hash(self) -> str:
         return hashlib.sha256(self.canonical_json().encode()).hexdigest()
 
-    def architecture_dict(self) -> dict[str, Any]:
-        """Structural identity of the network, excluding seed and run metadata."""
-        return {
-            "schema": SCHEMA,
-            "input": self.input,
-            "output_size": self.output_size,
-            "nodes": [node.to_dict() for node in self.nodes],
-        }
-
-    def architecture_canonical_json(self) -> str:
-        return json.dumps(self.architecture_dict(), sort_keys=True, separators=(",", ":"))
-
-    def architecture_hash(self) -> str:
-        return hashlib.sha256(self.architecture_canonical_json().encode()).hexdigest()
-
     @property
     def total_params(self) -> int:
         return sum(node.n_params + node.aux_params for node in self.nodes)
