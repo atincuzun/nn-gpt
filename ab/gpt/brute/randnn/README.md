@@ -81,6 +81,55 @@ A rejected form is recorded with its reason and another form is sampled. No
 operation is banned globally: an operation that fails in one context stays
 available in another.
 
+## Architecture deduplication
+
+Every generated graph has two identities:
+
+- `GRAPH_SHA256` / `Graph.hash()` — provenance hash over the whole graph file,
+  including seed and build metadata. It changes when the same architecture is
+  regenerated with another seed.
+- `ARCHITECTURE_SHA256` / `Graph.architecture_hash()` — structural identity over
+  the canonical `input`, `output_size` and ordered operation `nodes`, excluding
+  seed and metadata. This is the deduplication hash.
+
+The renderer embeds both `ARCHITECTURE_SHA256` and `GRAPH_JSON` in `net.py`, so
+future LEMUR database publications remain structurally comparable.
+
+Deduplication is enabled by default in `ab.gpt.brute.randnn.cli`:
+
+- On start, the CLI prepares a registry under `<out>/.randnn_dedupe/` by
+  importing architecture hashes from the output root, any
+  `--extra-dedupe-root`, and the LEMUR `nn` table (`db/ab.nn.db` by default).
+- Existing-generation scanning walks `graph.json` / `net.py` / `result.json`
+  files without descending into `.git`, caches or in-flight `.tmp-*` folders.
+- LEMUR scanning reads rows whose `nn.code` carries `ARCHITECTURE_SHA256` or an
+  embedded `GRAPH_JSON`; older LEMUR rows without graph metadata are skipped.
+- Each worker claims its validated architecture with an atomic `O_EXCL` file
+  under `claims/<prefix>/<hash>`, which prevents duplicate outputs across
+  concurrent workers and cluster nodes.
+- A duplicate is not counted: the worker removes its candidate files, the CLI
+  deletes the temporary candidate directory, and generation retries with the
+  next seed until the requested number of unique architectures is produced.
+
+Related flags:
+
+```bash
+--extra-dedupe-root PATH      # also check another existing generation folder
+--dedupe-registry PATH        # default: <out>/.randnn_dedupe
+--lemur-db PATH               # default: repository db/ab.nn.db when present
+--no-lemur-dedupe             # skip LEMUR database indexing
+--refresh-dedupe              # ignore cached root/LEMUR scans
+--max-duplicate-retries 50    # duplicate retries per output index
+--no-dedupe                   # explicitly disable deduplication
+```
+
+Prepare or inspect the registry independently:
+
+```bash
+.venv/bin/python -m ab.gpt.brute.randnn.dedupe --out out/randnn --force
+.venv/bin/python -m ab.gpt.brute.randnn.dedupe --out out/randnn --check <ARCHITECTURE_SHA256>
+```
+
 ## Modules
 
 | Module | Purpose |
@@ -91,7 +140,8 @@ available in another.
 | `plan.py` | Decides how an operation is called; the probe and the renderer both consume this plan. |
 | `probe.py` | Executes a form on the probe inputs, verifies it, and caches outcomes. |
 | `builder.py` | Encoder, capacity, body and head searches, plus the end-to-end check. |
-| `graph.py` | The verified graph and its canonical JSON and hash. |
+| `graph.py` | The verified graph and its canonical JSON, provenance hash and architecture hash. |
+| `dedupe.py` | Race-safe architecture-hash registry, existing-root scan and LEMUR DB metadata scan. |
 | `render.py` | Emits the `Net` class, following the nn-dataset contract. |
 | `validate.py` | Imports a rendered network and checks that it runs and trains. |
 | `worker.py` | Builds one candidate in its own process. |

@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import pathlib
+import shutil
 import subprocess
 import sys
 from typing import Any
@@ -17,6 +18,7 @@ from typing import Any
 import yaml
 
 from . import opscan
+from .dedupe import ArchitectureRegistry, DEFAULT_LEMUR_DB, DEFAULT_REGISTRY_NAME
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[4]
 CONFIG_DIR = pathlib.Path(__file__).resolve().parent / "config"
@@ -40,6 +42,7 @@ def _run_worker(
     timeout: float,
     exclude_path: pathlib.Path | None = None,
     forms_path: pathlib.Path | None = None,
+    dedupe_registry: pathlib.Path | None = None,
 ) -> dict[str, Any]:
     marker = out_dir / "current_op.json"
     command = [
@@ -65,6 +68,8 @@ def _run_worker(
         command.extend(["--exclude-ops", str(exclude_path)])
     if forms_path is not None:
         command.extend(["--exclude-forms", str(forms_path)])
+    if dedupe_registry is not None:
+        command.extend(["--dedupe-registry", str(dedupe_registry)])
 
     out_dir.mkdir(parents=True, exist_ok=True)
     try:
@@ -122,6 +127,22 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--keep-crashing-ops", action="store_true")
     parser.add_argument("--op-exclusion-threshold", type=int, default=2)
     parser.add_argument("--keep-invalid", action="store_true")
+    parser.add_argument("--dedupe", dest="dedupe", action="store_true", default=True,
+                        help="skip networks whose architecture hash was already generated or is in LEMUR (default)")
+    parser.add_argument("--no-dedupe", dest="dedupe", action="store_false",
+                        help="allow duplicate architectures")
+    parser.add_argument("--dedupe-registry", type=pathlib.Path, default=None,
+                        help=f"registry directory (default: <out>/{DEFAULT_REGISTRY_NAME})")
+    parser.add_argument("--extra-dedupe-root", type=pathlib.Path, action="append", default=[],
+                        help="additional existing generation root to include in dedupe")
+    parser.add_argument("--lemur-db", type=pathlib.Path, default=None,
+                        help="LEMUR sqlite database (default: repository db/ab.nn.db if present)")
+    parser.add_argument("--no-lemur-dedupe", action="store_true",
+                        help="do not check the LEMUR database")
+    parser.add_argument("--refresh-dedupe", action="store_true",
+                        help="ignore cached root/LEMUR scans while preparing the registry")
+    parser.add_argument("--max-duplicate-retries", type=int, default=50,
+                        help="maximum duplicate-architecture retries per output index")
     args = parser.parse_args(argv)
 
     config_path = args.config
@@ -142,6 +163,26 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"scan": report.to_dict(), "operations": len(specs)}, indent=2))
         return 0
 
+    dedupe_registry: pathlib.Path | None = None
+    dedupe_summary: dict[str, Any] | None = None
+    if args.dedupe:
+        registry_dir = args.dedupe_registry.resolve() if args.dedupe_registry else out_root / DEFAULT_REGISTRY_NAME
+        if args.no_lemur_dedupe:
+            lemur_db = None
+        elif args.lemur_db is not None:
+            lemur_db = args.lemur_db.resolve()
+        elif DEFAULT_LEMUR_DB.exists():
+            lemur_db = DEFAULT_LEMUR_DB
+        else:
+            lemur_db = None
+        registry = ArchitectureRegistry(registry_dir)
+        dedupe_summary = registry.prepare(
+            roots=[out_root, *[p.resolve() for p in args.extra_dedupe_root]],
+            lemur_db=lemur_db,
+            force=args.refresh_dedupe,
+        )
+        dedupe_registry = registry_dir
+
     count = int(args.count if args.count is not None else config.get("count", config.get("search", {}).get("count", 5)))
     base_seed = int(args.seed if args.seed is not None else config.get("seed", 0))
     cache_path = out_root / "probe_cache.json"
@@ -158,6 +199,7 @@ def main(argv: list[str] | None = None) -> int:
     seed = base_seed
     for index in range(count):
         attempts = 0
+        duplicate_attempts = 0
         record: dict[str, Any] = {}
         while attempts <= args.max_crash_retries:
             candidate_dir = _candidate_dir(out_root, index, seed)
@@ -170,8 +212,16 @@ def main(argv: list[str] | None = None) -> int:
                 timeout=args.worker_timeout,
                 exclude_path=exclude_path,
                 forms_path=forms_path,
+                dedupe_registry=dedupe_registry,
             )
             record["candidate_dir"] = str(candidate_dir)
+            if record.get("status") == "duplicate_architecture":
+                duplicate_attempts += 1
+                shutil.rmtree(candidate_dir, ignore_errors=True)
+                if duplicate_attempts > args.max_duplicate_retries:
+                    break
+                seed += 1
+                continue
             crashed = record.get("status") in {"worker_crashed", "worker_timeout", "worker_no_result"}
             validation = record.get("validation") or {}
             invalid = bool(validation) and not validation.get("ok")
@@ -199,6 +249,10 @@ def main(argv: list[str] | None = None) -> int:
                 "status": record.get("status"),
                 "reason": record.get("reason", ""),
                 "graph_sha256": record.get("graph_sha256"),
+                "architecture_hash": record.get("architecture_hash"),
+                "dedupe_claimed": record.get("dedupe_claimed"),
+                "duplicate_source": record.get("duplicate_source"),
+                "duplicate_retries": duplicate_attempts,
                 "redundancy_count": record.get("redundancy_count"),
                 "redundancy_kinds": record.get("redundancy_kinds"),
                 "validation": record.get("validation"),
@@ -209,6 +263,11 @@ def main(argv: list[str] | None = None) -> int:
         seed += 1
 
     (out_root / "summary.json").write_text(json.dumps(summary, indent=2, sort_keys=True))
+    if dedupe_summary is not None:
+        (out_root / "dedupe_summary.json").write_text(json.dumps({
+            "prepare": dedupe_summary,
+            "stats": ArchitectureRegistry(dedupe_registry).stats() if dedupe_registry is not None else None,
+        }, indent=2, sort_keys=True))
     if exclude_path is not None:
         exclude_path.write_text(json.dumps(crashed_ops, indent=2))
     if forms_path is not None:
